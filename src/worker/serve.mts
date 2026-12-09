@@ -10,7 +10,13 @@ import { message } from '../shared/errors.mts';
 import { must } from '../shared/exec.mts';
 import { lock } from '../shared/lock.mts';
 import { startProgress } from './progress.mts';
-import { type ClientMessage, isNewer, type Launch, type Progress } from '../shared/protocol.mts';
+import {
+  type ClientMessage,
+  isNewer,
+  type Launch,
+  type Progress,
+  type WorkerMessage,
+} from '../shared/protocol.mts';
 import { render } from '../shared/render.mts';
 import { runRepo, type RunControls } from './run.mts';
 import type { RunSummary } from '../shared/summary.mts';
@@ -38,7 +44,6 @@ import {
   switchRefusal,
 } from './worker-run.mts';
 import {
-  broadcast,
   closer,
   fileId,
   isLaunch,
@@ -92,7 +97,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     lock: held,
     socket: '',
   };
-  const runs = new Map<string, Run>();
+  let lastRun: Run | undefined;
   let restart: string | undefined;
   let successor: Launch | undefined;
   let closing = false;
@@ -103,18 +108,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const sockets = new WebSocketServer({ server });
   const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const endSendMs = options.endSendMs ?? END_SEND_MS;
-  const busy = (): boolean => [...runs.values()].some(active);
+  const busy = (): boolean => active(lastRun);
+  const currentRuns = (id?: string): WorkerMessage => runsMessage(options.root, lastRun, id);
+  const broadcast = (): void => sendAll(sockets, currentRuns(), maxBufferedBytes);
   const log = options.log ?? (() => undefined);
   const exit = (fields: Record<string, unknown>, below = ''): void => {
     const time = new Date().toISOString();
     log(`${render({ ts: time, kind: 'worker.exit', ...fields })}${below}`);
-    for (const run of runs.values()) {
-      if (active(run) && run.log !== undefined) {
-        const record = { ts: time, runId: run.log.runId, kind: 'worker.exit', ...fields };
-        try {
-          appendFileSync(run.log.file, `${JSON.stringify(record)}\n`);
-        } catch {}
-      }
+    if (active(lastRun) && lastRun?.log !== undefined) {
+      const record = { ts: time, runId: lastRun.log.runId, kind: 'worker.exit', ...fields };
+      try {
+        appendFileSync(lastRun.log.file, `${JSON.stringify(record)}\n`);
+      } catch {}
     }
   };
 
@@ -131,7 +136,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
         const reason = `the worker could not start next-issue ${restart}: ${message(error)}`;
         process.stderr.write(`${reason}\n`);
         run.progress = { ...run.progress, status: 'failed', error: reason };
-        broadcast(sockets, runs, maxBufferedBytes);
+        broadcast();
         failure = reason;
       }
       await shutdown(server, sockets, owned, listening);
@@ -141,7 +146,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const { closed, close } = closer(async () => {
     closing = true;
     clearTimeout(idleTimer);
-    const run = runs.get(options.root);
+    const run = lastRun;
     if (successor !== undefined && run !== undefined && upgradedRun(run)) {
       const failure = await handOver(successor, run);
       if (failure !== undefined) {
@@ -175,7 +180,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       ...(successor === undefined ? {} : { resumes: true }),
     };
     if (requestUpgrade(run, upgrade, everyRun)) {
-      broadcast(sockets, runs, maxBufferedBytes);
+      broadcast();
     }
   };
 
@@ -218,9 +223,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       refuse(refusal);
       return;
     }
-    broadcast(sockets, runs, maxBufferedBytes);
+    broadcast();
     upgradeBetweenIssues(run);
-    send(socket, runsMessage(runs, id));
+    send(socket, currentRuns(id));
   };
 
   const start = (
@@ -231,7 +236,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     resume: boolean,
     id?: string,
   ): void => {
-    const going = runs.get(root);
+    const going = lastRun;
     if (active(going) && !resume) {
       joinGoing(socket, refuse, going!, argv, id);
       return;
@@ -251,12 +256,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       return;
     }
     const run = newRun({ ...startProgress(args.hunt), watching: args.watch });
-    runs.set(root, run);
+    lastRun = run;
     const update = (next: Progress): void => {
       run.progress = next;
-      broadcast(sockets, runs, maxBufferedBytes);
+      broadcast();
     };
-    broadcast(sockets, runs, maxBufferedBytes);
+    broadcast();
     let summary: RunSummary | undefined;
     withRunChildren(run.children, () =>
       options.runRepo(root, args, {
@@ -313,35 +318,34 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       refuse(`\`stop\` does not take \`--after ${String(after)}\``);
       return;
     }
-    const run = runs.get(root);
+    const run = lastRun;
     if (run !== undefined && active(run)) {
       run.stoppedByPerson = true;
       send(socket, stoppingMessage(root, run, id));
     }
     const dropped = dropUpgrade(run);
     if (requestStop(run, point) || dropped) {
-      broadcast(sockets, runs, maxBufferedBytes);
+      broadcast();
     }
   };
 
   const toggle = (
     socket: Peer,
     refuse: Refuse,
-    root: string,
     on: boolean,
     set: (run: Run, on: boolean) => void,
     id?: string,
   ): void => {
-    const run = runs.get(root);
+    const run = lastRun;
     const refusal = switchRefusal(run, on);
     if (refusal !== undefined) {
       refuse(refusal);
       return;
     }
     set(run!, on);
-    broadcast(sockets, runs, maxBufferedBytes);
+    broadcast();
     upgradeBetweenIssues(run!);
-    send(socket, runsMessage(runs, id));
+    send(socket, currentRuns(id));
   };
 
   const receive = (socket: Peer, value: ClientMessage, refuse: Refuse): void => {
@@ -357,7 +361,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
           restart = value.version;
           successor = value.launch;
         }
-        runs.forEach((run) => upgradeBetweenIssues(run));
+        if (lastRun !== undefined) {
+          upgradeBetweenIssues(lastRun);
+        }
         closeWhenIdle();
       }
     } else if (value.root !== options.root) {
@@ -369,15 +375,15 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     } else if (value.type === 'stop') {
       stop(socket, refuse, value.root, value.after, value.id);
     } else if (value.type === 'hunt') {
-      toggle(socket, refuse, value.root, value.on, setHunting, value.id);
+      toggle(socket, refuse, value.on, setHunting, value.id);
     } else if (value.type === 'watch') {
-      toggle(socket, refuse, value.root, value.on, setWatching, value.id);
+      toggle(socket, refuse, value.on, setWatching, value.id);
     }
   };
 
   sockets.on('connection', (socket) => {
     send(socket, { type: 'hello', version: options.version });
-    send(socket, runsMessage(runs));
+    send(socket, currentRuns());
     socket.on('close', closeWhenIdle);
     socket.on('error', () => socket.terminate());
     socket.on('message', (data) => {

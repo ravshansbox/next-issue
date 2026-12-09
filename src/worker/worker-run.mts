@@ -65,10 +65,10 @@ export function startRefusal(
   return undefined;
 }
 
-export function runsMessage(runs: Map<string, Run>, id?: string): WorkerMessage {
+export function runsMessage(root: string, run: Run | undefined, id?: string): WorkerMessage {
   return {
     type: 'runs',
-    runs: Object.fromEntries([...runs].map(([root, run]) => [root, run.progress])),
+    runs: run === undefined ? {} : { [root]: run.progress },
     ...(id === undefined ? {} : { id }),
   };
 }

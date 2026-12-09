@@ -4,7 +4,6 @@ import type { WebSocketServer } from 'ws';
 import type { HeldLock } from '../shared/lock.mts';
 import type { ClientMessage, Launch, WorkerMessage } from '../shared/protocol.mts';
 import { isRecord } from '../shared/records.mts';
-import { type Run, runsMessage } from './worker-run.mts';
 
 function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -47,14 +46,6 @@ export type Peer = { send: (data: string, sent?: () => void) => void };
 
 export function send(socket: Peer, value: WorkerMessage): void {
   socket.send(JSON.stringify(value));
-}
-
-export function broadcast(
-  sockets: WebSocketServer,
-  runs: Map<string, Run>,
-  maxBufferedBytes: number,
-): void {
-  sendAll(sockets, runsMessage(runs), maxBufferedBytes);
 }
 
 export function sendAll(
