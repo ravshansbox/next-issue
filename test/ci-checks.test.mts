@@ -947,10 +947,17 @@ test(
 );
 
 test('the worker leaves alone a failed run whose failed jobs were already rerun', async (t) => {
-  const dir = await fakeRunsGh(t, [
-    { ...FAILED_CI, attempt: 2 },
-    { ...FAILED_DOCS, attempt: 1 },
-  ]);
+  const dir = await fakeRunsGh(
+    t,
+    [
+      { ...FAILED_CI, attempt: 2 },
+      { ...FAILED_DOCS, attempt: 1 },
+    ],
+    [
+      { ...FAILED_CI, attempt: 2 },
+      { ...FAILED_DOCS, status: 'queued', conclusion: '', attempt: 2 },
+    ],
+  );
   const repo = { owner: 'acme', name: 'tool', root: dir };
   assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main'), ['2']);
   assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '2\n');

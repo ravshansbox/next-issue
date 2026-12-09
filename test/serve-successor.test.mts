@@ -6,6 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hasCode } from '../src/shared/errors.mts';
 import { lockHolder } from '../src/shared/lock.mts';
+import type { Clock } from '../src/shared/poll.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
@@ -20,7 +21,7 @@ async function oldWorker(
   t: TestContext,
   options: Pick<
     Parameters<typeof startWorker>[0],
-    'registry' | 'successorLaunch' | 'log' | 'versionCheck'
+    'registry' | 'successorLaunch' | 'successorClock' | 'log' | 'versionCheck'
   > = {},
 ) {
   const root = await realpath(await tempDir('/tmp'));
@@ -53,6 +54,14 @@ async function oldWorker(
 
 const runOf = (root: string, value: WorkerMessage) =>
   value.type === 'runs' ? value.runs[root] : undefined;
+
+function clockAtSpeed(speed: number): Clock {
+  const started = Date.now();
+  return {
+    now: () => (Date.now() - started) * speed,
+    sleep: (ms) => delay(ms / speed),
+  };
+}
 
 test('a watching run that stops for a newer client comes back on the newer worker with its watching and hunting settings, after the client that said hello has gone', async (t) => {
   const { root, fake, started, socketPath } = await oldWorker(t);
@@ -103,15 +112,17 @@ test('a worker that hands its watching run over to a newer worker writes worker.
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
-test('a person whose watching run stops for a newer client sees it come back on a newer worker that starts listening only after 31 seconds', async (t) => {
-  const { root, fake, started, socketPath } = await oldWorker(t);
+test('a person whose watching run stops for a newer client sees it come back on a newer worker that starts listening only after 40 seconds on the clock of the worker', async (t) => {
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    successorClock: clockAtSpeed(20),
+  });
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root, args: ['--watch', 'on'] });
   await client.next((value) => runOf(root, value)?.watching === true);
   client.send({
     type: 'hello',
     version: '2.1.0',
-    launch: { command: process.execPath, args: [SUCCESSOR, '2.1.0', '0', '31000'] },
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.1.0', '0', '2000'] },
   });
   await client.next((value) => runOf(root, value)?.upgrade !== undefined);
   await client.close();

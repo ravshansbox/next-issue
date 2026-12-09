@@ -163,8 +163,10 @@ test('a user who stops a run now after its command exits, leaving a setsid proce
   assert.ok(Date.now() - started < 1500);
 });
 
+const STOP_GRACE_MS = 1_000;
+
 test(
-  'a user who stops a run now while a command traps SIGINT and SIGTERM sees SIGTERM after 10 seconds, then SIGKILL, and the step end within about 20 seconds',
+  'a user who stops a run now with a 1-second grace while a command traps SIGINT and SIGTERM sees SIGTERM after 1 second, then SIGKILL, and the step end within about 2 seconds',
   { timeout: 30_000 },
   async () => {
     const dir = await tempDir();
@@ -185,12 +187,12 @@ test(
     try {
       await readyOrKill(file, children, running);
       const started = Date.now();
-      stopRunChildren(children);
+      stopRunChildren(children, STOP_GRACE_MS);
       const result = await running;
       const elapsed = Date.now() - started;
       assert.equal(result.stdout, 'INT\nTERM\n');
       assert.equal(result.timedOut, false);
-      assert.ok(elapsed > 19_000 && elapsed < 23_000, `took ${elapsed} ms`);
+      assert.ok(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`);
     } finally {
       await rm(dir, { force: true, recursive: true });
     }
@@ -210,16 +212,16 @@ test(
         'bash',
         [
           '-c',
-          `(trap '' INT; trap 'echo TERM > ${file}' TERM; echo ready > ${readyFile}; sleep 12) >/dev/null 2>&1 & while :; do sleep 0.2; done`,
+          `(trap '' INT; trap 'echo TERM > ${file}' TERM; echo ready > ${readyFile}; sleep 1.2) >/dev/null 2>&1 & while :; do sleep 0.2; done`,
         ],
         { timeoutMs: 60_000 },
       ),
     );
     try {
       await readyOrKill(readyFile, children, running);
-      stopRunChildren(children);
+      stopRunChildren(children, STOP_GRACE_MS);
       await running;
-      await sleep(13_000);
+      await sleep(1_500);
       assert.equal(await readFile(file, 'utf8').catch(() => 'none'), 'none');
     } finally {
       await rm(dir, { force: true, recursive: true });

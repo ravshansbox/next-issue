@@ -45,14 +45,14 @@ function stopAll(children: Pick<RunChildren, 'groups' | 'stoppers'>, signal: Nod
   children.groups.clear();
 }
 
-export function stopRunChildren(children: RunChildren): void {
+export function stopRunChildren(children: RunChildren, graceMs = STOP_GRACE_MS): void {
   children.stopped = true;
   const running = [...children.groups];
   stopAll(children, 'SIGINT');
-  escalate(running, ['SIGTERM', 'SIGKILL']);
+  escalate(running, ['SIGTERM', 'SIGKILL'], graceMs);
 }
 
-function escalate(running: number[], signals: NodeJS.Signals[]): void {
+function escalate(running: number[], signals: NodeJS.Signals[], graceMs: number): void {
   const [signal, ...later] = signals;
   if (running.length === 0 || signal === undefined) {
     return;
@@ -64,11 +64,16 @@ function escalate(running: number[], signals: NodeJS.Signals[]): void {
         process.kill(-pid, signal);
       } catch {}
     }
-    escalate(left, later);
-  }, STOP_GRACE_MS).unref();
+    escalate(left, later, graceMs);
+  }, graceMs).unref();
 }
 
-function escalateAll(signals: NodeJS.Signals[], killed: Set<number>, ended: () => void): void {
+function escalateAll(
+  signals: NodeJS.Signals[],
+  killed: Set<number>,
+  ended: () => void,
+  graceMs: number,
+): void {
   setTimeout(() => {
     const [signal, ...later] = signals;
     const left = [...groups].filter((pid) => !killed.has(pid));
@@ -85,8 +90,8 @@ function escalateAll(signals: NodeJS.Signals[], killed: Set<number>, ended: () =
         killed.add(pid);
       }
     }
-    escalateAll(later, killed, ended);
-  }, STOP_GRACE_MS).unref();
+    escalateAll(later, killed, ended, graceMs);
+  }, graceMs).unref();
 }
 
 export function withIssueScope<T>(body: () => Promise<T>): Promise<T> {
@@ -141,7 +146,11 @@ let ending: (() => void) | undefined;
 
 let beforeExiting: (() => void) | undefined;
 
-export function stopChildren(signal: NodeJS.Signals, beforeExit?: () => void): void {
+export function stopChildren(
+  signal: NodeJS.Signals,
+  beforeExit?: () => void,
+  graceMs = STOP_GRACE_MS,
+): void {
   beforeExiting ??= beforeExit;
   if (ending !== undefined) {
     return;
@@ -177,7 +186,7 @@ export function stopChildren(signal: NodeJS.Signals, beforeExit?: () => void): v
     exit();
     return;
   }
-  escalateAll(['SIGTERM', 'SIGKILL'], new Set(), exit);
+  escalateAll(['SIGTERM', 'SIGKILL'], new Set(), exit, graceMs);
 }
 
 function runUndos(): void {

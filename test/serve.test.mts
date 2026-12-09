@@ -1029,7 +1029,7 @@ function alive(pid: number): boolean {
   }
 }
 
-async function stubbornWorker(t: TestContext, onUser = '') {
+async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number) {
   const root = await tempDir();
   const pidFile = join(root, 'command.pid');
   const laterFile = join(root, 'later.pid');
@@ -1038,7 +1038,7 @@ async function stubbornWorker(t: TestContext, onUser = '') {
   const agent = `void withRunChildren(runChildren(), async () => { void run('bash', ['-c', ${JSON.stringify(command)}], { timeoutMs: 120000 }); await new Promise((resolve) => onStop(resolve)); await run('bash', ['-c', ${JSON.stringify(later)}]); }).catch(() => undefined);`;
   const { child, exited, output } = await spawnWorker(
     t,
-    `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { onStop, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); process.on('SIGUSR2', () => { ${onUser} }); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${agent} await serving;`,
+    `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { onStop, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}, undefined, ${stopGraceMs}); process.on('SIGUSR2', () => { ${onUser} }); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${agent} await serving;`,
   );
   let pid = 0;
   while (pid === 0) {
@@ -1118,8 +1118,10 @@ test('a worker whose server emits an error after it listens writes worker.error 
   assert.equal((await client.next(runsOf)).type, 'runs');
 });
 
+const STOP_GRACE_MS = 1_000;
+
 async function signalWithStubbornCommand(t: TestContext, signal: NodeJS.Signals) {
-  const { child, exited, pid, laterFile } = await stubbornWorker(t);
+  const { child, exited, pid, laterFile } = await stubbornWorker(t, '', STOP_GRACE_MS);
   const started = Date.now();
   child.kill(signal);
   await exited;
@@ -1131,7 +1133,7 @@ async function signalWithStubbornCommand(t: TestContext, signal: NodeJS.Signals)
 }
 
 test(
-  'a worker that gets SIGTERM, SIGINT or SIGHUP while a command ignores them kills the command with SIGKILL about 20 seconds later, before it exits, and starts no command after the signal',
+  'a worker with a 1-second stop grace that gets SIGTERM, SIGINT or SIGHUP while a command ignores them kills the command with SIGKILL about 2 seconds later, before it exits, and starts no command after the signal',
   { timeout: 40_000 },
   async (t) => {
     const results = await Promise.all(
@@ -1142,7 +1144,7 @@ test(
     for (const { elapsed, commandAlive, laterStarted } of results) {
       assert.equal(commandAlive, false);
       assert.equal(laterStarted, false);
-      assert.ok(elapsed > 19_000 && elapsed < 25_000, `took ${elapsed} ms`);
+      assert.ok(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`);
     }
   },
 );
@@ -1221,7 +1223,7 @@ test(
     const runs = `void withRunChildren(runChildren(), () => run('bash', ['-c', ${JSON.stringify(stubborn)}])); void withRunChildren(runChildren(), async () => { await run('sleep', ['600']); await evenWhenStopped(() => run('bash', ['-c', ${JSON.stringify(cleanup)}])); });`;
     const { child, exited } = await spawnWorker(
       t,
-      `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { evenWhenStopped, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${runs} await serving;`,
+      `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { evenWhenStopped, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}, undefined, ${STOP_GRACE_MS}); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${runs} await serving;`,
     );
     while ((await readFile(pidFile, 'utf8').catch(() => '')) === '') {
       await new Promise((resolve) => setTimeout(resolve, 10));

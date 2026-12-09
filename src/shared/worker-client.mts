@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { lockHolder } from './lock.mts';
+import type { Clock } from './poll.mts';
 import {
   type ClientMessage,
   going,
@@ -30,6 +31,7 @@ const START_TIMEOUT_MS = 120_000;
 const HOLDER_GRACE_MS = 2_000;
 const POLL_MS = 200;
 const UPGRADE_TRIES = 3;
+const WALL_CLOCK: Clock = { now: () => Date.now(), sleep: (ms) => delay(ms) };
 
 export const CLOSED = 'the worker closed the connection';
 
@@ -144,10 +146,11 @@ async function waitForStart(
   paths: ReturnType<typeof workerPaths>,
   version: string | undefined,
   exited: () => string | undefined,
+  clock: Clock,
 ): Promise<Connection> {
-  const deadline = Date.now() + START_TIMEOUT_MS;
+  const deadline = clock.now() + START_TIMEOUT_MS;
   for (;;) {
-    await delay(POLL_MS);
+    await clock.sleep(POLL_MS);
     const reason = exited();
     const opened = await tryOpen(paths.socketPath, version);
     if (opened !== undefined) {
@@ -156,13 +159,18 @@ async function waitForStart(
     if (reason !== undefined) {
       throw new Error(`the next-issue worker exited before it listened: ${reason}`);
     }
-    if (Date.now() >= deadline) {
+    if (clock.now() >= deadline) {
       throw new Error('the next-issue worker did not start (see .next-issue/worker.log)');
     }
   }
 }
 
-async function launch(root: string, version: string | undefined, how: Launch): Promise<Connection> {
+async function launch(
+  root: string,
+  version: string | undefined,
+  how: Launch,
+  clock: Clock = WALL_CLOCK,
+): Promise<Connection> {
   const paths = workerPaths(root);
   const held = await waitForHolder(paths, version);
   if (held !== undefined) {
@@ -172,7 +180,7 @@ async function launch(root: string, version: string | undefined, how: Launch): P
   spawnServe(root, how, (reason) => {
     exited ??= reason;
   });
-  return waitForStart(paths, version, () => exited);
+  return waitForStart(paths, version, () => exited, clock);
 }
 
 export async function reachWorker(root: string, version: string): Promise<Connection> {
@@ -215,9 +223,14 @@ export function startedRun(found: Connection, root: string, id?: string): Promis
   });
 }
 
-export async function resumeOnSuccessor(root: string, how: Launch, args: string[]): Promise<void> {
+export async function resumeOnSuccessor(
+  root: string,
+  how: Launch,
+  args: string[],
+  clock?: Clock,
+): Promise<void> {
   const { socketPath } = workerPaths(root);
-  const found = (await tryOpen(socketPath)) ?? (await launch(root, undefined, how));
+  const found = (await tryOpen(socketPath)) ?? (await launch(root, undefined, how, clock));
   try {
     if (!going(found.runs[root])) {
       found.send({ type: 'start', root, args, resume: true });

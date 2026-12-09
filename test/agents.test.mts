@@ -233,8 +233,8 @@ async function assertFailedUsage(
 
 test('a user whose agent times out sees a usage event and summary totals with the tokens it spent', async (t) => {
   const { recorder, request } = await claude(t, [toolUse('Bash', { command: 'ls' }), slow()]);
-  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 10_000 }), {
-    message: 'The coder agent did not finish in 10000 ms.',
+  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 4_000 }), {
+    message: 'The coder agent did not finish in 4000 ms.',
   });
   await assertFailedUsage(recorder, request);
 });

@@ -9,6 +9,7 @@ import { killChildren, stopChildren, withRunChildren } from '../shared/children.
 import { message } from '../shared/errors.mts';
 import { must } from '../shared/exec.mts';
 import { lock } from '../shared/lock.mts';
+import type { Clock } from '../shared/poll.mts';
 import { startProgress } from './progress.mts';
 import {
   type ClientMessage,
@@ -74,6 +75,7 @@ type WorkerOptions = {
   maxBufferedBytes?: number;
   registry?: string;
   successorLaunch?: (version: string) => Launch;
+  successorClock?: Clock;
   versionCheck?: (version: string) => Launch;
   log?: (text: string) => void;
 };
@@ -131,7 +133,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       removeOwned(owned);
       let failure: string | undefined;
       try {
-        await resumeOnSuccessor(options.root, how, resumeArgs(run));
+        await resumeOnSuccessor(options.root, how, resumeArgs(run), options.successorClock);
       } catch (error) {
         const reason = `the worker could not start next-issue ${restart}: ${message(error)}`;
         process.stderr.write(`${reason}\n`);
@@ -447,7 +449,11 @@ function refuser(socket: Peer, value: ClientMessage, served: string): Refuse {
     send(socket, { type: 'error', root, message: text, ...(id === undefined ? {} : { id }) });
 }
 
-export async function serve(root: string, logCheckMs = LOG_CHECK_MS): Promise<number> {
+export async function serve(
+  root: string,
+  logCheckMs = LOG_CHECK_MS,
+  stopGraceMs?: number,
+): Promise<number> {
   const { logPath, ...paths } = workerPaths(root);
   const version = await packageVersion();
   const worker = await startWorker({
@@ -467,10 +473,14 @@ export async function serve(root: string, logCheckMs = LOG_CHECK_MS): Promise<nu
     process.off('SIGINT', onInterrupt);
     process.off('SIGHUP', onHangUp);
     worker.signalled();
-    stopChildren(signal, () => {
-      worker.exit({ reason: signal, code: 128 + constants.signals[signal] });
-      worker.release();
-    });
+    stopChildren(
+      signal,
+      () => {
+        worker.exit({ reason: signal, code: 128 + constants.signals[signal] });
+        worker.release();
+      },
+      stopGraceMs,
+    );
   };
   const onTerminate = (): void => end('SIGTERM');
   const onInterrupt = (): void => end('SIGINT');
