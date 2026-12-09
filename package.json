@@ -41,7 +41,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^24.19.4",
     "@types/ws": "^8.18.2",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
