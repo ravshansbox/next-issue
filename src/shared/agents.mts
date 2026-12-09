@@ -67,10 +67,21 @@ const ACCOUNT_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set([
   'overloaded',
 ]);
 
+const PASSING_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set(['rate_limit', 'overloaded']);
+
 export class AccountError extends Error {
+  readonly role: string;
+  readonly error: SDKAssistantMessageError;
+
   constructor(role: string, error: SDKAssistantMessageError, failure: string) {
     super(`The ${role} agent failed with the account error ${error}: ${failure}`);
+    this.role = role;
+    this.error = error;
   }
+}
+
+export function passesWithTime(failure: unknown): failure is AccountError {
+  return failure instanceof AccountError && PASSING_ERRORS.has(failure.error);
 }
 
 type Session = {

@@ -1,3 +1,4 @@
+import { type AccountError, passesWithTime } from './agents.mts';
 import type { Issue } from './github.mts';
 import { type Switch, onOff } from './switch.mts';
 import type { IssueReport } from './job.mts';
@@ -14,6 +15,8 @@ export type Watch = Loop & {
   wait: (minutes: number, woken?: AbortSignal) => Promise<boolean>;
   passEnd: (reports: IssueReport[]) => Promise<void>;
   unreadable: (error: unknown) => void;
+  unavailable: (issue: number, failure: AccountError) => void;
+  agentCalls: () => number;
   hunter?: Hunter;
   hunting?: Switch;
   watching?: Switch;
@@ -115,20 +118,45 @@ async function huntIssues(
   }
 }
 
+type Unavailable = { issue: number; failure: AccountError };
+
 async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResult> {
   const reports: IssueReport[] = [];
   let step = 0;
+  let callsAtLastFailure: number | undefined;
   const watching = (): boolean => watch.watching?.on() ?? true;
   for (;;) {
-    const pass = await runIssues(watch, new Set(failed));
+    const crashes: Array<{ issue: number; failure: unknown }> = [];
+    const pass = await runIssues(
+      {
+        ...watch,
+        process: (issue, slot) =>
+          watch.process(issue, slot).catch((failure: unknown) => {
+            crashes.push({ issue: issue.number, failure });
+            throw failure;
+          }),
+      },
+      new Set(failed),
+    );
     addReports(reports, pass.reports);
-    if (pass.crash !== undefined) {
+    const unavailable = crashes.filter((crash): crash is Unavailable =>
+      passesWithTime(crash.failure),
+    );
+    const crashed = pass.crash !== undefined;
+    const lasting = crashes.find((crash) => !passesWithTime(crash.failure));
+    if (lasting !== undefined) {
+      return { ...pass, reports, crash: { failure: lasting.failure } };
+    }
+    if (crashed && !watching()) {
       return { ...pass, reports };
     }
+    const ended = (): LoopResult => (crashed && !watching() ? { ...pass, reports } : { reports });
     recordFailures(failed, pass.reports);
     if (handled(pass.reports) > 0) {
       await watch.passEnd(pass.reports);
-      step = 0;
+      if (!crashed) {
+        step = 0;
+      }
     }
     if (pass.error !== undefined) {
       if (!watching()) {
@@ -136,11 +164,21 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
       }
       watch.unreadable(pass.error);
     }
+    if (crashed) {
+      for (const { issue, failure } of unavailable) {
+        watch.unavailable(issue, failure);
+      }
+      const calls = watch.agentCalls();
+      if (calls !== callsAtLastFailure) {
+        step = 0;
+      }
+      callsAtLastFailure = calls;
+    }
     if (pass.stoppedAt !== undefined) {
       return { reports, stoppedAt: pass.stoppedAt };
     }
     if (watch.stop() || !watching()) {
-      return { reports };
+      return ended();
     }
     const minutes = backOffMinutes(step);
     step += 1;
@@ -151,7 +189,7 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
     );
     if (!(await watch.wait(minutes, woken))) {
       if (!woken.aborted || watch.stop() || !watching()) {
-        return { reports };
+        return ended();
       }
       step = 0;
     }

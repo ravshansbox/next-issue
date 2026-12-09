@@ -323,6 +323,8 @@ function huntingRun(fake: ReturnType<typeof fakeRuns>): {
       wait: (minutes, woken) => controls.interrupts.sleep(minutes * 60_000, woken),
       passEnd: async () => undefined,
       unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
       hunter: {
         cap: 1,
         ready: async () => [],

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
+import { AccountError } from '../src/shared/agents.mts';
 import { type Args, parseArgs } from '../src/shared/args.mts';
+import { message } from '../src/shared/errors.mts';
 import type { Issue } from '../src/shared/github.mts';
 import { type Switch, onOff } from '../src/shared/switch.mts';
 import type { LoopResult } from '../src/shared/loop.mts';
@@ -9,10 +11,11 @@ import { statusText } from '../src/cli/switch-run.mts';
 import { applyEvent, startProgress } from '../src/worker/progress.mts';
 import { type RunControls, watchRun } from '../src/worker/run.mts';
 import { until } from './helpers.mts';
-import { harness, ISSUE, type Plan, roles } from './harness.mts';
+import { type Harness, harness, ISSUE, type Plan, roles } from './harness.mts';
 import { connect, fakeRuns, worker } from './worker-harness.mts';
 
 type Running = {
+  target: Harness;
   hunts: () => number;
   runs: () => number;
   passes: () => number;
@@ -84,6 +87,7 @@ async function startWatch(t: TestContext, args: Args, options: Options = {}): Pr
   };
   t.after(end);
   return {
+    target,
     hunts: () => roles(target).filter((role) => role === 'hunter').length,
     runs: () => runs,
     passes: () => passes,
@@ -289,4 +293,170 @@ test('a worker whose npm check before a hunt stops the run sees that run check n
   await ended;
   assert.equal(checks, 1);
   assert.equal(run.hunts(), 0);
+});
+
+const WATCHING = parseArgs(['start', '--watch', 'on']);
+
+const UNAVAILABLE = /^The implementer agent failed with the account error rate_limit: /;
+
+function unavailable(
+  role: string,
+  error: 'rate_limit' | 'overloaded' = 'rate_limit',
+): AccountError {
+  return new AccountError(role, error, 'You have hit your limit.');
+}
+
+function statusLine(target: Harness): string {
+  return statusText('1.0.0', '1.0.0', target.events.reduce(applyEvent, startProgress())).split(
+    '\n',
+  )[5]!;
+}
+
+function assertNoHandOver(target: Harness): void {
+  assert.equal(
+    target.labels.some(({ label }) => label === 'status:needs-human'),
+    false,
+  );
+  assert.equal(
+    target.comments.some((body) => body.includes('Hand-over: needs help')),
+    false,
+  );
+  assert.equal(
+    target.events.some((record) => record.kind === 'hand-over'),
+    false,
+  );
+}
+
+function unavailableEvents(target: Harness): unknown[][] {
+  return target.events
+    .filter((record) => record.kind === 'agent.unavailable')
+    .map((record) => [record.issue, record.role, record.error]);
+}
+
+test('a user of a watching run whose implementer fails with the account error rate_limit sees the run write agent.unavailable and wait 1 minute with no hand-over, then resume the issue at the implementer', async (t) => {
+  const run = await startWatch(t, WATCHING, {
+    plan: { agentFailures: [unavailable('implementer')] },
+    issues: async () => [ISSUE],
+  });
+  const { target } = run;
+  await until(() => run.sleeps.length === 1, 'the first wait');
+  assert.deepEqual(run.sleeps, [1]);
+  assert.equal(run.ended(), false);
+  assert.deepEqual(unavailableEvents(target), [[7, 'implementer', 'rate_limit']]);
+  const kinds = target.events.map((record) => record.kind);
+  assert.ok(kinds.indexOf('watch.wait') > kinds.indexOf('agent.unavailable'));
+  assert.equal(statusLine(target), 'issues: none, next look in 1 minute');
+  const progress = target.events.reduce(applyEvent, startProgress());
+  assert.equal(progress.status, 'running');
+  assert.equal(progress.error, undefined);
+  assertNoHandOver(target);
+  const state = (await target.state())!;
+  assert.equal(state.phase, 'claimed');
+  assert.equal(state.handedOver, undefined);
+  assert.equal(target.labels.at(-1)?.label, 'status:in-progress');
+  assert.deepEqual(target.deleted, []);
+  run.elapse();
+  await until(() => run.sleeps.length === 2, 'the second wait');
+  assert.deepEqual(roles(target), ['implementer', 'implementer', 'reviewer']);
+  assert.deepEqual(target.closed, [7]);
+  assertNoHandOver(target);
+});
+
+test('a user of a watching run whose reviewer fails with the account error overloaded in the last review round sees the round given back, and the run resume the issue at that review after the wait', async (t) => {
+  const run = await startWatch(t, WATCHING, {
+    plan: {
+      config: { maxReviewRounds: 1 },
+      agentFailures: [undefined, unavailable('reviewer', 'overloaded')],
+    },
+    issues: async () => [ISSUE],
+  });
+  const { target } = run;
+  await until(() => run.sleeps.length === 1, 'the first wait');
+  assert.deepEqual(unavailableEvents(target), [[7, 'reviewer', 'overloaded']]);
+  const state = (await target.state())!;
+  assert.equal(state.phase, 'review');
+  assert.equal(state.reviewRounds, 0);
+  run.elapse();
+  await until(() => run.sleeps.length === 2, 'the second wait');
+  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'reviewer']);
+  assert.deepEqual(target.closed, [7]);
+  assertNoHandOver(target);
+});
+
+test('a user of a watching run whose agent keeps failing with rate_limit sees the waits grow 1, 2, 3, 5, 10, 10 minutes, then go back to 1 minute after an agent call that ends without such a failure', async (t) => {
+  const run = await startWatch(t, WATCHING, {
+    plan: {
+      agentFailures: [
+        ...Array.from({ length: 6 }, () => unavailable('implementer')),
+        undefined,
+        unavailable('reviewer'),
+      ],
+    },
+    issues: async () => [ISSUE],
+  });
+  for (const wait of [1, 2, 3, 4, 5, 6]) {
+    await until(() => run.sleeps.length === wait, `wait ${wait}`);
+    run.elapse();
+  }
+  await until(() => run.sleeps.length === 7, 'the wait after the reviewer failed');
+  assert.deepEqual(run.sleeps, [1, 2, 3, 5, 10, 10, 1]);
+  assert.deepEqual(roles(run.target).slice(-2), ['implementer', 'reviewer']);
+  assert.equal(run.ended(), false);
+});
+
+test('a worker client whose run does not watch and whose implementer fails with rate_limit sees the run end with that error and no wait', async (t) => {
+  const run = await startWatch(t, parseArgs(['start', '--watch', 'off']), {
+    watching: onOff(false),
+    plan: { agentFailures: [unavailable('implementer')] },
+    issues: async () => [ISSUE],
+  });
+  await until(run.ended, 'the run end');
+  const result = await run.end();
+  assert.match(message(result.crash?.failure), UNAVAILABLE);
+  assert.deepEqual(run.sleeps, []);
+  assert.deepEqual(unavailableEvents(run.target), []);
+  assertNoHandOver(run.target);
+});
+
+test('a worker client who turns watching off during the wait after a rate_limit failure sees the run end at once with that error', async (t) => {
+  const watching = onOff(true);
+  const run = await startWatch(t, WATCHING, {
+    watching,
+    plan: { agentFailures: [unavailable('implementer')] },
+    issues: async () => [ISSUE],
+  });
+  await until(() => run.sleeps.length === 1, 'the first wait');
+  watching.set(false);
+  await until(run.ended, 'the run end');
+  const result = await run.end();
+  assert.match(message(result.crash?.failure), UNAVAILABLE);
+  assert.equal(run.runs(), 1);
+});
+
+test('a user who stops a watching run during the wait after a rate_limit failure sees the run end at once with no error, and the issue keep its state file', async (t) => {
+  const run = await startWatch(t, WATCHING, {
+    plan: { agentFailures: [unavailable('implementer')] },
+    issues: async () => [ISSUE],
+  });
+  await until(() => run.sleeps.length === 1, 'the first wait');
+  const result = await run.end();
+  assert.equal(result.crash, undefined);
+  assert.equal(run.runs(), 1);
+  assert.equal((await run.target.state())?.phase, 'claimed');
+  assertNoHandOver(run.target);
+});
+
+test('a user of a watching run whose implementer fails with the account error billing_error sees the run end with that error and no wait', async (t) => {
+  const run = await startWatch(t, WATCHING, {
+    plan: { agentFailures: [new AccountError('implementer', 'billing_error', 'No credit.')] },
+    issues: async () => [ISSUE],
+  });
+  await until(run.ended, 'the run end');
+  const result = await run.end();
+  assert.match(
+    message(result.crash?.failure),
+    /^The implementer agent failed with the account error billing_error: /,
+  );
+  assert.deepEqual(run.sleeps, []);
+  assert.deepEqual(unavailableEvents(run.target), []);
 });

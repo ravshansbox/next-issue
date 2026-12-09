@@ -127,6 +127,9 @@ export function watchRun(
     },
     passEnd: (issues) => print({ ...recorder.summary(passStart), issues }),
     unreadable: (error) => recorder.event('issues.unreadable', { error: message(error) }),
+    unavailable: (issue, failure) =>
+      recorder.event('agent.unavailable', { issue, role: failure.role, error: failure.error }),
+    agentCalls: () => context.availableAgentCalls,
     hunter: hunt,
     hunting: controls.hunting ?? onOff(args.hunt),
     watching: controls.watching,
@@ -176,6 +179,7 @@ async function startRun(
     base,
     stopAfterRound: interrupts.afterRound,
     halted: false,
+    availableAgentCalls: 0,
     recorder,
     ports: PORTS,
   };

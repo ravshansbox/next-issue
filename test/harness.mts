@@ -109,6 +109,7 @@ export type Plan = {
   revertFails?: boolean;
   revertLandsAndStops?: boolean;
   fixerThrows?: boolean;
+  agentFailures?: Array<Error | undefined>;
   open?: Issue[];
   closed?: Issue[];
   unlisted?: Issue[];
@@ -198,6 +199,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   let rejects = plan.pushRejects ?? 0;
   const fixerTexts = Array.isArray(plan.fixerText) ? [...plan.fixerText] : [];
   const implementerTexts = [...(plan.implementerText ?? [])];
+  const agentFailures = [...(plan.agentFailures ?? [])];
   let head = 0;
   let remoteBase: string | undefined;
   let pressed = false;
@@ -459,6 +461,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         throw new Error('The run stopped.');
       }
       await hangIf(request.name);
+      const failure = request.name === 'hunter' ? undefined : agentFailures.shift();
+      if (failure !== undefined) {
+        throw failure;
+      }
       state.profiles.push({
         role: request.name,
         disallowedTools: request.profile.disallowedTools,
@@ -583,6 +589,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     base: 'main',
     stopAfterRound: () => pressed,
     halted: false,
+    availableAgentCalls: 0,
     recorder,
     ports,
   };

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { AccountError } from '../src/shared/agents.mts';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import { runRepo } from '../src/worker/run.mts';
@@ -46,6 +47,8 @@ function watcher(lists: Outcome[][], wakes: boolean[] = []): FakeWatch {
       fake.passes.push(reports.map((entry) => entry.issue));
     },
     unreadable: () => undefined,
+    unavailable: () => undefined,
+    agentCalls: () => 0,
   };
   return fake;
 }
@@ -66,6 +69,106 @@ test('a user who watches sees the wait go back to 1 minute after a pass that han
     result.reports.map((entry) => entry.outcome),
     ['done'],
   );
+});
+
+test('a user who watches two issues at a time and whose agent is unavailable for the first sees the second end, no third issue claimed before the wait, and the first tried again after the wait', async () => {
+  const processed: number[] = [];
+  const processedAtWait: number[][] = [];
+  const unavailable: unknown[][] = [];
+  const done = new Set<number>();
+  const result = await watchIssues({
+    issues: async () => [1, 2, 3].filter((number) => !done.has(number)).map(issue),
+    process: async (target) => {
+      processed.push(target.number);
+      if (processed.length === 1) {
+        throw new AccountError('reviewer', 'rate_limit', 'You have hit your limit.');
+      }
+      await new Promise(setImmediate);
+      done.add(target.number);
+      return report(target.number, 'done');
+    },
+    stop: () => false,
+    concurrency: 2,
+    wait: async () => {
+      processedAtWait.push([...processed]);
+      return processedAtWait.length < 2;
+    },
+    passEnd: async () => undefined,
+    unreadable: () => undefined,
+    unavailable: (number, failure) => {
+      unavailable.push([number, failure.role, failure.error]);
+    },
+    agentCalls: () => 0,
+  });
+  assert.deepEqual(processedAtWait, [
+    [1, 2],
+    [1, 2, 1, 3],
+  ]);
+  assert.deepEqual(unavailable, [[1, 'reviewer', 'rate_limit']]);
+  assert.equal(result.crash, undefined);
+  assert.deepEqual(
+    result.reports.map((entry) => [entry.issue, entry.outcome]),
+    [
+      [2, 'done'],
+      [1, 'done'],
+      [3, 'done'],
+    ],
+  );
+});
+
+test('a user who watches two issues at a time, the first failing with rate_limit and the second with billing_error after it, sees the run end with the billing_error', async () => {
+  const billing = new AccountError(
+    'implementer',
+    'billing_error',
+    'Your credit balance is too low.',
+  );
+  const waits: number[] = [];
+  const result = await watchIssues({
+    issues: async () => [1, 2].map(issue),
+    process: async (target) => {
+      if (target.number === 1) {
+        throw new AccountError('implementer', 'rate_limit', 'You have hit your limit.');
+      }
+      await new Promise(setImmediate);
+      throw billing;
+    },
+    stop: () => false,
+    concurrency: 2,
+    wait: async (minutes) => {
+      waits.push(minutes);
+      return false;
+    },
+    passEnd: async () => undefined,
+    unreadable: () => undefined,
+    unavailable: () => undefined,
+    agentCalls: () => 0,
+  });
+  assert.deepEqual(waits, []);
+  assert.equal(result.crash?.failure, billing);
+});
+
+test('a user who watches two issues at a time, the first failing with rate_limit in every pass and the second handed over in every pass with no agent call, sees the waits grow 1, 2, 3, 5 minutes', async () => {
+  const waits: number[] = [];
+  await watchIssues({
+    issues: async () => [1, 2].map(issue),
+    process: async (target) => {
+      if (target.number === 1) {
+        throw new AccountError('implementer', 'rate_limit', 'You have hit your limit.');
+      }
+      return report(target.number, 'needs-human');
+    },
+    stop: () => false,
+    concurrency: 2,
+    wait: async (minutes) => {
+      waits.push(minutes);
+      return waits.length < 4;
+    },
+    passEnd: async () => undefined,
+    unreadable: () => undefined,
+    unavailable: () => undefined,
+    agentCalls: () => 0,
+  });
+  assert.deepEqual(waits, [1, 2, 3, 5]);
 });
 
 test('a user who watches an issue that is skipped in every pass finds one report for it in the summary file and a skipped count of 1 in run.end', async (t) => {

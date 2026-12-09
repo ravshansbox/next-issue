@@ -1,4 +1,4 @@
-import { AccountError, type AgentResult, type Profile } from './agents.mts';
+import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
 import { failIssue } from './children.mts';
 import { type Config, managedLabels } from './config.mts';
 import { minutesToMs } from './durations.mts';
@@ -18,6 +18,7 @@ export type Context = {
   base: string;
   stopAfterRound: () => boolean;
   halted: boolean;
+  availableAgentCalls: number;
   recorder: Recorder;
   ports: Ports;
 };
@@ -77,7 +78,8 @@ export async function runRole(
   prompt: string,
   profile: Profile,
 ): Promise<AgentResult> {
-  const { config, ports, repo } = job.context;
+  const { context } = job;
+  const { config, ports, repo } = context;
   const writable = role === 'implementer' || role === 'fixer';
   const request = {
     name: role,
@@ -89,10 +91,15 @@ export async function runRole(
   };
   const took = (await job.slot?.take()) === true;
   try {
-    return await ports.runAgent(job.log, request);
+    const result = await ports.runAgent(job.log, request);
+    context.availableAgentCalls += 1;
+    return result;
   } catch (error) {
     if (error instanceof AccountError) {
       failIssue(error);
+    }
+    if (!passesWithTime(error)) {
+      context.availableAgentCalls += 1;
     }
     throw error;
   } finally {
