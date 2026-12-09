@@ -117,6 +117,19 @@ test('a worker client who turns hunting off for a run started with --hunt sees t
   await run.end();
 });
 
+test('a worker client who turns hunting off and on after a hunt that filed nothing sees that run skip the next hunt on the unchanged base', async (t) => {
+  const hunting = onOff(true);
+  const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']), { hunting });
+  const logged = (kind: string): boolean =>
+    run.target.events.some((record) => record.kind === kind);
+  await until(() => logged('hunt.wait'), 'the wait after the first hunt');
+  hunting.set(false);
+  hunting.set(true);
+  await until(() => logged('hunt.skip'), 'the skipped hunt');
+  assert.equal(run.hunts(), 1);
+  await run.end();
+});
+
 test('a user who runs with --hunt and no worker switch sees the run hunt', async (t) => {
   const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']));
   await until(() => run.hunts() === 1, 'the first hunt');

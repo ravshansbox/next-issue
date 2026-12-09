@@ -5,7 +5,7 @@ import { REVIEWING } from './agents.mts';
 import { minutesToMs } from './durations.mts';
 import { readTextIfPresent } from './files.mts';
 import { hostOf, repoArg, slug } from './gh.mts';
-import { git, gitFetch, remoteRef, type Repo } from './git.mts';
+import { git, gitFetch, remoteRef, type Repo, revision } from './git.mts';
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from './lock.mts';
 import { huntPrompt } from './prompts.mts';
@@ -16,7 +16,15 @@ import { huntPath } from './worktree.mts';
 
 const FILED = /^issue:[^\S\r\n]*(\S+)[^\S\r\n]*$/gm;
 
-export async function huntWorktree(repo: Repo, base: string, remote: string): Promise<string> {
+type HuntWorktree = { path: string; commit: string };
+
+type HuntMemory = { emptyAt?: string };
+
+export async function huntWorktree(
+  repo: Repo,
+  base: string,
+  remote: string,
+): Promise<HuntWorktree> {
   const path = huntPath(repo);
   const target = remoteRef(remote, base);
   await gitFetch(repo.root, [remote]);
@@ -27,7 +35,7 @@ export async function huntWorktree(repo: Repo, base: string, remote: string): Pr
   } else {
     await git(repo.root, ['worktree', 'add', '--detach', path, target]);
   }
-  return path;
+  return { path, commit: await revision(path) };
 }
 
 function issueSlug(url: string, host: string): string | undefined {
@@ -50,10 +58,23 @@ async function issuesOf(context: Context, urls: string[]): Promise<string[]> {
   return found.filter(({ repository }) => slugs.includes(repository)).map(({ url }) => url);
 }
 
-export async function hunt(context: Context, count: number): Promise<boolean> {
+export async function hunt(
+  context: Context,
+  count: number,
+  memory: HuntMemory = {},
+): Promise<boolean> {
   const { repo, config, base, recorder, ports } = context;
+  const worktree = oneAtATime(repo.root, () => ports.huntWorktree(repo, base, config.remote));
+  const commit = await worktree.then(
+    (ready) => ready.commit,
+    () => undefined,
+  );
+  if (commit !== undefined && commit === memory.emptyAt) {
+    recorder.event('hunt.skip', { reason: 'base unchanged' });
+    return false;
+  }
   return recorder.step('hunt', {}, async () => {
-    const cwd = await oneAtATime(repo.root, () => ports.huntWorktree(repo, base, config.remote));
+    const { path: cwd } = await worktree;
     for (const label of [config.labels.ready, config.labels.hunt]) {
       if (label.length > 0) {
         await ports.ensureLabel(repo, label);
@@ -79,6 +100,7 @@ export async function hunt(context: Context, count: number): Promise<boolean> {
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });
     }
+    memory.emptyAt = urls.length > 0 ? undefined : commit;
     return urls.length > 0;
   });
 }
@@ -86,6 +108,7 @@ export async function hunt(context: Context, count: number): Promise<boolean> {
 export function hunter(context: Context): Hunter & { busy: () => boolean } {
   const { repo, config, recorder, ports } = context;
   let hunting = false;
+  const memory: HuntMemory = {};
   return {
     cap: config.huntCap,
     ready: async (running, failed) => {
@@ -107,7 +130,7 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
     hunt: async (count) => {
       hunting = true;
       try {
-        return await hunt(context, count);
+        return await hunt(context, count, memory);
       } catch {
         recorder.record('hunt.end', {});
         return false;

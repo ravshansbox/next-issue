@@ -378,7 +378,7 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left mi
 
 test('a user who resumes issue 3 while the hunt worktree holds branch 3 gets the work in .claude/worktrees/next-issue-3', async () => {
   const { repo } = await clones();
-  const hunt = await huntWorktree(repo, 'main', 'origin');
+  const { path: hunt } = await huntWorktree(repo, 'main', 'origin');
   await git(hunt, 'checkout', '-q', '-b', '3');
   const kept = await commit(hunt, 'kept.txt');
   assert.equal(await findWorktree(repo, 3, '3'), undefined);

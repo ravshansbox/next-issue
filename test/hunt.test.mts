@@ -10,7 +10,7 @@ import { ISSUE_SECTIONS } from '../src/shared/issue-format.mts';
 import { ensureLabel } from '../src/shared/labels.mts';
 import { clones, commit, git } from './clones.mts';
 import { installGh } from './fake-gh.mts';
-import { harness, ISSUE, runLoop } from './harness.mts';
+import { type Harness, harness, ISSUE, type Plan, roles, runLoop } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
 test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under Instructions in the hunt worktree with read-only tools', async (t) => {
@@ -326,13 +326,123 @@ test('a user whose hunter fails sees hunt.start, hunt.error and then hunt.end in
   assert.deepEqual(kinds, ['hunt.start', 'hunt.error', 'hunt.end']);
 });
 
+function huntEvents(target: Harness): unknown[] {
+  return target.events
+    .map((record) => record.kind)
+    .filter(
+      (kind) =>
+        kind === 'usage' ||
+        (typeof kind === 'string' && kind.startsWith('hunt.') && kind !== 'hunt.issue'),
+    );
+}
+
+test('a user whose hunt files nothing sees the hunter start no agent at the next hunt while the base is unchanged, with a hunt.skip event and no hunt.start, hunt.end or usage event', async (t) => {
+  const target = await harness(t);
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), false);
+  assert.equal(await watched.hunt(1), false);
+  assert.equal(await watched.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter']);
+  assert.deepEqual(huntEvents(target), ['hunt.start', 'hunt.end', 'hunt.skip', 'hunt.skip']);
+  const skip = target.events.find((record) => record.kind === 'hunt.skip');
+  assert.equal(skip?.reason, 'base unchanged');
+  assert.deepEqual(target.hunts, ['main', 'main', 'main']);
+});
+
+test('a user whose base moves after a hunt that files nothing sees the hunter hunt again at the next hunt, and skip again while the new base is unchanged', async (t) => {
+  const plan: Plan = {};
+  const target = await harness(t, plan);
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), false);
+  assert.equal(await watched.hunt(1), false);
+  plan.baseCommit = 'moved';
+  assert.equal(await watched.hunt(1), false);
+  assert.equal(await watched.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter', 'hunter']);
+  assert.deepEqual(huntEvents(target), [
+    'hunt.start',
+    'hunt.end',
+    'hunt.skip',
+    'hunt.start',
+    'hunt.end',
+    'hunt.skip',
+  ]);
+});
+
+test('a user whose hunt fails sees the hunter hunt again at the next hunt on an unchanged base', async (t) => {
+  const target = await harness(t);
+  const { ports } = target.context;
+  const runAgent = ports.runAgent;
+  ports.runAgent = async () => {
+    throw new Error('The hunter agent did not finish in 1 ms.');
+  };
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), false);
+  ports.runAgent = runAgent;
+  assert.equal(await watched.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter']);
+  assert.deepEqual(huntEvents(target), [
+    'hunt.start',
+    'hunt.error',
+    'hunt.end',
+    'hunt.start',
+    'hunt.end',
+  ]);
+});
+
+test('a user whose hunt files an issue sees the hunter hunt again at the next hunt on an unchanged base', async (t) => {
+  const target = await harness(t, {
+    hunterText: 'Filed.\nissue: https://github.com/acme/tool/issues/9',
+  });
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), true);
+  assert.equal(await watched.hunt(1), true);
+  assert.deepEqual(roles(target), ['hunter', 'hunter']);
+  assert.deepEqual(huntEvents(target), ['hunt.start', 'hunt.end', 'hunt.start', 'hunt.end']);
+});
+
+test('a user who starts a new run after a hunt that filed nothing sees the new run hunt once on the unchanged base', async (t) => {
+  const target = await harness(t);
+  assert.equal(await hunter(target.context).hunt(1), false);
+  const next = hunter(target.context);
+  assert.equal(await next.hunt(1), false);
+  assert.equal(await next.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter', 'hunter']);
+  assert.deepEqual(huntEvents(target), [
+    'hunt.start',
+    'hunt.end',
+    'hunt.start',
+    'hunt.end',
+    'hunt.skip',
+  ]);
+});
+
+test('a user whose fetch of the remote fails after a hunt that filed nothing sees hunt.start, hunt.error and then hunt.end, and no hunter run', async (t) => {
+  const target = await harness(t);
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), false);
+  target.context.ports.huntWorktree = async () => {
+    throw new Error('the fetch broke');
+  };
+  assert.equal(await watched.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter']);
+  assert.deepEqual(huntEvents(target), [
+    'hunt.start',
+    'hunt.end',
+    'hunt.start',
+    'hunt.error',
+    'hunt.end',
+  ]);
+});
+
 test('a user who hunts gets a worktree at the remote base', async () => {
   const { repo, other } = await clones();
   const pushed = await commit(other, 'b.txt');
   await git(other, 'push', '-q', 'origin', 'main');
-  const path = await huntWorktree(repo, 'main', 'origin');
+  const { path, commit: read } = await huntWorktree(repo, 'main', 'origin');
   assert.equal(path, join(repo.root, '.claude', 'worktrees', 'next-issue-hunt'));
   assert.equal(await revision(path), pushed);
+  assert.equal(read, pushed);
 });
 
 test('a user with a worktree at .claude/worktrees/hunt keeps it and its edits when the hunter hunts', async () => {
@@ -341,7 +451,7 @@ test('a user with a worktree at .claude/worktrees/hunt keeps it and its edits wh
   await git(repo.root, 'worktree', 'add', '-q', '-b', 'worktree-hunt', mine, 'origin/main');
   await writeFile(join(mine, 'a.txt'), 'edited\n');
   await writeFile(join(mine, 'untracked.txt'), 'untracked\n');
-  const path = await huntWorktree(repo, 'main', 'origin');
+  const { path } = await huntWorktree(repo, 'main', 'origin');
   assert.equal(path, join(repo.root, '.claude', 'worktrees', 'next-issue-hunt'));
   assert.equal(await git(mine, 'branch', '--show-current'), 'worktree-hunt');
   assert.equal(await readFile(join(mine, 'a.txt'), 'utf8'), 'edited\n');
@@ -350,13 +460,13 @@ test('a user with a worktree at .claude/worktrees/hunt keeps it and its edits wh
 
 test('a user who hunts again gets the hunt worktree reset to the new remote base', async () => {
   const { repo, other } = await clones();
-  const path = await huntWorktree(repo, 'main', 'origin');
+  const { path } = await huntWorktree(repo, 'main', 'origin');
   await writeFile(join(path, 'a.txt'), 'changed\n');
   await writeFile(join(path, 'stray.txt'), 'stray\n');
   await commit(path, 'local.txt');
   const pushed = await commit(other, 'b.txt');
   await git(other, 'push', '-q', 'origin', 'main');
-  assert.equal(await huntWorktree(repo, 'main', 'origin'), path);
+  assert.deepEqual(await huntWorktree(repo, 'main', 'origin'), { path, commit: pushed });
   assert.equal(await revision(path), pushed);
   assert.equal(await git(path, 'status', '--porcelain'), '');
   assert.equal(existsSync(join(path, 'stray.txt')), false);
@@ -364,12 +474,12 @@ test('a user who hunts again gets the hunt worktree reset to the new remote base
 
 test('a user whose hunter left a branch checked out gets the next hunt on a detached HEAD at the remote base, with the branch kept', async () => {
   const { repo, other } = await clones();
-  const path = await huntWorktree(repo, 'main', 'origin');
+  const { path } = await huntWorktree(repo, 'main', 'origin');
   await git(path, 'checkout', '-q', '-b', '3');
   const kept = await commit(path, 'kept.txt');
   const pushed = await commit(other, 'b.txt');
   await git(other, 'push', '-q', 'origin', 'main');
-  assert.equal(await huntWorktree(repo, 'main', 'origin'), path);
+  assert.deepEqual(await huntWorktree(repo, 'main', 'origin'), { path, commit: pushed });
   assert.equal(await revision(path), pushed);
   assert.equal(await git(path, 'branch', '--show-current'), '');
   assert.equal(await git(repo.root, 'rev-parse', '3'), kept);

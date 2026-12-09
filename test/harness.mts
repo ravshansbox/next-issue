@@ -133,6 +133,7 @@ export type Plan = {
   current?: { title: string; body: string };
   accessFails?: boolean;
   hunterText?: string;
+  baseCommit?: string;
   root?: string;
   onEvent?: (record: Record<string, unknown>) => void;
   runLogFails?: boolean;
@@ -349,7 +350,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     findWorktree: async () => (removed ? undefined : join(root, 'worktree')),
     huntWorktree: async (_repo, base) => {
       state.hunts.push(base);
-      return join(root, 'hunt');
+      return { path: join(root, 'hunt'), commit: plan.baseCommit ?? 'base' };
     },
     isDirty: async () => plan.fixerWrites === true,
     latestSubject: async () => plan.earlier,
