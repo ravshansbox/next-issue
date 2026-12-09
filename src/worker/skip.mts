@@ -1,16 +1,17 @@
-import type { Config } from './config.mts';
-import { runStopped } from './children.mts';
-import { elapsedMs } from './durations.mts';
-import { message } from './errors.mts';
-import type { Repo } from './git.mts';
-import type { Issue } from './github.mts';
+import type { Config } from '../shared/config.mts';
+import { runStopped } from '../shared/children.mts';
+import { elapsedMs } from '../shared/durations.mts';
+import { message } from '../shared/errors.mts';
+import type { Repo } from '../shared/git.mts';
+import type { Issue } from '../shared/github.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { dropClosed, stopNow } from './handover.mts';
-import type { Context, IssueReport } from './job.mts';
-import { hasLabel } from './labels.mts';
+import type { Context } from './job.mts';
+import { hasLabel } from '../shared/labels.mts';
 import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
-import { heldByPerson, type IssueState, writeState } from './state.mts';
+import { heldByPerson, type IssueState, writeState } from '../shared/state.mts';
+import type { IssueReport } from '../shared/summary.mts';
 import { heldOnBase } from './unsettled.mts';
 
 type Skip = 'stop-label' | 'not-ready' | 'in-flight';

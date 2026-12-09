@@ -1,15 +1,15 @@
-import type { Restarted } from '../shared/ci-checks.mts';
+import type { Restarted } from './ci-checks.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
-import { type CheckState, checkWaiting } from '../shared/check-poll.mts';
+import { type CheckState, checkWaiting } from './check-poll.mts';
 import { runStopped } from '../shared/children.mts';
 import { asError, message } from '../shared/errors.mts';
-import { untrusted } from '../shared/prompts.mts';
+import { untrusted } from './prompts.mts';
 import { escalateCheckFix, type Fix, fixRound } from './fix.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
-import { type Finished, type Gate, GATE_FIXED, GATE_PASSED, type Run } from '../shared/job.mts';
-import { revertFailedChecks, revertOrReport, sentence } from '../shared/revert.mts';
+import { escalateAndFinish } from './handover.mts';
+import { type Finished, type Gate, GATE_FIXED, GATE_PASSED, type Run } from './job.mts';
+import { revertFailedChecks, revertOrReport, sentence } from './revert.mts';
 import { writeState } from '../shared/state.mts';
-import { HALT_NOTE } from '../shared/unsettled.mts';
+import { HALT_NOTE } from './unsettled.mts';
 
 export async function checkGate(job: Run, sha: string): Promise<Gate> {
   const { base } = job.context;

@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PORTS } from '../src/shared/ports.mts';
+import { PORTS } from '../src/worker/ports.mts';
 import { detectSetupCommand } from '../src/shared/setup.mts';
 import { tempDir } from './temp-dir.mts';
 

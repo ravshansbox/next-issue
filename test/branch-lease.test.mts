@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { AgentRequest } from '../src/shared/agents.mts';
-import { deleteRemoteBranch, pushBranch } from '../src/shared/git-land.mts';
-import type { Recorder } from '../src/shared/observe.mts';
+import type { AgentRequest } from '../src/worker/agents.mts';
+import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
+import type { Recorder } from '../src/worker/observe.mts';
 import { clones, commit, git } from './clones.mts';
 import { changes, type Harness, harness, type Plan } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';

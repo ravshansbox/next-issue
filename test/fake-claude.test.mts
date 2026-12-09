@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runAgent } from '../src/shared/agents.mts';
+import { runAgent } from '../src/worker/agents.mts';
 import { fakeClaude, text, toolUse } from './fake-claude.mts';
 
 test('a test whose agent calls the fake Claude after its scripted replies run out fails with an unexpected agent call', async () => {

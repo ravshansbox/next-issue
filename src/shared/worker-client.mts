@@ -4,8 +4,8 @@ import { createConnection } from 'node:net';
 import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
+import type { Clock } from './durations.mts';
 import { lockHolder } from './lock.mts';
-import type { Clock } from './poll.mts';
 import {
   type ClientMessage,
   going,

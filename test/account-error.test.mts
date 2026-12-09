@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { runAgent as runClaude } from '../src/shared/agents.mts';
+import { runAgent as runClaude } from '../src/worker/agents.mts';
 import { message } from '../src/shared/errors.mts';
-import { runIssues } from '../src/shared/loop.mts';
+import { runIssues } from '../src/worker/loop.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { fakeClaude } from './fake-claude.mts';

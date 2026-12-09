@@ -13,8 +13,8 @@ import {
   type Revert,
   revertOnBase,
   squashOnto,
-} from '../src/shared/git-land.mts';
-import { commitMerge, startMerge } from '../src/shared/git-merge.mts';
+} from '../src/worker/git-land.mts';
+import { commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import { isLanded, isOnBase, type Repo } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';

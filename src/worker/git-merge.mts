@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { failedWith, run, succeeded } from './exec.mts';
-import { readTextOrEmpty } from './files.mts';
-import { commitEverything } from './git-commit.mts';
-import { fetchBase, git, isAncestor, resetHard, succeeds } from './git.mts';
+import { failedWith, run, succeeded } from '../shared/exec.mts';
+import { readTextOrEmpty } from '../shared/files.mts';
+import { commitEverything } from '../shared/git-commit.mts';
+import { fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
 
 type MergeStart = { target: string; files: string[] | undefined; unmarked: string[] };
 

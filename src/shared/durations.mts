@@ -37,6 +37,11 @@ export function elapsedMs(started: number): number {
   return Date.now() - started;
 }
 
+export type Clock = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+};
+
 export type Sleeper = { wake?: () => void };
 
 export function wakeableSleep(

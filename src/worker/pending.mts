@@ -1,11 +1,11 @@
 import type { Config } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
-import type { Context } from '../shared/job.mts';
+import type { Context } from './job.mts';
 import { hasLabel } from '../shared/labels.mts';
-import { listedIssues, waitingIssues } from '../shared/skip.mts';
+import { listedIssues, waitingIssues } from './skip.mts';
 import { type IssueState, readState, savedIssues, writeState } from '../shared/state.mts';
-import { blocksLanding, heldOnBase } from '../shared/unsettled.mts';
+import { blocksLanding, heldOnBase } from './unsettled.mts';
 
 const ISSUE_GONE = /Could not resolve to an issue or pull request|HTTP 404/;
 

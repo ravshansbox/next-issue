@@ -61,7 +61,7 @@ Every agent prompt holds the body of the issue and the comments of users with wr
 5. `Out of scope`
 6. `Open questions`, empty when the issue is created
 
-The list lives in `src/shared/issue-format.mts`. The [`create-issue` skill](#create-an-issue) writes an issue in this format. The harness does not reject an issue without the format.
+The list lives in `src/worker/issue-format.mts`. The [`create-issue` skill](#create-an-issue) writes an issue in this format. The harness does not reject an issue without the format.
 
 ## Rules for the agents
 

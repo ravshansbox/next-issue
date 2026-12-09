@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Config } from '../src/shared/config.mts';
-import { hunt } from '../src/shared/hunt.mts';
+import { hunt } from '../src/worker/hunt.mts';
 import { APPROVE, harness } from './harness.mts';
 
 async function modelsOf(

@@ -1,6 +1,6 @@
 import { minutesToMs } from '../shared/durations.mts';
-import type { Fields } from '../shared/observe.mts';
 import type { IssueStep, Progress, RunningIssue } from '../shared/protocol.mts';
+import type { Fields } from '../shared/render.mts';
 
 const STEPS: Record<string, IssueStep> = {
   'implement.start': 'implementing',

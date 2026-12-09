@@ -1,8 +1,8 @@
-import { runStopped } from './children.mts';
-import { message } from './errors.mts';
+import { runStopped } from '../shared/children.mts';
+import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
 import { updateLocalBase } from './local-base.mts';
-import { type IssueState, writeState } from './state.mts';
+import { type IssueState, writeState } from '../shared/state.mts';
 import { HALT_NOTE, releaseSettled } from './unsettled.mts';
 
 export async function revertFailedFix(job: Run): Promise<string> {

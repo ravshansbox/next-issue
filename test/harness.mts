@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AgentRequest, AgentResult } from '../src/shared/agents.mts';
-import type { CheckState } from '../src/shared/check-poll.mts';
+import type { AgentRequest, AgentResult } from '../src/worker/agents.mts';
+import type { CheckState } from '../src/worker/check-poll.mts';
 import {
   refuseWhenStopped,
   runChildren,
@@ -11,13 +11,14 @@ import {
 import { type Config, loadConfig } from '../src/shared/config.mts';
 import { HookError } from '../src/shared/git-commit.mts';
 import type { Issue } from '../src/shared/github.mts';
-import type { Context, IssueReport } from '../src/shared/job.mts';
-import { runIssues } from '../src/shared/loop.mts';
-import { Recorder } from '../src/shared/observe.mts';
+import type { Context } from '../src/worker/job.mts';
+import { runIssues } from '../src/worker/loop.mts';
+import { Recorder } from '../src/worker/observe.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
-import type { Ports } from '../src/shared/ports.mts';
+import type { Ports } from '../src/worker/ports.mts';
 import { type IssueState, readState, writeState } from '../src/shared/state.mts';
+import type { IssueReport } from '../src/shared/summary.mts';
 import type { Verdict } from '../src/worker/verdict.mts';
 import { fullDisk } from './full-disk.mts';
 import { tempDir } from './temp-dir.mts';

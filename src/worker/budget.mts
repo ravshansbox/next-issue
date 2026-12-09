@@ -1,6 +1,6 @@
 import { onKill, runStopped } from '../shared/children.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
-import type { Finished, Run } from '../shared/job.mts';
+import { escalateAndFinish } from './handover.mts';
+import type { Finished, Run } from './job.mts';
 import { writeState, writeStateNow } from '../shared/state.mts';
 
 const LIMITS = {

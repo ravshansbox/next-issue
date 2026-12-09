@@ -1,8 +1,8 @@
 import type { Issue } from '../shared/github.mts';
-import { handOverReply, writerComments } from '../shared/hand-over-comments.mts';
-import { type Context, type Run, setStatus } from '../shared/job.mts';
+import { handOverReply, writerComments } from './hand-over-comments.mts';
+import { type Context, type Run, setStatus } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
-import type { Recorder } from '../shared/observe.mts';
+import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 
 type OpenedWorktree = { path: string; branchUpdated: boolean; remoteHead: string };

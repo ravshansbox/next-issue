@@ -1,7 +1,7 @@
 import { runAgent } from './agents.mts';
 import { failedCiLogs, rerunFailedCi, waitForCiChecks } from './ci-checks.mts';
-import { run } from './exec.mts';
-import { commitAll, saveSetupOutput } from './git-commit.mts';
+import { run } from '../shared/exec.mts';
+import { commitAll, saveSetupOutput } from '../shared/git-commit.mts';
 import {
   baseMoved,
   deleteRemoteBranch,
@@ -24,7 +24,7 @@ import {
   latestSubject,
   revision,
   setAside,
-} from './git.mts';
+} from '../shared/git.mts';
 import {
   canWrite,
   closeIssue,
@@ -37,11 +37,11 @@ import {
   repositorySlug,
   threadComments,
   viewIssue,
-} from './github.mts';
+} from '../shared/github.mts';
 import { huntWorktree } from './hunt.mts';
-import { ensureLabel, setLabel } from './labels.mts';
-import { detectSetupCommand } from './setup.mts';
-import { addWorktree, fastForwardBase, findWorktree, removeWorktree } from './worktree.mts';
+import { ensureLabel, setLabel } from '../shared/labels.mts';
+import { detectSetupCommand } from '../shared/setup.mts';
+import { addWorktree, fastForwardBase, findWorktree, removeWorktree } from '../shared/worktree.mts';
 
 export type SetupResult = { code: number; stderr: string; timedOut?: boolean };
 

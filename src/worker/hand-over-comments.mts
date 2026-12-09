@@ -1,10 +1,10 @@
-import type { Repo } from './git.mts';
-import type { Comment } from './github.mts';
+import type { Repo } from '../shared/git.mts';
+import type { Comment } from '../shared/github.mts';
 import type { Context } from './job.mts';
 import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
-import type { PendingHandOver } from './state.mts';
-import { AGENT_PREFIX, agentHeading } from './text.mts';
+import type { PendingHandOver } from '../shared/state.mts';
+import { AGENT_PREFIX, agentHeading } from '../shared/text.mts';
 
 export const HAND_OVER = agentHeading('Hand-over', 'needs help');
 

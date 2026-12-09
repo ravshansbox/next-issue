@@ -1,9 +1,9 @@
 import { parseCommitSubject } from './agent-reply.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
-import type { Merge } from '../shared/git-merge.mts';
+import type { Merge } from './git-merge.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
-import { fallbackTitle, type Finished, type Run } from '../shared/job.mts';
+import { escalateAndFinish } from './handover.mts';
+import { fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
 
 export async function rebase(job: Run): Promise<Finished | undefined> {

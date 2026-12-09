@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { AccountError } from '../src/shared/agents.mts';
+import { AccountError } from '../src/worker/agents.mts';
 import { type Args, parseArgs } from '../src/shared/args.mts';
 import { message } from '../src/shared/errors.mts';
 import type { Issue } from '../src/shared/github.mts';
-import { type Switch, onOff } from '../src/shared/switch.mts';
-import type { LoopResult } from '../src/shared/loop.mts';
+import { type Switch, onOff } from '../src/worker/switch.mts';
+import type { LoopResult } from '../src/worker/loop.mts';
 import { statusText } from '../src/cli/switch-run.mts';
 import { applyEvent, startProgress } from '../src/worker/progress.mts';
 import { type RunControls, watchRun } from '../src/worker/run.mts';

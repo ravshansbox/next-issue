@@ -6,10 +6,10 @@ import { dirname, join, parse } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { type Args, givenStartFlags, parseStartArgs } from '../shared/args.mts';
 import { killChildren, stopChildren, withRunChildren } from '../shared/children.mts';
+import type { Clock } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { must } from '../shared/exec.mts';
 import { lock } from '../shared/lock.mts';
-import type { Clock } from '../shared/poll.mts';
 import { startProgress } from './progress.mts';
 import {
   type ClientMessage,

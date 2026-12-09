@@ -4,7 +4,7 @@ import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName, isDirty, revision } from '../src/shared/git.mts';
-import { huntWorktree } from '../src/shared/hunt.mts';
+import { huntWorktree } from '../src/worker/hunt.mts';
 import {
   addWorktree,
   fastForwardBase,

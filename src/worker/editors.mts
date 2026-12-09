@@ -1,6 +1,6 @@
-import { escalateAndFinish } from '../shared/handover.mts';
-import type { Finished, Run } from '../shared/job.mts';
-import { heldOnBase, unsettledNote } from '../shared/unsettled.mts';
+import { escalateAndFinish } from './handover.mts';
+import type { Finished, Run } from './job.mts';
+import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function untrustedEditors(job: Run): Promise<Finished | undefined> {
   const { context, issue, log } = job;

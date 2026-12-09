@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentRequest } from '../src/shared/agents.mts';
+import type { AgentRequest } from '../src/worker/agents.mts';
 import { commitAll, saveSetupOutput } from '../src/shared/git-commit.mts';
-import { pushToBase, revertOnBase, squashOnto } from '../src/shared/git-land.mts';
-import { abortMerge, commitMerge, startMerge } from '../src/shared/git-merge.mts';
+import { pushToBase, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
+import { abortMerge, commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
   diff,
   discardChanges,
@@ -13,7 +13,7 @@ import {
   revision,
   setAside,
 } from '../src/shared/git.mts';
-import type { Recorder } from '../src/shared/observe.mts';
+import type { Recorder } from '../src/worker/observe.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
 import { git } from './clones.mts';
 import type { Harness } from './harness.mts';

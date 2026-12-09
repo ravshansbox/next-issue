@@ -8,12 +8,13 @@ import {
   type SDKMessage,
   type Settings,
 } from '@anthropic-ai/claude-agent-sdk';
-import { killTree, onStop, refuseWhenStopped, watch } from './children.mts';
-import { deadline, elapsedMs } from './durations.mts';
-import type { Fields, Recorder } from './observe.mts';
-import { OWN_SKILLS } from './own-skills.mts';
-import { isRecord } from './records.mts';
-import { addUsage, emptyUsage, type Usage } from './usage.mts';
+import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
+import { deadline, elapsedMs } from '../shared/durations.mts';
+import type { Recorder } from './observe.mts';
+import { OWN_SKILLS } from '../shared/own-skills.mts';
+import { isRecord } from '../shared/records.mts';
+import type { Fields } from '../shared/render.mts';
+import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
 
 export type Profile = {
   disallowedTools: string[];

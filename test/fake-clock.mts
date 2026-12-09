@@ -1,4 +1,4 @@
-import type { Clock } from '../src/shared/poll.mts';
+import type { Clock } from '../src/shared/durations.mts';
 
 export function fakeClock(): Clock & { time: number } {
   const fake = {

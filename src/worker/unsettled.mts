@@ -1,6 +1,6 @@
-import { runStopped } from './children.mts';
-import { message } from './errors.mts';
-import type { IssueState } from './state.mts';
+import { runStopped } from '../shared/children.mts';
+import { message } from '../shared/errors.mts';
+import type { IssueState } from '../shared/state.mts';
 
 export function heldOnBase(state: IssueState, base: string): string {
   const { landed, pushing, reverting } = state;

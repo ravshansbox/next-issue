@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { recordCommands } from '../src/worker/command-records.mts';
 import { run, withDefaultTimeout } from '../src/shared/exec.mts';
 import { git, succeeds } from '../src/shared/git.mts';
-import { type Fields, Recorder } from '../src/shared/observe.mts';
+import { Recorder } from '../src/worker/observe.mts';
 import { repository } from './helpers.mts';
 import { logRecords } from './log-records.mts';
+import type { Fields } from '../src/shared/render.mts';
 import { tempDir } from './temp-dir.mts';
 
 const NODE = process.execPath;

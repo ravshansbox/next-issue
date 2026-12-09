@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { access, chmod, copyFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AgentRequest } from '../src/shared/agents.mts';
+import type { AgentRequest } from '../src/worker/agents.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
-import { pushToBase, reapplyRevert, revertOnBase, squashOnto } from '../src/shared/git-land.mts';
+import { pushToBase, reapplyRevert, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
 import {
   diff,
   discardChanges,
@@ -16,7 +16,7 @@ import {
   revision,
   setAside,
 } from '../src/shared/git.mts';
-import type { Recorder } from '../src/shared/observe.mts';
+import type { Recorder } from '../src/worker/observe.mts';
 import type { Verdict } from '../src/worker/verdict.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
 import { clones, git } from './clones.mts';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type CheckState, type ChecksProbe, pollChecks } from '../src/shared/check-poll.mts';
+import { type CheckState, type ChecksProbe, pollChecks } from '../src/worker/check-poll.mts';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { secondsToMs } from '../src/shared/durations.mts';
 import { fakeClock } from './fake-clock.mts';

@@ -2,10 +2,10 @@ import { createWriteStream } from 'node:fs';
 import type { Writable } from 'node:stream';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { elapsedMs } from './durations.mts';
-import { message } from './errors.mts';
-import { render } from './render.mts';
-import { runsDir } from './state.mts';
+import { elapsedMs } from '../shared/durations.mts';
+import { message } from '../shared/errors.mts';
+import { type Fields, render } from '../shared/render.mts';
+import { runsDir } from '../shared/state.mts';
 import {
   addUsage,
   countsSince,
@@ -14,9 +14,7 @@ import {
   type RoleTotals,
   type Totals,
   type Usage,
-} from './usage.mts';
-
-export type Fields = Record<string, unknown>;
+} from '../shared/usage.mts';
 
 class Sink {
   readonly totals = new Map<string, RoleTotals>();

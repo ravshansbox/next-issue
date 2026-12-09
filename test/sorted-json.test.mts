@@ -7,7 +7,7 @@ import { CONFIG_FILE } from '../src/shared/config-fields.mts';
 import { must } from '../src/shared/exec.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { runsDir } from '../src/shared/state.mts';
-import { onOff } from '../src/shared/switch.mts';
+import { onOff } from '../src/worker/switch.mts';
 import { installGh } from './fake-gh.mts';
 import { keysSorted } from './sorted-keys.mts';
 import { tempDir } from './temp-dir.mts';

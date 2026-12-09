@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import type { Fields, Recorder } from '../src/shared/observe.mts';
+import type { Recorder } from '../src/worker/observe.mts';
+import type { Fields } from '../src/shared/render.mts';
 
 export async function logRecords(target: Recorder): Promise<Fields[]> {
   await target.close();

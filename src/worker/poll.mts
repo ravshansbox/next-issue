@@ -1,11 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { onStop, runStopped } from './children.mts';
-import { secondsToMs, timerMs } from './durations.mts';
-
-export type Clock = {
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-};
+import { onStop, runStopped } from '../shared/children.mts';
+import { type Clock, secondsToMs, timerMs } from '../shared/durations.mts';
 
 export type Polling = {
   intervalSeconds: number;

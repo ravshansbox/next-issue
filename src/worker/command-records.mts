@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setCommandObserver, succeeded } from '../shared/exec.mts';
-import type { Recorder } from '../shared/observe.mts';
+import type { Recorder } from './observe.mts';
 
 const commandRecorder = new AsyncLocalStorage<Recorder>();
 

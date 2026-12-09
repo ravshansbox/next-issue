@@ -1,6 +1,6 @@
-import type { Issue } from './github.mts';
-import type { IssueReport } from './job.mts';
+import type { Issue } from '../shared/github.mts';
 import { type Slot, Slots } from './slots.mts';
+import type { IssueReport } from '../shared/summary.mts';
 
 export type Loop = {
   issues: () => Promise<Issue[]>;

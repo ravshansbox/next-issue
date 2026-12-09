@@ -3,13 +3,13 @@ import { enterReview, settleSquash } from './enter-review.mts';
 import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
-import { claimedError, dropClosed, finishClosing, stop, stopNow } from '../shared/handover.mts';
+import { claimedError, dropClosed, finishClosing, stop, stopNow } from './handover.mts';
 import { implement } from './implement.mts';
-import type { Context, IssueReport, Run } from '../shared/job.mts';
-import type { Recorder } from '../shared/observe.mts';
+import type { Context, Run } from './job.mts';
+import type { Recorder } from './observe.mts';
 import { openJob } from './open-job.mts';
 import { reviewRound, settleReview } from './review.mts';
-import { closedReport, skipReport, unclaimedError } from '../shared/skip.mts';
+import { closedReport, skipReport, unclaimedError } from './skip.mts';
 import { hasLabel } from '../shared/labels.mts';
 import {
   type IssueState,
@@ -18,8 +18,9 @@ import {
   readState,
   resetState,
 } from '../shared/state.mts';
-import { beforeBaseSettled } from '../shared/unsettled.mts';
-import type { Slot } from '../shared/slots.mts';
+import type { IssueReport } from '../shared/summary.mts';
+import { beforeBaseSettled } from './unsettled.mts';
+import type { Slot } from './slots.mts';
 import { setUp } from './worktree-setup.mts';
 
 export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueReport> {

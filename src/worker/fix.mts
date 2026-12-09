@@ -1,11 +1,11 @@
 import { parseCommitSubject, parseResolved, parseSummary, parseUnrelated } from './agent-reply.mts';
-import { CODING } from '../shared/agents.mts';
+import { CODING } from './agents.mts';
 import { type BudgetUse, budgetUse, refundIfCut } from './budget.mts';
 import { runStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { commitLink } from '../shared/gh.mts';
 import { HookError } from '../shared/git-commit.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
+import { escalateAndFinish } from './handover.mts';
 import {
   commitMessage,
   fallbackTitle,
@@ -13,8 +13,8 @@ import {
   type Run,
   runRole,
   withoutIssueSuffix,
-} from '../shared/job.mts';
-import { type FixKind, fixPrompt, hookPrompt } from '../shared/prompts.mts';
+} from './job.mts';
+import { type FixKind, fixPrompt, hookPrompt } from './prompts.mts';
 import { writeState } from '../shared/state.mts';
 import {
   agentHeading,

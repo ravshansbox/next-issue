@@ -1,9 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { type CheckState, pollChecks, type PollOptions } from './check-poll.mts';
-import { secondsToMs } from './durations.mts';
-import { errorMatches } from './errors.mts';
-import { gh, ghApi } from './gh.mts';
-import type { Repo } from './git.mts';
+import { secondsToMs } from '../shared/durations.mts';
+import { errorMatches } from '../shared/errors.mts';
+import { gh, ghApi } from '../shared/gh.mts';
+import type { Repo } from '../shared/git.mts';
 import { runLogs } from './run-logs.mts';
 
 type BaseRun = {

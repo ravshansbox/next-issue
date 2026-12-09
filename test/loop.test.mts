@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Issue } from '../src/shared/github.mts';
-import type { Outcome } from '../src/shared/job.mts';
-import { exitCode, type Loop, runIssues } from '../src/shared/loop.mts';
+import { exitCode, type Loop, runIssues } from '../src/worker/loop.mts';
 import { until } from './helpers.mts';
 import { issue, report } from './loop-harness.mts';
+import type { Outcome } from '../src/shared/summary.mts';
 
 type Fake = Loop & { processed: number[] };
 

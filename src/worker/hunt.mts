@@ -2,17 +2,17 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { REVIEWING } from './agents.mts';
-import { minutesToMs } from './durations.mts';
-import { readTextIfPresent } from './files.mts';
-import { hostOf, repoArg, slug } from './gh.mts';
-import { git, gitFetch, remoteRef, type Repo, revision } from './git.mts';
+import { minutesToMs } from '../shared/durations.mts';
+import { readTextIfPresent } from '../shared/files.mts';
+import { hostOf, repoArg, slug } from '../shared/gh.mts';
+import { git, gitFetch, remoteRef, type Repo, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
-import { oneAtATime } from './lock.mts';
+import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
 import { listedIssues, skipReason } from './skip.mts';
-import { huntInstructionsPath } from './state.mts';
+import { huntInstructionsPath } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
-import { huntPath } from './worktree.mts';
+import { huntPath } from '../shared/worktree.mts';
 
 const FILED = /^issue:[^\S\r\n]*(\S+)[^\S\r\n]*$/gm;
 

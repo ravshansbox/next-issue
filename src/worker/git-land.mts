@@ -1,5 +1,5 @@
-import { evenWhenStopped } from './children.mts';
-import { run, succeeded } from './exec.mts';
+import { evenWhenStopped } from '../shared/children.mts';
+import { run, succeeded } from '../shared/exec.mts';
 import {
   fetchBase,
   git,
@@ -12,8 +12,8 @@ import {
   type Repo,
   revision,
   succeeds,
-} from './git.mts';
-import { commitEverything } from './git-commit.mts';
+} from '../shared/git.mts';
+import { commitEverything } from '../shared/git-commit.mts';
 
 export const PUSH_TRIES = 3;
 

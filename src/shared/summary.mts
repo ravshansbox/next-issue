@@ -1,5 +1,18 @@
-import type { IssueReport, Outcome } from './job.mts';
 import type { RoleTotals, Usage } from './usage.mts';
+
+export type Outcome = 'done' | 'needs-human' | 'skipped' | 'error' | 'stopped';
+
+export type IssueReport = {
+  issue: number;
+  outcome: Outcome;
+  reason?: string;
+  ciFixes: number;
+  reviewRounds: number;
+  ms: number;
+  halt?: boolean;
+  handedOver?: boolean;
+  blocked?: boolean;
+};
 
 export type RunSummary = {
   runId: string;

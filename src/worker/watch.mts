@@ -1,7 +1,7 @@
 import { type AccountError, passesWithTime } from './agents.mts';
-import type { Issue } from './github.mts';
+import type { Issue } from '../shared/github.mts';
+import type { IssueReport } from '../shared/summary.mts';
 import { type Switch, onOff } from './switch.mts';
-import type { IssueReport } from './job.mts';
 import { handled, type Loop, type LoopResult, runIssues } from './loop.mts';
 
 export type Hunter = {

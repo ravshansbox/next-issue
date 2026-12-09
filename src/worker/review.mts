@@ -1,12 +1,12 @@
-import { REVIEWING } from '../shared/agents.mts';
+import { REVIEWING } from './agents.mts';
 import { runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
-import { ROUND_CONTINUE, type Round, type Run, runRole, setStatus } from '../shared/job.mts';
+import { escalateAndFinish } from './handover.mts';
+import { ROUND_CONTINUE, type Round, type Run, runRole, setStatus } from './job.mts';
 import { landApproved } from './land.mts';
-import { capDiff, history, reviewPrompt } from '../shared/prompts.mts';
+import { capDiff, history, reviewPrompt } from './prompts.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
 import {

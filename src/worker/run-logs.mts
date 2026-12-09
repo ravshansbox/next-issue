@@ -1,7 +1,7 @@
-import { succeeded } from './exec.mts';
-import { ghRun } from './gh.mts';
-import type { Repo } from './git.mts';
-import { joinFilled } from './text.mts';
+import { succeeded } from '../shared/exec.mts';
+import { ghRun } from '../shared/gh.mts';
+import type { Repo } from '../shared/git.mts';
+import { joinFilled } from '../shared/text.mts';
 
 export async function runLogs(
   repo: Repo,

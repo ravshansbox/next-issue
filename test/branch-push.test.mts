@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { IssueReport } from '../src/shared/job.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { APPROVE, changes, harness, ISSUE } from './harness.mts';
+import type { IssueReport } from '../src/shared/summary.mts';
 
 test('the worker pushes the issue branch after the implementer commit and after the squash, then deletes the remote branch once the issue lands', async (t) => {
   const target = await harness(t);

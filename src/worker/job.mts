@@ -1,16 +1,17 @@
 import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
-import { failIssue } from './children.mts';
-import { type Config, managedLabels } from './config.mts';
-import { minutesToMs } from './durations.mts';
-import { readTextIfPresent } from './files.mts';
-import type { Repo } from './git.mts';
-import type { Issue } from './github.mts';
+import { failIssue } from '../shared/children.mts';
+import { type Config, managedLabels } from '../shared/config.mts';
+import { minutesToMs } from '../shared/durations.mts';
+import { readTextIfPresent } from '../shared/files.mts';
+import type { Repo } from '../shared/git.mts';
+import type { Issue } from '../shared/github.mts';
 import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
 import { notesBlock } from './prompts.mts';
 import type { Slot } from './slots.mts';
-import { type IssueState, notesPath } from './state.mts';
-import { paragraphs, withoutClosingReferences } from './text.mts';
+import { type IssueState, notesPath } from '../shared/state.mts';
+import type { IssueReport } from '../shared/summary.mts';
+import { paragraphs, withoutClosingReferences } from '../shared/text.mts';
 
 export type Context = {
   repo: Repo;
@@ -21,20 +22,6 @@ export type Context = {
   availableAgentCalls: number;
   recorder: Recorder;
   ports: Ports;
-};
-
-export type Outcome = 'done' | 'needs-human' | 'skipped' | 'error' | 'stopped';
-
-export type IssueReport = {
-  issue: number;
-  outcome: Outcome;
-  reason?: string;
-  ciFixes: number;
-  reviewRounds: number;
-  ms: number;
-  halt?: boolean;
-  handedOver?: boolean;
-  blocked?: boolean;
 };
 
 export type Run = {

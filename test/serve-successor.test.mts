@@ -4,14 +4,14 @@ import { appendFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { Clock } from '../src/shared/durations.mts';
 import { hasCode } from '../src/shared/errors.mts';
 import { lockHolder } from '../src/shared/lock.mts';
-import type { Clock } from '../src/shared/poll.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { LOG_LIMIT_BYTES, trimLog } from '../src/worker/worker-log.mts';
-import { watchIssues } from '../src/shared/watch.mts';
+import { watchIssues } from '../src/worker/watch.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRegistry, fakeRuns, versionCheck, worker } from './worker-harness.mts';
 

@@ -1,7 +1,7 @@
 import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
-import { type Toggle, onOff } from '../shared/switch.mts';
-import type { Interrupts } from '../shared/interrupt.mts';
+import { type Toggle, onOff } from './switch.mts';
+import type { Interrupts } from './interrupt.mts';
 import { applyEvent } from './progress.mts';
 import {
   going,

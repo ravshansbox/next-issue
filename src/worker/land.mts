@@ -1,21 +1,16 @@
 import { runStopped } from '../shared/children.mts';
 import { rebase } from './conflict.mts';
 import { checkGate, escalateError } from './gate.mts';
-import { PUSH_TRIES } from '../shared/git-land.mts';
-import { updateLocalBase } from '../shared/local-base.mts';
+import { PUSH_TRIES } from './git-land.mts';
+import { updateLocalBase } from './local-base.mts';
 import { localChecks } from './local-checks.mts';
-import { escalateAndFinish, finishDone, stop } from '../shared/handover.mts';
-import type { Finished, Run } from '../shared/job.mts';
+import { escalateAndFinish, finishDone, stop } from './handover.mts';
+import type { Finished, Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
 import { commitLink } from '../shared/gh.mts';
 import { agentHeading, outputBlock } from '../shared/text.mts';
-import {
-  beforeBaseSettled,
-  blocksLanding,
-  HALT_NOTE,
-  releaseSettled,
-} from '../shared/unsettled.mts';
+import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './unsettled.mts';
 
 const GIT_ERROR_CHARS = 1000;
 

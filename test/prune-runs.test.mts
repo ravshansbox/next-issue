@@ -7,7 +7,7 @@ import { must } from '../src/shared/exec.mts';
 import { pruneRuns } from '../src/worker/prune-runs.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { runsDir } from '../src/shared/state.mts';
-import { onOff } from '../src/shared/switch.mts';
+import { onOff } from '../src/worker/switch.mts';
 import { idleGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
 import { writeScripts, serveBase } from './helpers.mts';

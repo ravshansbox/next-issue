@@ -1,9 +1,9 @@
 import { parseCommitSubject, parseDone, parseQuestions } from './agent-reply.mts';
-import { CODING, REVIEWING } from '../shared/agents.mts';
+import { CODING, REVIEWING } from './agents.mts';
 import { message } from '../shared/errors.mts';
 import { commitWork } from './fix.mts';
-import { escalateAndFinish, finishDone } from '../shared/handover.mts';
-import { numbered, withOpenQuestions } from '../shared/issue-format.mts';
+import { escalateAndFinish, finishDone } from './handover.mts';
+import { numbered, withOpenQuestions } from './issue-format.mts';
 import {
   fallbackTitle,
   type Finished,
@@ -11,8 +11,8 @@ import {
   type Round,
   type Run,
   runRole,
-} from '../shared/job.mts';
-import { donePrompt, implementPrompt } from '../shared/prompts.mts';
+} from './job.mts';
+import { donePrompt, implementPrompt } from './prompts.mts';
 import { undoingReview } from './review.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading } from '../shared/text.mts';

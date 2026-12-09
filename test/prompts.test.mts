@@ -8,7 +8,7 @@ import {
   huntPrompt,
   implementPrompt,
   reviewPrompt,
-} from '../src/shared/prompts.mts';
+} from '../src/worker/prompts.mts';
 import { ISSUE } from './harness.mts';
 
 test('each fixer kind is offered the unrelated exit for its own cause', () => {

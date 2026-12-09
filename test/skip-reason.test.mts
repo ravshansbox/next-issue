@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadConfig } from '../src/shared/config.mts';
 import type { Issue } from '../src/shared/github.mts';
-import { skipReason } from '../src/shared/skip.mts';
+import { skipReason } from '../src/worker/skip.mts';
 import { ISSUE } from './harness.mts';
 
 const config = await loadConfig('/does-not-exist');

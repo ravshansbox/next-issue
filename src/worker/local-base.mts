@@ -1,5 +1,5 @@
 import type { Run } from './job.mts';
-import { oneAtATime } from './lock.mts';
+import { oneAtATime } from '../shared/lock.mts';
 
 export async function updateLocalBase(job: Run): Promise<void> {
   const { context, log } = job;

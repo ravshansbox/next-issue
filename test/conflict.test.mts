@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { AgentRequest } from '../src/shared/agents.mts';
+import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Config } from '../src/shared/config.mts';
 import { commitAll, HookError } from '../src/shared/git-commit.mts';
-import { pushToBase, squashOnto } from '../src/shared/git-land.mts';
-import { abortMerge, commitMerge, startMerge } from '../src/shared/git-merge.mts';
+import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
+import { abortMerge, commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
   diff,
   discardChanges,
@@ -15,7 +15,7 @@ import {
   revision,
   setAside,
 } from '../src/shared/git.mts';
-import type { Recorder } from '../src/shared/observe.mts';
+import type { Recorder } from '../src/worker/observe.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { type Harness, harness, ISSUE, roles } from './harness.mts';

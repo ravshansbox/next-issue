@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HookError } from '../src/shared/git-commit.mts';
-import { abortMerge, commitMerge, type Merge, startMerge } from '../src/shared/git-merge.mts';
+import { abortMerge, commitMerge, type Merge, startMerge } from '../src/worker/git-merge.mts';
 import { isDirty, revision } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';

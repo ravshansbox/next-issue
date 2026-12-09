@@ -1,11 +1,11 @@
 import { refuseWhenStopped } from '../shared/children.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
-import { escalateAndFinish } from '../shared/handover.mts';
-import { type Finished, ROUND_CONTINUE, type Round, type Run } from '../shared/job.mts';
-import type { SetupResult } from '../shared/ports.mts';
+import { escalateAndFinish } from './handover.mts';
+import { type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
+import type { SetupResult } from './ports.mts';
 import { keepTail } from '../shared/text.mts';
-import { heldOnBase, unsettledNote } from '../shared/unsettled.mts';
+import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function setUp(job: Run): Promise<Round> {
   const setup = await runSetup(job);

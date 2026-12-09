@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Issue } from '../src/shared/github.mts';
-import type { IssueReport } from '../src/shared/job.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { type IssueState, newState } from '../src/shared/state.mts';
 import { APPROVE, type Harness, harness, ISSUE, roles } from './harness.mts';
+import type { IssueReport } from '../src/shared/summary.mts';
 
 async function closedRun(
   t: Parameters<typeof harness>[0],

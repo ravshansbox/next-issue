@@ -1,5 +1,6 @@
-import type { Fields } from './observe.mts';
 import { truncate } from './text.mts';
+
+export type Fields = Record<string, unknown>;
 
 export function render(record: Fields): string {
   const time = new Date(String(record.ts)).toTimeString().slice(0, 8);

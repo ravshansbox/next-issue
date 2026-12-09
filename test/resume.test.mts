@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { CheckState } from '../src/shared/check-poll.mts';
+import type { CheckState } from '../src/worker/check-poll.mts';
 import { stateDir } from '../src/shared/state.mts';
 import { changes, harness, ISSUE, roles, SAVED } from './harness.mts';
 

@@ -1,7 +1,7 @@
-import type { Issue } from './github.mts';
+import type { Issue } from '../shared/github.mts';
 import { ISSUE_SECTIONS, numbered } from './issue-format.mts';
-import type { ReviewRound } from './state.mts';
-import { fenceFor, joinFilled, keepLastLines, paragraphs } from './text.mts';
+import type { ReviewRound } from '../shared/state.mts';
+import { fenceFor, joinFilled, keepLastLines, paragraphs } from '../shared/text.mts';
 
 const README_RULE =
   'Keep each README to what a user needs to start and use the tool. Put edge cases and internal behaviour in other docs.';

@@ -1,22 +1,17 @@
-import { runStopped } from './children.mts';
-import { elapsedMs } from './durations.mts';
-import { message } from './errors.mts';
-import type { Issue } from './github.mts';
+import { runStopped } from '../shared/children.mts';
+import { elapsedMs } from '../shared/durations.mts';
+import { message } from '../shared/errors.mts';
+import type { Issue } from '../shared/github.mts';
 import { HAND_OVER, threadEnd } from './hand-over-comments.mts';
-import {
-  type Context,
-  type Finished,
-  type IssueReport,
-  type Outcome,
-  type Run,
-  setStatus,
-} from './job.mts';
-import { oneAtATime } from './lock.mts';
-import type { Fields, Recorder } from './observe.mts';
+import { type Context, type Finished, type Run, setStatus } from './job.mts';
+import { oneAtATime } from '../shared/lock.mts';
+import type { Recorder } from './observe.mts';
+import type { Fields } from '../shared/render.mts';
 import { revertFailedFix } from './revert.mts';
 import { logIssueError } from './skip.mts';
-import { dropState, type IssueState, type PendingHandOver, writeState } from './state.mts';
-import { COMMENT_CUT, fitComment } from './text.mts';
+import { dropState, type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
+import type { IssueReport, Outcome } from '../shared/summary.mts';
+import { COMMENT_CUT, fitComment } from '../shared/text.mts';
 import { blocksLanding, heldOnBase, UnsettledBase } from './unsettled.mts';
 
 export async function escalateAndFinish(job: Run, note: string, reason: string): Promise<Finished> {

@@ -1,8 +1,8 @@
-import type { Config } from './config.mts';
-import { refuseWhenStopped } from './children.mts';
-import { minutesToMs, secondsToMs } from './durations.mts';
-import { asError, errorMatches } from './errors.mts';
-import { type Clock, type Polling, pause, REAL_CLOCK } from './poll.mts';
+import type { Config } from '../shared/config.mts';
+import { refuseWhenStopped } from '../shared/children.mts';
+import { type Clock, minutesToMs, secondsToMs } from '../shared/durations.mts';
+import { asError, errorMatches } from '../shared/errors.mts';
+import { type Polling, pause, REAL_CLOCK } from './poll.mts';
 
 export type CheckState =
   | 'pass'
