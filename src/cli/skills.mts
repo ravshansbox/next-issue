@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { Scope } from '../shared/args.mts';
-import { OWN_SKILLS } from '../shared/agents.mts';
 import { hasCode } from '../shared/errors.mts';
 import { git, repoRoot, succeeds } from '../shared/git.mts';
+import { OWN_SKILLS } from '../shared/own-skills.mts';
 
 const SKILLS = join(import.meta.dirname, '..', '..', 'skills');
 

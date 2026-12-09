@@ -11,6 +11,7 @@ import {
 import { killTree, onStop, refuseWhenStopped, watch } from './children.mts';
 import { deadline, elapsedMs } from './durations.mts';
 import type { Fields, Recorder } from './observe.mts';
+import { OWN_SKILLS } from './own-skills.mts';
 import { isRecord } from './records.mts';
 import { addUsage, emptyUsage, type Usage } from './usage.mts';
 
@@ -49,8 +50,6 @@ export const REVIEWING: Profile = {
 export const CODING: Profile = {
   disallowedTools: [],
 };
-
-export const OWN_SKILLS = ['create-issue', 'answer-hand-over'];
 
 const OWN_SETTINGS: Settings = {
   skillOverrides: Object.fromEntries(OWN_SKILLS.map((name) => [name, 'off'])),
