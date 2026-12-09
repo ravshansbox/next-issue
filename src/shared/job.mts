@@ -1,4 +1,5 @@
-import type { AgentResult, Profile } from './agents.mts';
+import { AccountError, type AgentResult, type Profile } from './agents.mts';
+import { failIssue } from './children.mts';
 import { type Config, managedLabels } from './config.mts';
 import { minutesToMs } from './durations.mts';
 import { readTextIfPresent } from './files.mts';
@@ -89,6 +90,11 @@ export async function runRole(
   const took = (await job.slot?.take()) === true;
   try {
     return await ports.runAgent(job.log, request);
+  } catch (error) {
+    if (error instanceof AccountError) {
+      failIssue(error);
+    }
+    throw error;
   } finally {
     if (took) {
       job.slot?.free();

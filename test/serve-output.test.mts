@@ -3,10 +3,12 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { must } from '../src/shared/exec.mts';
+import type { Fields } from '../src/shared/observe.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { startWorker } from '../src/worker/serve.mts';
+import { fakeClaude, type Step } from './fake-claude.mts';
 import { installGh } from './fake-gh.mts';
 import { ALL_SCRIPTS, pushPackage, pushScripts, serveBase, writeScripts } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -116,6 +118,77 @@ exit 1
   assert.equal(end.type === 'end' && end.code, 1);
   assert.match(end.type === 'end' ? String(end.error) : '', /gh is broken/);
   assert.equal(end.type === 'end' && end.summary, undefined);
+});
+
+const ready = { ...issues[0]!, labels: [{ name: 'status:todo' }] };
+
+const editors = {
+  data: {
+    repository: {
+      issue: {
+        title: ready.title,
+        body: ready.body,
+        author: { login: 'ann' },
+        editor: null,
+        lastEditedAt: null,
+        timelineItems: { nodes: [] },
+      },
+    },
+  },
+};
+
+const CLAIMING_GH = `#!/bin/sh
+case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"}}' ;;
+  "issue list") echo '${JSON.stringify([ready])}' ;;
+  "issue view") echo '${JSON.stringify({ ...ready, state: 'OPEN' })}' ;;
+  "issue edit" | "label create") ;;
+  "api graphql") echo '${JSON.stringify(editors)}' ;;
+  "api --paginate") echo '[]' ;;
+  "api repos/acme/output/collaborators/ann/permission") echo '{"permission":"admin"}' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`;
+
+async function useClaude(t: TestContext, steps: Step[]): Promise<void> {
+  const claude = await fakeClaude(steps);
+  t.after(claude.close);
+  for (const [name, value] of Object.entries(claude.request.runtime.env)) {
+    const before = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (before === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = before;
+      }
+    });
+  }
+}
+
+test('a client of a run whose implementer fails with the account error billing_error gets exit code 1 and an error that names the role and the error value, also in the worker log and in the run.fail event', async (t) => {
+  await useClaude(t, [{ error: 'Your credit balance is too low to access the Anthropic API.' }]);
+  const { root, client } = await repoWorker(t, CLAIMING_GH);
+  const written: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: unknown) => {
+    written.push(String(chunk));
+    return true;
+  });
+  client.send({ type: 'start', root, args: ['--watch', 'off'] });
+  const { lines, end } = await outputUntilEnd(client, root);
+  const failure = /^The implementer agent failed with the account error billing_error: /;
+  assert.equal(end.type === 'end' && end.code, 1);
+  assert.match(end.type === 'end' ? String(end.error) : '', failure);
+  assert.equal(end.type === 'end' && end.summary, undefined);
+  assert.ok(written.some((text) => failure.test(text)));
+  assert.match(lines, / issue\.stop /);
+  const runs = join(root, '.next-issue', 'runs');
+  const [log] = (await readdir(runs)).filter((name) => name.endsWith('.jsonl'));
+  const records = (await readFile(join(runs, log!), 'utf8'))
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Fields);
+  assert.match(String(records.find((record) => record.kind === 'run.fail')?.error), failure);
 });
 
 for (const [scripts, what, missing] of [

@@ -142,9 +142,10 @@ export function stopNow(
   issue: Issue,
   state: IssueState,
   started: number,
+  reason?: string,
 ): IssueReport {
-  log.event('issue.stop', { phase: state.phase });
-  return issueReport(issue.number, 'stopped', state, started);
+  log.event('issue.stop', { phase: state.phase, reason });
+  return issueReport(issue.number, 'stopped', state, started, reason);
 }
 
 function jobReport(job: Run, outcome: Outcome, reason?: string): IssueReport {

@@ -2,7 +2,7 @@ import { untrustedEditors } from './editors.mts';
 import { enterReview, settleSquash } from './enter-review.mts';
 import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
-import { runStopped } from '../shared/children.mts';
+import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
 import { claimedError, dropClosed, finishClosing, stop, stopNow } from '../shared/handover.mts';
 import { implement } from './implement.mts';
 import type { Context, IssueReport, Run } from '../shared/job.mts';
@@ -22,10 +22,14 @@ import { beforeBaseSettled } from '../shared/unsettled.mts';
 import type { Slot } from '../shared/slots.mts';
 import { setUp } from './worktree-setup.mts';
 
-export async function processIssue(
+export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueReport> {
+  return withIssueScope(() => processInScope(context, issue, slot));
+}
+
+async function processInScope(
   context: Context,
   issue: Issue,
-  slot?: Slot,
+  slot: Slot | undefined,
 ): Promise<IssueReport> {
   const { repo } = context;
   const started = Date.now();
@@ -70,9 +74,13 @@ export async function processIssue(
     if (!runStopped()) {
       return claimedError(context, log, issue, state, error, started);
     }
-    report = stopNow(log, issue, state, started);
+    report = stopNow(log, issue, state, started, issueFailure()?.message);
   }
   log.event('issue.end', { outcome: report.outcome, reason: report.reason, ms: report.ms });
+  const failure = issueFailure();
+  if (failure !== undefined) {
+    throw failure;
+  }
   return report;
 }
 

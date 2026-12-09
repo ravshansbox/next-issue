@@ -14,6 +14,8 @@ async function claude(t: TestContext, steps: Step[] = []) {
   return { ...fake, steps };
 }
 
+const NO_CREDIT = 'Your credit balance is too low to access the Anthropic API.';
+
 const slow = (): Step => text('word '.repeat(3000), 20);
 
 const slowAfter =
@@ -185,6 +187,23 @@ test('the worker reports the error when the model of an agent fails', async (t) 
   await assert.rejects(runAgent(recorder, request), /^Error: The coder agent failed: .*no credit/);
 });
 
+test('the worker reports the role and the error value when an agent fails for an account reason', async (t) => {
+  const { recorder, request } = await claude(t, [{ error: NO_CREDIT }]);
+  await assert.rejects(runAgent(recorder, request), {
+    message:
+      /^The coder agent failed with the account error billing_error: Credit balance is too low/,
+  });
+});
+
+test('the worker reports an agent that fails with the error invalid_request as a plain agent failure', async (t) => {
+  const { recorder, request } = await claude(t, [
+    { error: 'prompt is too long: 250000 tokens > 200000 maximum' },
+  ]);
+  await assert.rejects(runAgent(recorder, request), {
+    message: /^The coder agent failed: Prompt is too long/,
+  });
+});
+
 test('a user who stops a run now while an agent starts gets no agent turn, only a stopped run', async (t) => {
   const { recorder, request, bodies } = await claude(t, [text('done')]);
   const children = runChildren();
@@ -226,6 +245,15 @@ test('a user whose agent model fails sees a usage event and summary totals with 
     { error: 'no credit' },
   ]);
   await assert.rejects(runAgent(recorder, request), /The coder agent failed/);
+  await assertFailedUsage(recorder, request);
+});
+
+test('a user whose agent fails for an account reason sees a usage event and summary totals with the tokens it spent', async (t) => {
+  const { recorder, request } = await claude(t, [
+    toolUse('Bash', { command: 'ls' }),
+    { error: NO_CREDIT },
+  ]);
+  await assert.rejects(runAgent(recorder, request), /account error billing_error/);
   await assertFailedUsage(recorder, request);
 });
 

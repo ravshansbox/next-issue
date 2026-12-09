@@ -13,6 +13,8 @@ const current = new AsyncLocalStorage<RunChildren>();
 
 const runs = new Set<RunChildren>();
 
+const issueScopes = new AsyncLocalStorage<{ failure?: Error }>();
+
 const STOP_GRACE_MS = 10_000;
 
 export function runChildren(): RunChildren {
@@ -87,12 +89,27 @@ function escalateAll(signals: NodeJS.Signals[], killed: Set<number>, ended: () =
   }, STOP_GRACE_MS).unref();
 }
 
+export function withIssueScope<T>(body: () => Promise<T>): Promise<T> {
+  return issueScopes.run({}, body);
+}
+
+export function failIssue(failure: Error): void {
+  const scope = issueScopes.getStore();
+  if (scope !== undefined) {
+    scope.failure ??= failure;
+  }
+}
+
+export function issueFailure(): Error | undefined {
+  return issueScopes.getStore()?.failure;
+}
+
 export function runStopped(): boolean {
-  return current.getStore()?.stopped === true;
+  return current.getStore()?.stopped === true || issueFailure() !== undefined;
 }
 
 export function evenWhenStopped<T>(body: () => Promise<T>): Promise<T> {
-  return current.run(runChildren(), body);
+  return current.run(runChildren(), () => issueScopes.run({}, body));
 }
 
 export function refuseWhenStopped(): void {

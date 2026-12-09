@@ -2,7 +2,12 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { query, type SDKMessage, type Settings } from '@anthropic-ai/claude-agent-sdk';
+import {
+  query,
+  type SDKAssistantMessageError,
+  type SDKMessage,
+  type Settings,
+} from '@anthropic-ai/claude-agent-sdk';
 import { killTree, onStop, refuseWhenStopped, watch } from './children.mts';
 import { deadline, elapsedMs } from './durations.mts';
 import type { Fields, Recorder } from './observe.mts';
@@ -51,6 +56,23 @@ const OWN_SETTINGS: Settings = {
   skillOverrides: Object.fromEntries(OWN_SKILLS.map((name) => [name, 'off'])),
 };
 
+const ACCOUNT_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set([
+  'authentication_failed',
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'verification_required',
+  'billing_error',
+  'cloud_credential_error',
+  'rate_limit',
+  'overloaded',
+]);
+
+export class AccountError extends Error {
+  constructor(role: string, error: SDKAssistantMessageError, failure: string) {
+    super(`The ${role} agent failed with the account error ${error}: ${failure}`);
+  }
+}
+
 type Session = {
   messages: SDKMessage[];
   usages: Map<string, Usage>;
@@ -60,6 +82,7 @@ type Session = {
   model?: string;
   sessionId?: string;
   failure?: string;
+  accountError?: SDKAssistantMessageError;
   final?: Usage;
 };
 
@@ -127,6 +150,9 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
       result = await sessionResult(recorder, request, session, started);
     }
     refuseWhenStopped();
+    if (session.accountError !== undefined) {
+      throw new AccountError(request.name, session.accountError, session.failure ?? '');
+    }
     if (timer.timedOut()) {
       throw new Error(`The ${request.name} agent did not finish in ${request.timeoutMs} ms.`);
     }
@@ -173,6 +199,16 @@ function observe(log: Recorder, session: Session, message: SDKMessage, cwd: stri
         session.text = block.text;
       }
     }
+  } else if (
+    message.type === 'assistant' &&
+    message.parent_tool_use_id === null &&
+    message.error !== undefined &&
+    ACCOUNT_ERRORS.has(message.error)
+  ) {
+    session.accountError = message.error;
+    session.failure = message.message.content
+      .map((block) => (block.type === 'text' ? block.text : ''))
+      .join('');
   } else if (message.type === 'user' && Array.isArray(message.message.content)) {
     for (const block of message.message.content) {
       if (block.type === 'tool_result' && block.is_error === true) {
