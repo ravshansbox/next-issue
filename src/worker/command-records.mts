@@ -13,7 +13,7 @@ setCommandObserver((record) => {
     stderr: record.stderr.length > 0 ? record.stderr : undefined,
     timedOut: record.timedOut ? true : undefined,
   };
-  if (succeeded(record)) {
+  if (succeeded(record) || record.answered) {
     recorder?.record('command', fields);
   } else {
     recorder?.event('command.fail', fields);

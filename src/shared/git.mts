@@ -204,7 +204,7 @@ export async function deleteBranch(repo: Repo, branch: string): Promise<boolean>
 }
 
 export async function succeeds(cwd: string, args: string[]): Promise<boolean> {
-  return succeeded(await run('git', args, { cwd }));
+  return succeeded(await run('git', args, { cwd, question: true }));
 }
 
 export async function git(cwd: string, args: string[]): Promise<string> {

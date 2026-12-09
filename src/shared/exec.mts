@@ -17,6 +17,7 @@ export type RunOptions = {
   show?: boolean;
   timeoutMs?: number;
   tailChars?: number;
+  question?: boolean;
   onStdout?: (chunk: string) => void;
 };
 
@@ -28,6 +29,7 @@ export type CommandRecord = {
   ms: number;
   stderr: string;
   timedOut: boolean;
+  answered: boolean;
 };
 
 let observer: ((record: CommandRecord) => void) | undefined;
@@ -100,6 +102,7 @@ function notify(
   options: RunOptions,
   started: number,
   result: RunResult,
+  exited: boolean,
 ): void {
   observer?.({
     command,
@@ -109,6 +112,7 @@ function notify(
     ms: elapsedMs(started),
     stderr: succeeded(result) ? '' : result.stderr.trim(),
     timedOut: result.timedOut,
+    answered: options.question === true && exited && !result.timedOut,
   });
 }
 
@@ -143,7 +147,7 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
       }
       done = true;
       const result = { code: code ?? 1, ...output, timedOut: timer.timedOut() };
-      notify(command, args, options, started, result);
+      notify(command, args, options, started, result, code !== null);
       resolve(result);
     };
     child.on('error', (error) => {
