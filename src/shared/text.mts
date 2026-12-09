@@ -18,6 +18,16 @@ export function keepTail(text: string, limit: number | undefined): string {
   return limit !== undefined && text.length > limit ? text.slice(-limit) : text;
 }
 
+export function keepLastLines(text: string, limit: number): string {
+  const whole = text.trimEnd();
+  if (whole.length <= limit) {
+    return whole;
+  }
+  const tail = whole.slice(-limit);
+  const startsLine = whole.charAt(whole.length - limit - 1) === '\n';
+  return startsLine ? tail : tail.slice(tail.indexOf('\n') + 1);
+}
+
 const COMMENT_LIMIT = 65536;
 
 export const AGENT_PREFIX = '### next-issue ·';

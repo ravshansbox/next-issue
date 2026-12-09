@@ -1,7 +1,7 @@
 import type { Issue } from './github.mts';
 import { ISSUE_SECTIONS, numbered } from './issue-format.mts';
 import type { ReviewRound } from './state.mts';
-import { fenceFor, paragraphs } from './text.mts';
+import { fenceFor, joinFilled, keepLastLines, paragraphs } from './text.mts';
 
 const README_RULE =
   'Keep each README to what a user needs to start and use the tool. Put edge cases and internal behaviour in other docs.';
@@ -116,16 +116,37 @@ export function hookPrompt(
   ]);
 }
 
-export function notesBlock(path: string, notes: string | undefined, writable: boolean): string {
-  const kept = notes?.trim() ?? '';
+export function notesBlock(
+  path: string,
+  notes: string | undefined,
+  writable: boolean,
+  maxChars: number,
+): string {
+  const whole = notes ?? '';
+  const tooLong = whole.length > maxChars;
+  const kept = keepLastLines(whole, maxChars).trim();
   return paragraphs([
     kept === ''
       ? ''
-      : `## Shared notes\nEarlier agents left these notes for this repository.\n\n${kept}`,
+      : paragraphs([
+          joinFilled(
+            [
+              '## Shared notes',
+              'Earlier agents left these notes for this repository.',
+              tooLong
+                ? `The notes file is longer than ${maxChars} characters, so only its end is shown.`
+                : '',
+            ],
+            '\n',
+          ),
+          kept,
+        ]),
     writable
       ? [
           `When you learn something that the next issue needs, such as a test command, a tool quirk or deliberate behaviour, add a short note to ${path}.`,
-          'Keep the file short: keep only what still holds, and remove a note that no longer holds.',
+          tooLong
+            ? `The file is longer than ${maxChars} characters. Read all of it and shorten ${path} to at most ${maxChars} characters: keep only what still holds, and remove a note that no longer holds.`
+            : 'Keep the file short: keep only what still holds, and remove a note that no longer holds.',
         ].join('\n')
       : '',
   ]);

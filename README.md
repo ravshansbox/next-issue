@@ -76,6 +76,7 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 | `maxCommitFixes`        | `10`                                 | The budget for fixes of a commit that a git hook stopped, per issue         |
 | `maxReviewRounds`       | `5`                                  | The budget for review rounds per issue                                      |
 | `models`                | `null` per role                      | The Claude model ID per agent role                                          |
+| `notesMaxChars`         | `10000`                              | The maximum length of the notes file in an agent prompt                     |
 | `remote`                | `origin`                             | The git remote for the repository and the branches                          |
 | `setupCommand`          | from the lock file or `package.json` | A shell command that installs the dependencies in a worktree                |
 | `setupTimeoutMinutes`   | `15`                                 | The limit for the setup command                                             |

@@ -36,6 +36,7 @@ test('a user with no config file gets the defaults', async () => {
   assert.equal(config.setupTimeoutMinutes, 15);
   assert.equal(config.commandTimeoutMinutes, 10);
   assert.equal(config.diffMaxChars, 60000);
+  assert.equal(config.notesMaxChars, 10000);
   assert.equal(config.checksTimeoutMinutes, 30);
   assert.deepEqual(config.ignoredChecks, []);
   assert.deepEqual(config.models, {});
@@ -128,6 +129,12 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   await assert.rejects(parse({ concurrency: 0 }), /concurrency must be a whole number of 1/);
   await assert.rejects(parse({ huntCap: 0 }), /huntCap must be a whole number of 1/);
   await assert.rejects(parse({ diffMaxChars: 0 }), /diffMaxChars must be a whole number of 1/);
+  await assert.rejects(parse({ notesMaxChars: 0 }), /notesMaxChars must be a whole number of 1/);
+  await assert.rejects(parse({ notesMaxChars: 1.5 }), /notesMaxChars must be a whole number of 1/);
+  await assert.rejects(
+    parse({ notesMaxChars: '10000' }),
+    /notesMaxChars must be a whole number of 1/,
+  );
   await assert.rejects(
     parse({ setupTimeoutMinutes: 0 }),
     /setupTimeoutMinutes must be a whole number from 1/,
@@ -248,6 +255,7 @@ test('a user who runs init gets a config file that gives the defaults', async ()
   assert.match(await readFile(path, 'utf8'), /\n$/);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).agent, undefined);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).checks, undefined);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).notesMaxChars, 10000);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).models, {
     default: null,
     implementer: null,

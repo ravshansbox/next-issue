@@ -30,6 +30,7 @@ export type Config = {
   commandTimeoutMinutes: number;
   logMaxChars: number;
   diffMaxChars: number;
+  notesMaxChars: number;
   keepRunDays: number;
   setupCommand?: string;
   checksTimeoutMinutes: number;
@@ -68,6 +69,7 @@ const DEFAULTS: Config = {
   commandTimeoutMinutes: 10,
   logMaxChars: 20000,
   diffMaxChars: 60000,
+  notesMaxChars: 10000,
   keepRunDays: 7,
   checksTimeoutMinutes: 30,
   ignoredChecks: [],
@@ -112,6 +114,7 @@ const WHOLE_FIELDS: Array<[keyof Config, number, number?]> = [
   ['commandTimeoutMinutes', 1, MAX_MINUTES],
   ['logMaxChars', 1],
   ['diffMaxChars', 1],
+  ['notesMaxChars', 1],
   ['keepRunDays', 0],
   ['checksTimeoutMinutes', 1, MAX_MINUTES],
 ];

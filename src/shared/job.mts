@@ -66,10 +66,14 @@ export const GATE_PASSED: Gate = { done: false, fixed: false };
 
 export const GATE_FIXED: Gate = { done: false, fixed: true };
 
-export async function withNotes(root: string, prompt: string, writable: boolean): Promise<string> {
-  const path = notesPath(root);
+export async function withNotes(
+  context: Context,
+  prompt: string,
+  writable: boolean,
+): Promise<string> {
+  const path = notesPath(context.repo.root);
   const notes = await readTextIfPresent(path);
-  return paragraphs([notesBlock(path, notes, writable), prompt]);
+  return paragraphs([notesBlock(path, notes, writable, context.config.notesMaxChars), prompt]);
 }
 
 export async function runRole(
@@ -79,12 +83,12 @@ export async function runRole(
   profile: Profile,
 ): Promise<AgentResult> {
   const { context } = job;
-  const { config, ports, repo } = context;
+  const { config, ports } = context;
   const writable = role === 'implementer' || role === 'fixer';
   const request = {
     name: role,
     cwd: job.worktree,
-    prompt: await withNotes(repo.root, prompt, writable),
+    prompt: await withNotes(context, prompt, writable),
     profile,
     model: config.models[role] ?? config.models.default,
     timeoutMs: minutesToMs(config.agentTimeoutMinutes),

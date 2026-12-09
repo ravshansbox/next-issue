@@ -237,6 +237,7 @@ With no file, every field keeps its default. A field that is not in the file kee
     "implementer": null,
     "reviewer": null
   },
+  "notesMaxChars": 10000,
   "remote": "origin",
   "setupTimeoutMinutes": 15
 }
@@ -262,6 +263,7 @@ With no file, every field keeps its default. A field that is not in the file kee
 | `maxCommitFixes`        | `10`                                 | The budget for fixes of a commit that a git hook stopped, per issue                                                                                                                                                                                       |
 | `maxReviewRounds`       | `5`                                  | The budget for review rounds per issue                                                                                                                                                                                                                    |
 | `models`                | `null` per role                      | The Claude model ID per agent role, such as `opus`: `default`, `implementer`, `reviewer`, `fixer`, `hunter`                                                                                                                                               |
+| `notesMaxChars`         | `10000`                              | The maximum length of `.next-issue/notes.md` in an agent prompt; of a longer file, the prompt holds only the end                                                                                                                                          |
 | `remote`                | `origin`                             | The git remote for the repository and the branches                                                                                                                                                                                                        |
 | `setupCommand`          | from the lock file or `package.json` | A shell command to run in a new worktree, before the implementer, and after each merge of the base before the local checks                                                                                                                                |
 | `setupTimeoutMinutes`   | `15`                                 | The limit for the setup command, at most `35791`                                                                                                                                                                                                          |
@@ -301,7 +303,7 @@ A `setupCommand` that fails, or that does not finish in `setupTimeoutMinutes`, h
 
 The harness does not flush a state file to disk, so a power cut or a system crash can leave it empty, and the issue then ends in `error` at every run. To recover, delete `.next-issue/<n>.json`, take `status:in-progress`, `status:in-review` and `status:needs-human` off the issue and make sure it holds `status:todo` (when `labels.ready` is not empty). The next run then claims the issue as new and starts from the `<n>` branch on the remote, which the harness pushes after every commit, so the committed work stays. The saved progress is lost: the run starts again with the implementer, with full budgets and no findings or review rounds.
 
-Every agent prompt holds `.next-issue/notes.md` when it exists, so lessons such as test commands, tool quirks and deliberate behaviour carry over from one issue to the next. The implementer and the fixer may add a short note to it, and the prompt asks them to keep only what still holds. The reviewer and the hunter only read it.
+Every agent prompt holds `.next-issue/notes.md` when it exists, so lessons such as test commands, tool quirks and deliberate behaviour carry over from one issue to the next. The implementer and the fixer may add a short note to it, and the prompt asks them to keep only what still holds. The reviewer and the hunter only read it. When the file is longer than `notesMaxChars` characters, the prompt holds only its end, at most `notesMaxChars` characters from the start of a line, and a line that says so; when the last line alone is longer, the prompt holds the end of that line. White space at the end of the file is left out before the cut. The prompt then also asks the implementer and the fixer to shorten the file to at most `notesMaxChars` characters. The harness never changes the file itself.
 
 Every agent also reads each `CLAUDE.md` that Claude Code finds, such as the one in `~/.claude` and the one in the repository. Their rules, such as code conventions and test style, still apply. But the harness owns the issue, the worktree, the branch, git, the commit, the push and the checks, and the prompt says so: a workflow rule in `CLAUDE.md` about these, such as "push to main" or "watch ci", does not apply to the agent. The hunter still files its issues with `gh issue create`.
 

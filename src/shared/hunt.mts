@@ -64,7 +64,7 @@ export async function hunt(context: Context, count: number): Promise<boolean> {
       name: 'hunter',
       cwd,
       prompt: await withNotes(
-        repo.root,
+        context,
         huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repoArg(repo)),
         false,
       ),
