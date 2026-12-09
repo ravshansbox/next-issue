@@ -7,6 +7,7 @@ import { must } from '../src/shared/exec.mts';
 import { pruneRuns } from '../src/worker/prune-runs.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { runsDir } from '../src/shared/state.mts';
+import { onOff } from '../src/shared/switch.mts';
 import { idleGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
 import { writeScripts, serveBase } from './helpers.mts';
@@ -80,6 +81,7 @@ test('a user whose event listener fails on the pruned runs event is left with no
   await assert.rejects(
     runRepo(root, parseArgs(['start', '--watch', 'off']), {
       interrupts: { afterIssue: () => false, afterRound: () => false, sleep: async () => false },
+      watching: onOff(false),
       onEvent: (record) => {
         if (record.kind === 'runs.pruned') {
           throw new Error('listener failed');

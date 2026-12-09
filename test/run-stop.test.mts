@@ -57,10 +57,11 @@ case "$1 $2" in
 esac
 `,
   );
-  await runRepo(root, parseArgs(argv), {
+  const args = parseArgs(argv);
+  await runRepo(root, args, {
     interrupts,
     output: () => undefined,
-    ...(watching === undefined ? {} : { watching }),
+    watching: watching ?? onOff(args.watch),
     ...(onEvent === undefined ? {} : { onEvent }),
   });
   const runs = join(root, '.next-issue', 'runs');

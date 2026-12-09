@@ -206,6 +206,7 @@ esac
       afterRound: () => false,
       sleep: async () => (waits += 1) < 3,
     },
+    watching: onOff(true),
   });
   assert.equal(code, 0);
   assert.equal(waits, 3);

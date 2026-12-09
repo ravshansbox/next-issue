@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/observe.mts';
+import { onOff } from '../src/shared/switch.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { installGh } from './fake-gh.mts';
 import { writeScripts, serveBase } from './helpers.mts';
@@ -50,6 +51,7 @@ esac
   await assert.rejects(
     runRepo(root, parseArgs(['start', '--watch', 'off']), {
       interrupts: { afterIssue: () => false, afterRound: () => false, sleep: async () => false },
+      watching: onOff(false),
       output: () => undefined,
       onEvent,
     }),

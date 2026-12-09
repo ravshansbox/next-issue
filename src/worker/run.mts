@@ -13,7 +13,7 @@ import { hunter } from '../shared/hunt.mts';
 import type { Interrupts } from '../shared/interrupt.mts';
 import { type Switch, onOff } from '../shared/switch.mts';
 import type { Context, IssueReport } from '../shared/job.mts';
-import { exitCode, type Loop, type LoopResult, runIssues } from '../shared/loop.mts';
+import { exitCode, type Loop, type LoopResult } from '../shared/loop.mts';
 import { type Fields, Recorder } from '../shared/observe.mts';
 import { pendingIssues } from './pending.mts';
 import { processIssue } from './pipeline.mts';
@@ -31,7 +31,7 @@ export type RunControls = {
   output?: (text: string) => void;
   ended?: (summary: RunSummary) => void;
   hunting?: Switch;
-  watching?: Switch;
+  watching: Switch;
   lookNow?: () => AbortSignal;
   beforeClaim?: () => Promise<void>;
   beforeHunt?: () => Promise<void>;
@@ -87,10 +87,7 @@ async function handle(
     concurrency: config.concurrency,
   };
   const print = controls.print ?? (async () => undefined);
-  const { reports, stoppedAt, error, crash } =
-    args.watch || controls.watching !== undefined
-      ? await watchRun(args, loop, context, controls, print)
-      : await runIssues(loop);
+  const { reports, stoppedAt, error, crash } = await watchRun(args, loop, context, controls, print);
   recordLoopEnd(recorder, stoppedAt, interrupts.afterIssue(), error);
 
   const summary = await endRun(recorder, reports);
@@ -98,9 +95,6 @@ async function handle(
     throw crash.failure;
   }
   controls.ended?.(summary);
-  if (!args.watch) {
-    await print(summary);
-  }
   return error === undefined ? exitCode(reports) : 1;
 }
 

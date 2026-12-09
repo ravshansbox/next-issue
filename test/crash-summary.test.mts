@@ -7,6 +7,7 @@ import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/observe.mts';
 import { runRepo } from '../src/worker/run.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
+import { onOff } from '../src/shared/switch.mts';
 import { installGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
 import { writeScripts, serveBase } from './helpers.mts';
@@ -52,13 +53,15 @@ esac
 `,
     );
     const records: Fields[] = [];
+    const args = parseArgs(argv);
     await assert.rejects(
-      runRepo(root, parseArgs(argv), {
+      runRepo(root, args, {
         interrupts: {
           afterIssue: () => false,
           afterRound: () => false,
           sleep: async () => false,
         },
+        watching: onOff(args.watch),
         onEvent: (record) => {
           records.push(record);
           if (record.kind === 'issue.skip' && record.issue === 2) {

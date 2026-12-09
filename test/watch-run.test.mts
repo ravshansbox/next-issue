@@ -71,7 +71,7 @@ async function startWatch(t: TestContext, args: Args, options: Options = {}): Pr
           }),
       },
       hunting: options.hunting,
-      watching: options.watching,
+      watching: options.watching ?? onOff(args.watch),
       ...options.controls,
     },
     async () => undefined,
