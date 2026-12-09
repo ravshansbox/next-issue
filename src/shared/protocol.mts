@@ -16,6 +16,7 @@ export type Progress = {
   hunting: boolean;
   hunt?: boolean;
   watching?: boolean;
+  waiting?: number[];
   upgrade?: Upgrade;
   error?: string;
   looking?: boolean;

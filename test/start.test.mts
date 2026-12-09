@@ -838,6 +838,74 @@ test('a user who runs status with a run going sees the cli version, the worker v
   fake.finish();
 });
 
+test('a user who runs status while two issues wait for a person sees them on one "waiting for a person" line before the issues lines', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  const controls = fake.controls();
+  controls.onEvent!({ kind: 'issues', open: 3, waiting: [612, 640] });
+  controls.onEvent!({ kind: 'issue.start', issue: 641 });
+  const runs = await other.next(
+    (value) => value.type === 'runs' && value.runs[root]?.issues.length === 1,
+  );
+  assert.deepEqual(runs.type === 'runs' && runs.runs[root]?.waiting, [612, 640]);
+  const status = cliCommand(t, root, ['status']);
+  assert.equal(await status.exited, 0, status.stderr());
+  assert.equal(
+    status.stdout(),
+    [
+      `cli: ${await packageVersion()}`,
+      `worker: ${await packageVersion()}`,
+      'state: running',
+      'watching: on',
+      'hunting: off',
+      'waiting for a person: #612, #640',
+      'issues:',
+      '  #641 starting',
+      '',
+    ].join('\n'),
+  );
+  fake.finish();
+});
+
+test('a user who runs status sees no "waiting for a person" line while no issue waits, and an answered issue leaves the line after the next read of the open issues', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  const controls = fake.controls();
+  const statusLines = async (): Promise<string> => {
+    const status = cliCommand(t, root, ['status']);
+    assert.equal(await status.exited, 0, status.stderr());
+    return status.stdout().split('\n').slice(5).join('\n');
+  };
+  const read = async (waiting: number[] | undefined): Promise<void> => {
+    controls.onEvent!({ kind: 'issues', open: 2, ...(waiting === undefined ? {} : { waiting }) });
+    await other.next(
+      (value) =>
+        value.type === 'runs' && value.runs[root]?.waiting?.length === (waiting ?? []).length,
+    );
+  };
+  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  await read(undefined);
+  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  await read([612, 640]);
+  assert.equal(
+    await statusLines(),
+    'waiting for a person: #612, #640\nissues: none, looking for one\n',
+  );
+  await read([640]);
+  assert.equal(await statusLines(), 'waiting for a person: #640\nissues: none, looking for one\n');
+  await read(undefined);
+  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  fake.finish();
+});
+
 test('a user who runs status while the worker looks for an issue or waits to look again sees "issues: none, looking for one", then "issues: none, next look in <n> minutes", and the issue lines while an issue runs', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();

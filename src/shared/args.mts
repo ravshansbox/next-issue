@@ -41,7 +41,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --scope user|project
                     user: in ~/.claude/skills; project: in .claude/skills of the main worktree (asks when not given)
   stop              stop the going run after its current issues
-  status            show the going run, its worker and its running issues
+  status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
 
   --help            show this text

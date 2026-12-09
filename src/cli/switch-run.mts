@@ -159,6 +159,9 @@ export function statusText(cliVersion: string, workerVersion: string, progress: 
   if (progress.upgrade !== undefined) {
     lines.push(`upgrade: stopping for ${progress.upgrade.to}`);
   }
+  if (progress.waiting !== undefined && progress.waiting.length > 0) {
+    lines.push(`waiting for a person: ${progress.waiting.map((issue) => `#${issue}`).join(', ')}`);
+  }
   if (progress.issues.length === 0) {
     lines.push(`issues: ${idleText(progress)}`);
   } else {

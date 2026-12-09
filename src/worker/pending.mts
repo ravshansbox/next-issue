@@ -1,6 +1,8 @@
+import type { Config } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
 import type { Context } from '../shared/job.mts';
+import { hasLabel } from '../shared/labels.mts';
 import { listedIssues, waitingIssues } from '../shared/skip.mts';
 import { type IssueState, readState, savedIssues, writeState } from '../shared/state.mts';
 import { blocksLanding, heldOnBase } from '../shared/unsettled.mts';
@@ -18,27 +20,40 @@ export async function pendingIssues(context: Context): Promise<Issue[]> {
       issues.push(issue);
     }
   }
-  let openCount = issues.length;
+  const openIssues = [...issues];
   const states = await savedStates(context);
   for (const [number, state] of states) {
     if (listed.has(number)) {
       continue;
     }
     const { open, issue } = await savedIssue(context, number, state);
+    if (issue === undefined) {
+      continue;
+    }
     if (open) {
-      openCount += 1;
+      openIssues.push(issue);
     }
-    if (issue !== undefined) {
-      issues.push(issue);
-    }
+    issues.push(issue);
   }
-  context.recorder.event('issues', { open: openCount });
+  const waiting = waitingForPerson(openIssues, config);
+  context.recorder.event('issues', {
+    open: openIssues.length,
+    ...(waiting.length === 0 ? {} : { waiting }),
+  });
   const blocking = blockingIssues(context, states);
   return issues.sort(
     (left, right) =>
       Number(blocking.has(right.number)) - Number(blocking.has(left.number)) ||
       left.createdAt.localeCompare(right.createdAt),
   );
+}
+
+function waitingForPerson(openIssues: Issue[], config: Config): number[] {
+  const { needsHuman, skip } = config.labels;
+  return openIssues
+    .filter((issue) => hasLabel(issue.labels, needsHuman) && !hasLabel(issue.labels, skip))
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    .map((issue) => issue.number);
 }
 
 type SavedState = IssueState | 'broken' | undefined;

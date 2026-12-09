@@ -20,6 +20,10 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
   if (kind === 'issues.fail') {
     return { ...progress, error: String(record['error']) };
   }
+  if (kind === 'issues') {
+    const waiting = record['waiting'];
+    return { ...progress, waiting: Array.isArray(waiting) ? waiting : [] };
+  }
   if (kind === 'watch.wait' && typeof record['minutes'] === 'number') {
     const time = typeof record['ts'] === 'string' ? Date.parse(record['ts']) : Date.now();
     const nextLook = new Date(time + minutesToMs(record['minutes'])).toISOString();

@@ -794,7 +794,10 @@ test('a user who runs --help sees the logs command', async () => {
 
 test('a user who runs --help sees the status command', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
-  assert.match(stdout, /^ {2}status {12}show the going run, its worker and its running issues$/m);
+  assert.match(
+    stdout,
+    /^ {2}status {12}show the going run, its worker, the issues that wait for a person and its running issues$/m,
+  );
 });
 
 test('a user who runs --help does not see the internal serve command', async () => {

@@ -63,3 +63,12 @@ test('a watcher sees hunt true while a hunt runs, and no hunt field before it st
   assert.equal(during.hunt, true);
   assert.equal('hunt' in after, false);
 });
+
+test('a watcher sees the issues that wait for a person from the last read of the open issues, and none before the first read', () => {
+  const before = startProgress();
+  const read = applyEvent(before, { kind: 'issues', open: 3, waiting: [612, 640] });
+  const next = applyEvent(read, { kind: 'issues', open: 1 });
+  assert.equal('waiting' in before, false);
+  assert.deepEqual(read.waiting, [612, 640]);
+  assert.deepEqual(next.waiting, []);
+});
