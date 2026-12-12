@@ -38,7 +38,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --watch on|off  on: read the issues again after each pass; off: do one pass and end (default on)
     --hunt on|off   hunt the repository for bugs and file issues alongside the issues, needs watching (default off)
     --cli claude|pi
-                    run the agents with Claude Code or pi for this run (default: cli in ${CONFIG_FILE}, else claude)
+                    run the agents with Claude Code or pi for this run (default: cli in ${CONFIG_FILE}, else pi)
   watch on|off      switch watching of the going run; off also turns hunting off
   hunt on|off       switch hunting of the going run; on also turns watching on
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills; run it again after an upgrade

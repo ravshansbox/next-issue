@@ -1,6 +1,6 @@
 # next-issue
 
-A small harness that works through the open issues of a GitHub repository with the Claude Code or pi you have installed. Run it inside a git repository.
+A small harness that works through the open issues of a GitHub repository with the pi or Claude Code you have installed. Run it inside a git repository.
 
 ## Overview
 
@@ -32,7 +32,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and Claude Code, logged in, or pi with `cli` set to `pi`. The base branch on the remote needs a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` (commit and push them before you start), each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`. The base branch on the remote needs a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` (commit and push them before you start), each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Run the harness inside a git repository:
 
@@ -63,7 +63,7 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 | `checkIntervalSeconds`  | `15`                                 | The time between two reads of the checks                                    |
 | `checkTimeoutMinutes`   | `60`                                 | The limit for one wait for the checks                                       |
 | `checksTimeoutMinutes`  | `30`                                 | The limit for one script of the local gate                                  |
-| `cli`                   | `claude`                             | What runs the agents: `claude` (Claude Code) or `pi`                        |
+| `cli`                   | `pi`                                 | What runs the agents: `claude` (Claude Code) or `pi`                        |
 | `commandTimeoutMinutes` | `10`                                 | The limit for one `git` or `gh` command                                     |
 | `concurrency`           | `1`                                  | The most issues that an agent works on at the same time                     |
 | `diffMaxChars`          | `60000`                              | The maximum length of the diff that the reviewer reads                      |

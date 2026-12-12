@@ -59,7 +59,7 @@ export type Config = {
 };
 
 const DEFAULTS: Config = {
-  cli: 'claude',
+  cli: 'pi',
   remote: 'origin',
   issueLimit: 100,
   concurrency: 1,

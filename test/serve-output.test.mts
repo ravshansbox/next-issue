@@ -180,7 +180,7 @@ test('a client of a run whose implementer fails with the account error billing_e
     written.push(String(chunk));
     return true;
   });
-  client.send({ type: 'start', root, args: ['--watch', 'off'] });
+  client.send({ type: 'start', root, args: ['--cli', 'claude', '--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);
   const failure = /^The implementer agent failed with the account error billing_error: /;
   assert.equal(end.type === 'end' && end.code, 1);

@@ -22,7 +22,7 @@ ADR 1 chose Claude Code only. Users want to run the agents with pi (https://gith
 
 ## Decision
 
-Option B. The worker runs its agents with the installed `claude -p` or `pi --mode json`, chosen by `cli` in `.next-issue/config.json` (`claude` by default) or `start --cli` for one run. One `models` block applies to whichever CLI runs.
+Option B. The worker runs its agents with the installed `claude -p` or `pi --mode json`, chosen by `cli` in `.next-issue/config.json` (`pi` by default) or `start --cli` for one run. One `models` block applies to whichever CLI runs.
 
 ## Consequences
 

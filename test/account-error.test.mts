@@ -29,7 +29,12 @@ async function failAgent(t: TestContext, target: Harness, failing: Failing): Pro
     }
     calls += 1;
     return calls === call
-      ? runClaude(recorder, { ...request, cwd: claude.root, runtime: claude.request.runtime })
+      ? runClaude(recorder, {
+          ...request,
+          cli: 'claude',
+          cwd: claude.root,
+          runtime: claude.request.runtime,
+        })
       : fakeAgent(recorder, request);
   };
 }
