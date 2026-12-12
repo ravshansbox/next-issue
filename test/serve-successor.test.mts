@@ -91,6 +91,32 @@ test('a watching run that stops for a newer client comes back on the newer worke
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
+test('a person whose run started with --agent pi stops for a newer client sees it come back on the newer worker with the agent pi, so that start --agent claude is refused', async (t) => {
+  const { root, fake, started, socketPath } = await oldWorker(t);
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on', '--agent', 'pi'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  await fresh.next((value) => runOf(root, value)?.status === 'running');
+  fresh.send({ type: 'start', root, args: ['--agent', 'claude'] });
+  assert.deepEqual(await fresh.next((value) => value.type === 'error'), {
+    type: 'error',
+    root,
+    message: 'the run uses the agent pi',
+  });
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(root, value)?.status === 'stopped');
+});
+
 test('a worker that hands its watching run over to a newer worker writes worker.exit with reason hand-over and code 0', async (t) => {
   let log = '';
   const { root, fake, started, socketPath } = await oldWorker(t, { log: (text) => (log += text) });

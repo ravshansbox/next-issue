@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
+import type { Agent } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import type { Recorder } from './observe.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
@@ -23,6 +24,7 @@ export type AgentRequest = {
   cwd: string;
   prompt: string;
   profile: Profile;
+  agent?: Agent;
   model?: string;
   timeoutMs?: number;
   runtime?: Runtime;
@@ -132,8 +134,56 @@ export function passesWithTime(failure: unknown): failure is AccountError {
   return failure instanceof AccountError && PASSING_ERRORS.has(failure.error);
 }
 
+type PiUsage = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
+
+type PiMessage = {
+  role: string;
+  content?: Array<{ type: string; text?: string }>;
+  model?: string;
+  usage?: PiUsage;
+  stopReason?: string;
+  errorMessage?: string;
+};
+
+type PiEvent =
+  | { type: 'session'; id: string }
+  | { type: 'tool_execution_start'; toolCallId: string; toolName: string; args: unknown }
+  | { type: 'tool_execution_end'; toolCallId: string; toolName: string; isError: boolean }
+  | { type: 'message_end'; message: PiMessage };
+
+const PI_FAILURES: ReadonlySet<string> = new Set(['error', 'aborted']);
+
+const PI_TOOLS: Record<string, string> = {
+  Write: 'write',
+  Edit: 'edit',
+};
+
+type Engine = {
+  command: string;
+  arguments: (request: AgentRequest) => string[];
+  observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
+};
+
+const ENGINES: Record<Agent, Engine> = {
+  claude: {
+    command: 'claude',
+    arguments: claudeArguments,
+    observe: (log, session, message, cwd) => observe(log, session, message as StreamMessage, cwd),
+  },
+  pi: {
+    command: 'pi',
+    arguments: piArguments,
+    observe: (log, session, message, cwd) => observePi(log, session, message as PiEvent, cwd),
+  },
+};
+
 type Session = {
-  messages: StreamMessage[];
+  messages: unknown[];
   usages: Map<string, Usage>;
   tools: Map<string, string>;
   toolCalls: number;
@@ -146,7 +196,11 @@ type Session = {
 };
 
 export async function runAgent(recorder: Recorder, request: AgentRequest): Promise<AgentResult> {
-  checkModel(request.model);
+  const agent = request.agent ?? 'claude';
+  const engine = ENGINES[agent];
+  if (agent === 'claude') {
+    checkModel(request.model);
+  }
   const log = recorder.scope({ role: request.name });
   const started = Date.now();
   log.event('agent.start', { model: request.model, timeoutMs: request.timeoutMs });
@@ -171,7 +225,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
     refuseWhenStopped();
     let result: AgentResult;
     try {
-      child = spawn('claude', claudeArguments(request), {
+      child = spawn(engine.command, engine.arguments(request), {
         cwd: request.cwd,
         env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
         detached: true,
@@ -190,16 +244,20 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
       child.stdin?.end(request.prompt);
       for await (const line of createInterface({ input: child.stdout! })) {
         if (line.trim() !== '') {
-          observe(log, session, JSON.parse(line) as StreamMessage, request.cwd);
+          engine.observe(log, session, JSON.parse(line), request.cwd);
         }
       }
       const code = await exited.catch((error: unknown) => {
         throw isNotFound(error)
-          ? new Error(`The ${request.name} agent could not start: claude was not found on PATH.`)
+          ? new Error(
+              `The ${request.name} agent could not start: ${engine.command} was not found on PATH.`,
+            )
           : error;
       });
       if (code !== 0) {
-        throw new Error(`The ${request.name} agent failed: claude exited with code ${code}.`);
+        throw new Error(
+          `The ${request.name} agent failed: ${engine.command} exited with code ${code}.`,
+        );
       }
     } catch (error) {
       if (!ended && session.failure === undefined) {
@@ -240,6 +298,17 @@ function claudeArguments(request: AgentRequest): string[] {
     ...(request.profile.disallowedTools.length === 0
       ? []
       : ['--disallowedTools', request.profile.disallowedTools.join(',')]),
+    ...(request.model === undefined ? [] : ['--model', request.model]),
+  ];
+}
+
+function piArguments(request: AgentRequest): string[] {
+  const excluded = request.profile.disallowedTools.flatMap((tool) => PI_TOOLS[tool] ?? []);
+  return [
+    '--mode',
+    'json',
+    '--no-session',
+    ...(excluded.length === 0 ? [] : ['--exclude-tools', excluded.join(',')]),
     ...(request.model === undefined ? [] : ['--model', request.model]),
   ];
 }
@@ -316,6 +385,32 @@ function observe(log: Recorder, session: Session, message: StreamMessage, cwd: s
   }
 }
 
+function observePi(log: Recorder, session: Session, event: PiEvent, cwd: string): void {
+  session.messages.push(event);
+  if (event.type === 'session') {
+    session.sessionId = event.id;
+  } else if (event.type === 'tool_execution_start') {
+    session.toolCalls += 1;
+    log.event('tool', toolFields(event.toolName, event.args, cwd));
+  } else if (event.type === 'tool_execution_end' && event.isError) {
+    log.event('tool.error', { tool: event.toolName });
+  } else if (event.type === 'message_end' && event.message.role === 'assistant') {
+    const { usage, content = [], model, stopReason = '', errorMessage } = event.message;
+    session.usages.set(String(session.usages.size), {
+      ...emptyUsage(),
+      input: usage?.input ?? 0,
+      output: usage?.output ?? 0,
+      cacheRead: usage?.cacheRead ?? 0,
+      cacheWrite: usage?.cacheWrite ?? 0,
+    });
+    session.model = model ?? session.model;
+    session.text = content
+      .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
+      .join('');
+    session.failure = PI_FAILURES.has(stopReason) ? (errorMessage ?? stopReason) : undefined;
+  }
+}
+
 function totalOf(usage: Usage): Usage {
   return { ...usage, total: usage.input + usage.output + usage.cacheRead + usage.cacheWrite };
 }
@@ -380,7 +475,7 @@ export function toolFields(name: string, input: unknown, cwd: string): Fields {
     return { tool: name };
   }
   const { command } = input;
-  if (name === 'Bash' && typeof command === 'string') {
+  if ((name === 'Bash' || name === 'bash') && typeof command === 'string') {
     return { tool: name, command };
   }
   const field = PATH_FIELDS[name];

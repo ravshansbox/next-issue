@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Replaced by [ADR 10](0010-claude-code-and-pi.md).
 
 ## Context
 

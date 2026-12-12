@@ -1,6 +1,6 @@
 # next-issue
 
-A small harness that works through the open issues of a GitHub repository with the Claude Code you have installed. Run it inside a git repository.
+A small harness that works through the open issues of a GitHub repository with the Claude Code or pi you have installed. Run it inside a git repository.
 
 ## Overview
 
@@ -32,7 +32,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and Claude Code, logged in. The base branch on the remote needs a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` (commit and push them before you start), each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and Claude Code, logged in, or pi with `agent` set to `pi`. The base branch on the remote needs a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` (commit and push them before you start), each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Run the harness inside a git repository:
 
@@ -58,6 +58,7 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 
 | Field                   | Default                              | Effect                                                                      |
 | ----------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
+| `agent`                 | `claude`                             | What runs the agents: `claude` (Claude Code) or `pi`                        |
 | `agentTimeoutMinutes`   | `30`                                 | The limit for one agent call                                                |
 | `checkGraceSeconds`     | `60`                                 | The time to wait for checks to show on the base branch                      |
 | `checkIntervalSeconds`  | `15`                                 | The time between two reads of the checks                                    |
@@ -75,7 +76,7 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 | `maxCiFixes`            | `5`                                  | The budget for check fixes per issue                                        |
 | `maxCommitFixes`        | `10`                                 | The budget for fixes of a commit that a git hook stopped, per issue         |
 | `maxReviewRounds`       | `5`                                  | The budget for review rounds per issue                                      |
-| `models`                | `null` per role                      | The Claude model ID per agent role                                          |
+| `models`                | `null` per role                      | The model ID per agent role, for the agent that runs                        |
 | `notesMaxChars`         | `10000`                              | The maximum length of the notes file in an agent prompt                     |
 | `remote`                | `origin`                             | The git remote for the repository and the branches                          |
 | `setupCommand`          | from the lock file or `package.json` | A shell command that installs the dependencies in a worktree                |
@@ -83,20 +84,21 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 
 ## Commands and options
 
-| Argument                | Effect                                                                     |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `start`                 | Start a run: claim issues, fix them and push them to the base branch       |
-| `watch on\|off`         | Switch watching of the going run                                           |
-| `hunt on\|off`          | Switch hunting of the going run                                            |
-| `init`                  | Write the config file with the defaults and install the skills             |
-| `stop`                  | Stop the going run after its current issues                                |
-| `status`                | Show the versions, the going run and the waiting and running issues        |
-| `logs`                  | Show the latest run log and follow it                                      |
-| `--watch on\|off`       | With `start`: read the open issues again after each pass. On by default    |
-| `--hunt on\|off`        | With `start`: hunt the repository for bugs. Off by default. Needs watching |
-| `--scope user\|project` | With `init`: install for the user (`~/.claude/skills/`) or the project     |
-| `--help`                | Show the option list                                                       |
-| `--version`             | Show the next-issue version                                                |
+| Argument                | Effect                                                                      |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `start`                 | Start a run: claim issues, fix them and push them to the base branch        |
+| `watch on\|off`         | Switch watching of the going run                                            |
+| `hunt on\|off`          | Switch hunting of the going run                                             |
+| `init`                  | Write the config file with the defaults and install the skills              |
+| `stop`                  | Stop the going run after its current issues                                 |
+| `status`                | Show the versions, the going run and the waiting and running issues         |
+| `logs`                  | Show the latest run log and follow it                                       |
+| `--watch on\|off`       | With `start`: read the open issues again after each pass. On by default     |
+| `--hunt on\|off`        | With `start`: hunt the repository for bugs. Off by default. Needs watching  |
+| `--agent claude\|pi`    | With `start`: run this run with Claude Code or pi, whatever the config says |
+| `--scope user\|project` | With `init`: install for the user (`~/.claude/skills/`) or the project      |
+| `--help`                | Show the option list                                                        |
+| `--version`             | Show the next-issue version                                                 |
 
 See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
 

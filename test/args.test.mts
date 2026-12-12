@@ -169,3 +169,27 @@ test('a user who passes --scope to another command gets an error that says it be
     );
   }
 });
+
+test('a user who passes --agent claude or pi to start gets a run with that agent, and with no --agent gets none', () => {
+  assert.equal(parseArgs(['start', '--agent', 'pi']).agent, 'pi');
+  assert.equal(parseArgs(['start', '--agent', 'claude']).agent, 'claude');
+  assert.equal(parseArgs(['start']).agent, undefined);
+});
+
+test('a user who passes --agent with no value or another value gets an error that says it takes claude or pi', () => {
+  for (const argv of [
+    ['start', '--agent'],
+    ['start', '--agent', 'codex'],
+  ]) {
+    assert.throws(() => parseArgs(argv), /^Error: `--agent` takes `claude` or `pi`$/);
+  }
+});
+
+test('a user who passes --agent to another command gets an error that says it belongs to start', () => {
+  for (const command of ['init', 'serve', 'stop', 'status', 'logs']) {
+    assert.throws(
+      () => parseArgs([command, '--agent', 'pi']),
+      new RegExp(`^Error: \`${command}\` does not take \`--agent\`: it belongs to \`start\`$`),
+    );
+  }
+});

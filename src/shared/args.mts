@@ -1,4 +1,5 @@
 import { CONFIG_FILE } from './config-fields.mts';
+import { type Agent, AGENTS } from './config.mts';
 
 type Command = 'start' | 'init' | 'serve' | 'stop' | 'status' | 'logs' | 'watch' | 'hunt';
 
@@ -10,6 +11,7 @@ export type Args = {
   version: boolean;
   watch: boolean;
   hunt: boolean;
+  agent?: Agent;
   on?: boolean;
   scope?: Scope;
 };
@@ -35,6 +37,8 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   start             start a run: claim issues, fix them and push them to the base branch
     --watch on|off  on: read the issues again after each pass; off: do one pass and end (default on)
     --hunt on|off   hunt the repository for bugs and file issues alongside the issues, needs watching (default off)
+    --agent claude|pi
+                    run the agents with Claude Code or pi for this run (default: agent in ${CONFIG_FILE}, else claude)
   watch on|off      switch watching of the going run; off also turns hunting off
   hunt on|off       switch hunting of the going run; on also turns watching on
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .claude/worktrees/ and the next-issue skill folders to info/exclude and install the skills; run it again after an upgrade
@@ -77,6 +81,14 @@ function onOffValue(name: string, value: string | undefined): boolean {
   return value === 'on';
 }
 
+function agentValue(value: string | undefined): Agent {
+  const found = AGENTS.find((agent) => agent === value);
+  if (found === undefined) {
+    throw new Error(`\`--agent\` takes ${AGENTS.map((agent) => `\`${agent}\``).join(' or ')}`);
+  }
+  return found;
+}
+
 function scopeValue(value: string | undefined): Scope {
   if (value !== 'user' && value !== 'project') {
     throw new Error('`--scope` takes `user` or `project`');
@@ -84,7 +96,7 @@ function scopeValue(value: string | undefined): Scope {
   return value;
 }
 
-type RunFlags = Partial<Record<RunFlag, boolean>>;
+type RunFlags = Partial<Record<RunFlag, boolean>> & { agent?: Agent };
 
 function readArgs(passed: string[]): {
   args: Args;
@@ -120,6 +132,10 @@ function readArgs(passed: string[]): {
     } else if (arg === '--scope') {
       index += 1;
       args.scope = scopeValue(argv[index]);
+    } else if (arg === '--agent') {
+      runFlag ??= arg;
+      index += 1;
+      given.agent = agentValue(argv[index]);
     } else if (RUN_FLAGS.has(arg)) {
       runFlag ??= arg;
       index += 1;
@@ -133,6 +149,9 @@ function readArgs(passed: string[]): {
   }
   args.watch = given.watch ?? true;
   args.hunt = given.hunt ?? false;
+  if (given.agent !== undefined) {
+    args.agent = given.agent;
+  }
   return { args, flag, runFlag, given };
 }
 

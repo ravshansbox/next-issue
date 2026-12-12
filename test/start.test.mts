@@ -1270,3 +1270,62 @@ test('a user who runs stop while the run stops for an upgrade with no issue held
   assert.equal(stopped.stdout(), 'the run is stopping and will not start again\n');
   fake.finish();
 });
+
+test('a user who runs start --agent pi gets the run started with the agent pi', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, ['--agent', 'pi']);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.equal(fake.calls[0]?.args.agent, 'pi');
+  fake.finish();
+});
+
+test('a user who runs start with --agent and no value or another value sees an error and exit code 1', async (t) => {
+  const root = await repository(ORIGIN);
+  for (const args of [['--agent'], ['--agent', 'codex']]) {
+    const started = startCommand(t, root, args);
+    assert.equal(await started.exited, 1);
+    assert.match(started.stderr(), /`--agent` takes `claude` or `pi`/);
+  }
+});
+
+test('a user who runs start --agent claude while a run with the agent pi is going sees which agent the run uses and exit code 1, and the run go on unchanged', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--agent', 'pi']);
+  const started = startCommand(t, root, ['--agent', 'claude', '--watch', 'off']);
+  assert.equal(await started.exited, 1);
+  assert.match(started.stderr(), /the run uses the agent pi/);
+  assert.equal(fake.calls.length, 1);
+  assert.equal(fake.controls().watching.on(), true);
+  fake.finish();
+});
+
+test('a user who runs start --agent pi while a run started without --agent has not read its config yet sees that the run has not read its agent and exit code 1, and the run go on unchanged', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root);
+  const refused = startCommand(t, root, ['--agent', 'pi', '--watch', 'off']);
+  assert.equal(await refused.exited, 1);
+  assert.match(refused.stderr(), /the run has not read its agent yet, try again soon/);
+  assert.equal(fake.calls.length, 1);
+  assert.equal(fake.controls().watching.on(), true);
+  fake.finish();
+});
+
+test('a user who runs start --agent pi while a run with the agent claude of the config is going sees which agent the run uses and exit code 1', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root);
+  fake.controls().onEvent!({
+    kind: 'run.start',
+    agent: 'claude',
+    log: join(root, 'run.jsonl'),
+    runId: 'r',
+  });
+  const refused = startCommand(t, root, ['--agent', 'pi']);
+  assert.equal(await refused.exited, 1);
+  assert.match(refused.stderr(), /the run uses the agent claude/);
+  const joined = startCommand(t, root, ['--agent', 'claude']);
+  assert.equal(await joined.exited, 0, joined.stderr());
+  assert.equal(fake.calls.length, 1);
+  fake.finish();
+});
