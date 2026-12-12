@@ -22,7 +22,7 @@ The harness needs an agent engine to run its agents. Supporting more than one en
 
 ## Decision
 
-Option A. The worker runs its agents with the Claude Agent SDK and takes Claude model IDs only.
+Option A. The worker runs its agents with the installed Claude Code CLI (`claude -p`) and takes Claude model IDs only.
 
 ## Consequences
 

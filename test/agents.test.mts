@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REVIEWING, runAgent, toolFields } from '../src/worker/agents.mts';
@@ -282,4 +282,23 @@ test('a user who sets a model in the old provider/model form gets an error that 
     message: 'The model anthropic/opus is not a Claude model ID. Use an ID such as opus.',
   });
   assert.equal(bodies.length, 0);
+});
+
+test('a user without claude on PATH gets an agent error that says claude was not found', async (t) => {
+  const { recorder, request } = await claude(t);
+  const runtime = { env: { ...request.runtime.env, PATH: join(request.cwd, 'empty') } };
+  await assert.rejects(runAgent(recorder, { ...request, runtime }), {
+    message: /claude was not found/,
+  });
+});
+
+test('a user whose claude exits with an error code and no reported failure gets an agent error with that code', async (t) => {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'claude'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+  const runtime = { env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` } };
+  await assert.rejects(runAgent(recorder, { ...request, runtime }), {
+    message: 'The coder agent failed: claude exited with code 3.',
+  });
 });

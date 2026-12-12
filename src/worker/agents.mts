@@ -1,13 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { Readable, Writable } from 'node:stream';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import {
-  query,
-  type SDKAssistantMessageError,
-  type SDKMessage,
-  type Settings,
-} from '@anthropic-ai/claude-agent-sdk';
+import { createInterface } from 'node:readline';
 import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import type { Recorder } from './observe.mts';
@@ -52,11 +46,65 @@ export const CODING: Profile = {
   disallowedTools: [],
 };
 
-const OWN_SETTINGS: Settings = {
+type AssistantError =
+  | 'authentication_failed'
+  | 'oauth_org_not_allowed'
+  | 'account_on_hold'
+  | 'verification_required'
+  | 'billing_error'
+  | 'rate_limit'
+  | 'overloaded'
+  | 'invalid_request'
+  | 'model_not_found'
+  | 'server_error'
+  | 'unknown'
+  | 'max_output_tokens'
+  | 'cloud_credential_error';
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; tool_use_id: string; is_error?: boolean };
+
+type ModelUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+};
+
+type StreamMessage =
+  | { type: 'system'; subtype: string; model: string; session_id: string }
+  | {
+      type: 'assistant';
+      parent_tool_use_id: string | null;
+      error?: AssistantError;
+      message: {
+        id: string;
+        content: ContentBlock[];
+        usage: {
+          input_tokens: number;
+          output_tokens: number;
+          cache_read_input_tokens?: number | null;
+          cache_creation_input_tokens?: number | null;
+        };
+      };
+    }
+  | { type: 'user'; message: { content: string | ContentBlock[] } }
+  | {
+      type: 'result';
+      subtype: string;
+      is_error: boolean;
+      result?: string;
+      errors?: string[];
+      modelUsage: Record<string, ModelUsage>;
+    };
+
+const OWN_SETTINGS = {
   skillOverrides: Object.fromEntries(OWN_SKILLS.map((name) => [name, 'off'])),
 };
 
-const ACCOUNT_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set([
+const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
   'authentication_failed',
   'oauth_org_not_allowed',
   'account_on_hold',
@@ -67,13 +115,13 @@ const ACCOUNT_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set([
   'overloaded',
 ]);
 
-const PASSING_ERRORS: ReadonlySet<SDKAssistantMessageError> = new Set(['rate_limit', 'overloaded']);
+const PASSING_ERRORS: ReadonlySet<AssistantError> = new Set(['rate_limit', 'overloaded']);
 
 export class AccountError extends Error {
   readonly role: string;
-  readonly error: SDKAssistantMessageError;
+  readonly error: AssistantError;
 
-  constructor(role: string, error: SDKAssistantMessageError, failure: string) {
+  constructor(role: string, error: AssistantError, failure: string) {
     super(`The ${role} agent failed with the account error ${error}: ${failure}`);
     this.role = role;
     this.error = error;
@@ -85,7 +133,7 @@ export function passesWithTime(failure: unknown): failure is AccountError {
 }
 
 type Session = {
-  messages: SDKMessage[];
+  messages: StreamMessage[];
   usages: Map<string, Usage>;
   tools: Map<string, string>;
   toolCalls: number;
@@ -93,7 +141,7 @@ type Session = {
   model?: string;
   sessionId?: string;
   failure?: string;
-  accountError?: SDKAssistantMessageError;
+  accountError?: AssistantError;
   final?: Usage;
 };
 
@@ -123,35 +171,35 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
     refuseWhenStopped();
     let result: AgentResult;
     try {
-      const agent = query({
-        prompt: request.prompt,
-        options: {
-          cwd: request.cwd,
-          disallowedTools: request.profile.disallowedTools,
-          permissionMode: 'bypassPermissions',
-          allowDangerouslySkipPermissions: true,
-          persistSession: false,
-          settings: OWN_SETTINGS,
-          env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
-          ...(request.model === undefined ? {} : { model: request.model }),
-          spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-            child = spawn(command, args, {
-              cwd,
-              env,
-              detached: true,
-              stdio: ['pipe', 'pipe', 'ignore'],
-            });
-            const unwatch = watch(child.pid);
-            child.once('exit', unwatch);
-            if (ended) {
-              killTree(child);
-            }
-            return child as ChildProcess & { stdin: Writable; stdout: Readable };
-          },
-        },
+      child = spawn('claude', claudeArguments(request), {
+        cwd: request.cwd,
+        env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
+        detached: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
       });
-      for await (const message of agent) {
-        observe(log, session, message, request.cwd);
+      const unwatch = watch(child.pid);
+      const exited = new Promise<number | null>((resolve, reject) => {
+        child?.once('error', reject);
+        child?.once('close', resolve);
+      });
+      exited.then(unwatch, unwatch);
+      if (ended) {
+        killTree(child);
+      }
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(request.prompt);
+      for await (const line of createInterface({ input: child.stdout! })) {
+        if (line.trim() !== '') {
+          observe(log, session, JSON.parse(line) as StreamMessage, request.cwd);
+        }
+      }
+      const code = await exited.catch((error: unknown) => {
+        throw isNotFound(error)
+          ? new Error(`The ${request.name} agent could not start: claude was not found on PATH.`)
+          : error;
+      });
+      if (code !== 0) {
+        throw new Error(`The ${request.name} agent failed: claude exited with code ${code}.`);
       }
     } catch (error) {
       if (!ended && session.failure === undefined) {
@@ -177,13 +225,36 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
   }
 }
 
+function claudeArguments(request: AgentRequest): string[] {
+  return [
+    '-p',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--permission-mode',
+    'bypassPermissions',
+    '--allow-dangerously-skip-permissions',
+    '--no-session-persistence',
+    '--settings',
+    JSON.stringify(OWN_SETTINGS),
+    ...(request.profile.disallowedTools.length === 0
+      ? []
+      : ['--disallowedTools', request.profile.disallowedTools.join(',')]),
+    ...(request.model === undefined ? [] : ['--model', request.model]),
+  ];
+}
+
+function isNotFound(error: unknown): boolean {
+  return isRecord(error) && error.code === 'ENOENT';
+}
+
 function checkModel(model: string | undefined): void {
   if (model?.includes('/') === true) {
     throw new Error(`The model ${model} is not a Claude model ID. Use an ID such as opus.`);
   }
 }
 
-function observe(log: Recorder, session: Session, message: SDKMessage, cwd: string): void {
+function observe(log: Recorder, session: Session, message: StreamMessage, cwd: string): void {
   session.messages.push(message);
   if (message.type === 'system' && message.subtype === 'init') {
     session.model = message.model;
@@ -235,12 +306,12 @@ function observe(log: Recorder, session: Session, message: SDKMessage, cwd: stri
       session.final.cacheWrite += usage.cacheCreationInputTokens;
     }
     if (message.subtype === 'success' && !message.is_error) {
-      session.text = message.result;
+      session.text = message.result ?? '';
     } else {
       session.failure =
         message.subtype === 'success'
-          ? message.result
-          : message.errors.join('; ') || message.subtype;
+          ? (message.result ?? '')
+          : (message.errors ?? []).join('; ') || message.subtype;
     }
   }
 }

@@ -1,6 +1,6 @@
 # next-issue
 
-A small harness that works through the open issues of a GitHub repository with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). Run it inside a git repository.
+A small harness that works through the open issues of a GitHub repository with the Claude Code you have installed. Run it inside a git repository.
 
 ## Overview
 
