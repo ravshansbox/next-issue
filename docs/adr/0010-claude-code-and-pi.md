@@ -30,4 +30,4 @@ Option B. The worker runs its agents with the installed `claude -p` or `pi --mod
 - A pi failure is an ordinary agent failure: pi gives no account error code, so it gets no wait-and-retry.
 - pi runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach pi agents.
 - A going run keeps its CLI; `start --cli <other>` refuses.
-- Tests use a fake `pi` script on `PATH`; CI does not install pi.
+- Tests run the real pi against a fake Anthropic API; CI installs pi.
