@@ -22,7 +22,7 @@ type Worktree = {
   remoteHead: string;
 };
 
-export const WORKTREE_DIR = '.claude/worktrees';
+export const WORKTREE_DIR = '.worktrees';
 
 export function huntPath(repo: Repo): string {
   return join(repo.root, WORKTREE_DIR, 'next-issue-hunt');

@@ -12,7 +12,7 @@ import { processIssue } from '../src/worker/pipeline.mts';
 
 async function personWorktree(): Promise<{ root: string; mine: string; head: string }> {
   const { repo } = await clones();
-  const mine = join(repo.root, '.claude', 'worktrees', '7');
+  const mine = join(repo.root, '.worktrees', '7');
   await git(repo.root, 'worktree', 'add', '-q', '-b', '7', mine, 'origin/main');
   const head = await commit(mine, 'mine.txt');
   return { root: repo.root, mine: await realpath(mine), head };
@@ -24,7 +24,7 @@ async function claim(t: TestContext, root: string, labels: string[]) {
   return { target, report: await target.run() };
 }
 
-test('a person whose clean worktree at .claude/worktrees/7 holds branch 7 keeps it and the branch when a run claims issue 7 and hands it over', async (t) => {
+test('a person whose clean worktree at .worktrees/7 holds branch 7 keeps it and the branch when a run claims issue 7 and hands it over', async (t) => {
   const { root, mine, head } = await personWorktree();
   const { target, report } = await claim(t, root, ['status:todo']);
   assert.equal(report.outcome, 'error');

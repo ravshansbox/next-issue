@@ -88,7 +88,7 @@ test('a user whose repository has a tag 3 on the base keeps the unpushed commit 
   );
 });
 
-test('a user who starts issue 3 afresh while .claude/worktrees/next-issue-3 holds uncommitted edits keeps them on a 3-kept branch', async () => {
+test('a user who starts issue 3 afresh while .worktrees/next-issue-3 holds uncommitted edits keeps them on a 3-kept branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'config', 'user.name', 't');
@@ -116,9 +116,9 @@ test('a user who starts issue 3 afresh gets the remote branch 3 instead of a sta
   assert.equal(await revision(path), pushed);
 });
 
-test('a user whose own worktree at .claude/worktrees/3 holds branch 3 keeps it, its edits and the branch when issue 3 starts afresh', async () => {
+test('a user whose own worktree at .worktrees/3 holds branch 3 keeps it, its edits and the branch when issue 3 starts afresh', async () => {
   const { repo } = await clones();
-  const mine = join(repo.root, '.claude', 'worktrees', '3');
+  const mine = join(repo.root, '.worktrees', '3');
   await git(repo.root, 'worktree', 'add', '-q', '-b', '3', mine, 'origin/main');
   const head = await commit(mine, 'mine.txt');
   await writeFile(join(mine, 'mine.txt'), 'edited\n');
@@ -131,12 +131,12 @@ test('a user whose own worktree at .claude/worktrees/3 holds branch 3 keeps it, 
   assert.equal(await revision(mine), head);
   assert.equal(await readFile(join(mine, 'mine.txt'), 'utf8'), 'edited\n');
   assert.equal(await readFile(join(mine, 'untracked.txt'), 'utf8'), 'untracked\n');
-  assert.equal(existsSync(join(repo.root, '.claude', 'worktrees', 'next-issue-3')), false);
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'next-issue-3')), false);
 });
 
-test('a user who starts issue 3 afresh while .claude/worktrees/next-issue-3 holds a stale branch 3 gets the base branch in it', async () => {
+test('a user who starts issue 3 afresh while .worktrees/next-issue-3 holds a stale branch 3 gets the base branch in it', async () => {
   const { repo } = await clones();
-  const old = join(repo.root, '.claude', 'worktrees', 'next-issue-3');
+  const old = join(repo.root, '.worktrees', 'next-issue-3');
   await git(repo.root, 'worktree', 'add', '-q', '-b', '3', old, 'origin/main');
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
@@ -177,10 +177,10 @@ test('a user who resumes issue 3 whose local branch has no work of its own gets 
   assert.equal(await git(path, 'branch', '--show-current'), '3');
 });
 
-test('a user who starts issue 3 gets branch 3 in .claude/worktrees/next-issue-3 under the repository root', async () => {
+test('a user who starts issue 3 gets branch 3 in .worktrees/next-issue-3 under the repository root', async () => {
   const { repo } = await clones();
   const { path } = await addWorktree(repo, 3, branchName(3), 'main', 'origin', true);
-  assert.equal(path, join(repo.root, '.claude', 'worktrees', 'next-issue-3'));
+  assert.equal(path, join(repo.root, '.worktrees', 'next-issue-3'));
   assert.equal(await git(path, 'branch', '--show-current'), '3');
 });
 
@@ -191,7 +191,7 @@ test('a user with a Claude Code worktree at .claude/worktrees/3 keeps it and its
   await writeFile(join(mine, 'a.txt'), 'edited\n');
   await writeFile(join(mine, 'untracked.txt'), 'untracked\n');
   const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', true);
-  assert.equal(path, join(repo.root, '.claude', 'worktrees', 'next-issue-3'));
+  assert.equal(path, join(repo.root, '.worktrees', 'next-issue-3'));
   assert.equal(await git(mine, 'branch', '--show-current'), 'worktree-3');
   assert.equal(await readFile(join(mine, 'a.txt'), 'utf8'), 'edited\n');
   assert.equal(await readFile(join(mine, 'untracked.txt'), 'utf8'), 'untracked\n');
@@ -208,12 +208,12 @@ test('a user whose Claude Code worktree at .claude/worktrees/3 holds branch 3 ke
   );
   assert.equal(await revision(mine), kept);
   assert.equal(await findWorktree(repo, 3, '3'), undefined);
-  assert.equal(existsSync(join(repo.root, '.claude', 'worktrees', 'next-issue-3')), false);
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'next-issue-3')), false);
 });
 
-test('a user whose issue 3 branch is still in an old .worktrees/3 gets the resume refused with a message that names that worktree, and keeps its commits', async () => {
+test('a user whose issue 3 branch is still in an old .claude/worktrees/next-issue-3 gets the resume refused with a message that names that worktree, and keeps its commits', async () => {
   const { repo } = await clones();
-  const old = join(repo.root, '.worktrees', '3');
+  const old = join(repo.root, '.claude', 'worktrees', 'next-issue-3');
   await git(repo.root, 'worktree', 'add', '-q', '-b', '3', old, 'origin/main');
   const kept = await commit(old, 'kept.txt');
   await assert.rejects(
@@ -266,7 +266,7 @@ for (const folder of [join('.worktrees', 'fix'), join('.claude', 'worktrees', 'n
   });
 }
 
-test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left detached gets branch 3 back in it', async () => {
+test('a user who resumes issue 3 while .worktrees/next-issue-3 is left detached gets branch 3 back in it', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'config', 'user.name', 't');
@@ -289,7 +289,7 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left de
   assert.equal(await git(repo.root, 'show', `${aside}:stray.txt`), 'x');
 });
 
-test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 holds a commit on a detached HEAD keeps that commit on a 3-detached branch', async () => {
+test('a user who resumes issue 3 while .worktrees/next-issue-3 holds a commit on a detached HEAD keeps that commit on a 3-detached branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'config', 'user.name', 't');
@@ -309,7 +309,7 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 holds a co
   assert.equal(await git(repo.root, 'rev-parse', aside), detached);
 });
 
-test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left clean on a detached HEAD that origin/main holds gets no 3-detached branch', async () => {
+test('a user who resumes issue 3 while .worktrees/next-issue-3 is left clean on a detached HEAD that origin/main holds gets no 3-detached branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'checkout', '-q', '--detach', 'origin/main');
@@ -318,7 +318,7 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left cl
   assert.equal(await git(repo.root, 'branch', '--list', '3-detached-*'), '');
 });
 
-test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left on another branch keeps its edits on a 3-detached branch', async () => {
+test('a user who resumes issue 3 while .worktrees/next-issue-3 is left on another branch keeps its edits on a 3-detached branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'config', 'user.name', 't');
@@ -345,7 +345,7 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left on
   assert.equal(await git(repo.root, 'rev-parse', 'scratch'), scratch);
 });
 
-test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left mid-merge on another branch keeps its edits on a 3-detached branch', async () => {
+test('a user who resumes issue 3 while .worktrees/next-issue-3 is left mid-merge on another branch keeps its edits on a 3-detached branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   await git(first, 'config', 'user.name', 't');
@@ -376,14 +376,14 @@ test('a user who resumes issue 3 while .claude/worktrees/next-issue-3 is left mi
   assert.equal(await git(repo.root, 'rev-parse', 'scratch'), scratch);
 });
 
-test('a user who resumes issue 3 while the hunt worktree holds branch 3 gets the work in .claude/worktrees/next-issue-3', async () => {
+test('a user who resumes issue 3 while the hunt worktree holds branch 3 gets the work in .worktrees/next-issue-3', async () => {
   const { repo } = await clones();
   const { path: hunt } = await huntWorktree(repo, 'main', 'origin');
   await git(hunt, 'checkout', '-q', '-b', '3');
   const kept = await commit(hunt, 'kept.txt');
   assert.equal(await findWorktree(repo, 3, '3'), undefined);
   const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  assert.equal(path, join(repo.root, '.claude', 'worktrees', 'next-issue-3'));
+  assert.equal(path, join(repo.root, '.worktrees', 'next-issue-3'));
   assert.equal(await git(path, 'branch', '--show-current'), '3');
   assert.equal(await revision(path), kept);
   assert.equal(await git(hunt, 'branch', '--show-current'), '');
@@ -400,7 +400,7 @@ test('a user whose main worktree holds branch 3 with changes keeps them when iss
   assert.equal(await revision(repo.root), head);
   assert.equal(await readFile(join(repo.root, 'mine.txt'), 'utf8'), 'edited\n');
   assert.equal(existsSync(join(repo.root, 'untracked.txt')), true);
-  assert.equal(existsSync(join(repo.root, '.claude', 'worktrees', 'next-issue-3')), false);
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'next-issue-3')), false);
 });
 
 test('a user whose main worktree holds branch 3 never gets it as the worktree of a resumed issue 3', async () => {
@@ -420,7 +420,7 @@ test('a user whose issue ends while the main worktree holds its branch keeps the
 
 test('a user whose issue ends gets the worktree that holds its branch removed', async () => {
   const { repo } = await clones();
-  const old = join(repo.root, '.claude', 'worktrees', 'next-issue-3');
+  const old = join(repo.root, '.worktrees', 'next-issue-3');
   await git(repo.root, 'worktree', 'add', '-q', '-b', '3', old, 'origin/main');
   const path = await findWorktree(repo, 3, '3');
   assert.notEqual(path, undefined);

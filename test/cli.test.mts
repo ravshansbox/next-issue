@@ -35,7 +35,7 @@ const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
 const EXCLUDED = [
   '.next-issue/',
-  '.claude/worktrees/',
+  '.worktrees/',
   '.claude/skills/create-issue/',
   '.claude/skills/answer-hand-over/',
 ];
@@ -81,7 +81,7 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-test('a user who runs init gets .next-issue/, .claude/worktrees/ and the next-issue skill folders once in info/exclude and no .gitignore', async () => {
+test('a user who runs init gets .next-issue/, .worktrees/ and the next-issue skill folders once in info/exclude and no .gitignore', async () => {
   const root = await repository();
   await initCommand(root);
   await initCommand(root).catch(() => undefined);
@@ -98,7 +98,7 @@ test('a user who runs init in a linked worktree gets the entries in the shared i
   await initCommand(linked);
   const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
   assert.match(exclude, /^\.next-issue\/$/m);
-  assert.match(exclude, /^\.claude\/worktrees\/$/m);
+  assert.match(exclude, /^\.worktrees\/$/m);
   assert.equal(await exists(join(root, '.next-issue/config.json')), true);
   assert.equal(await exists(join(linked, '.next-issue')), false);
 });
@@ -114,6 +114,15 @@ test('a user who runs init sees .next-issue/ removed from .gitignore and other l
     await readFile(join(root, '.gitignore'), 'utf8'),
     'node_modules/\n  dist/\n.worktrees/\n.claude/worktrees/\n',
   );
+});
+
+test('a user who runs init keeps a .claude/worktrees/ line in info/exclude and gets .worktrees/ added', async () => {
+  const root = await repository();
+  await appendFile(join(root, '.git/info/exclude'), '.claude/worktrees/\n');
+  await initCommand(root);
+  const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
+  assert.equal(exclude.split('\n').filter((line) => line === '.claude/worktrees/').length, 1);
+  assert.equal(exclude.split('\n').filter((line) => line === '.worktrees/').length, 1);
 });
 
 test('a user who runs init sees a .gitignore deleted when only next-issue entries were in it', async () => {
@@ -140,7 +149,7 @@ test('a user who runs init gets the config at .next-issue/config.json and output
   assert.equal(await exists(join(root, 'next-issue.config.json')), false);
   assert.match(stdout, /\.next-issue\/config\.json/);
   assert.match(stdout, /added \.next-issue\/ to .*info\/exclude/);
-  assert.match(stdout, /added \.claude\/worktrees\/ to .*info\/exclude/);
+  assert.match(stdout, /added \.worktrees\/ to .*info\/exclude/);
 });
 
 test('a user who runs init with a root next-issue.config.json sees it moved to .next-issue/config.json', async () => {
@@ -332,7 +341,7 @@ test('a user who runs refresh sees an unknown command error and exit code 1', as
   assert.match(error?.stderr ?? '', /Unknown command: `refresh`/);
 });
 
-test('a user who starts a run without init gets .next-issue/, .claude/worktrees/ and the next-issue skill folders in info/exclude, .next-issue/ out of .gitignore, and no config file', async (t) => {
+test('a user who starts a run without init gets .next-issue/, .worktrees/ and the next-issue skill folders in info/exclude, .next-issue/ out of .gitignore, and no config file', async (t) => {
   const root = await repository();
   await writeFile(join(root, '.gitignore'), 'node_modules/\n.next-issue/\n');
   await watchingRun(t, root);
@@ -364,13 +373,14 @@ test('a user whose .gitignore holds only .claude/worktrees/ starts a run and see
   assert.doesNotMatch(stderr, /removed .* from \.gitignore/);
 });
 
-test('a user who starts the worker without init gets .next-issue/ and .claude/worktrees/ once in info/exclude', async (t) => {
+test('a user who starts the worker without init gets .next-issue/ and .worktrees/ once in info/exclude, with their .claude/worktrees/ line kept', async (t) => {
   const root = await repository();
-  await appendFile(join(root, '.git/info/exclude'), '.claude/worktrees/\n');
+  await appendFile(join(root, '.git/info/exclude'), '.worktrees/\n.claude/worktrees/\n');
   const { child } = await serveWorker(root);
   t.after(() => child.kill('SIGKILL'));
   const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
   assert.equal(exclude.split('\n').filter((line) => line === '.next-issue/').length, 1);
+  assert.equal(exclude.split('\n').filter((line) => line === '.worktrees/').length, 1);
   assert.equal(exclude.split('\n').filter((line) => line === '.claude/worktrees/').length, 1);
 });
 
