@@ -8,8 +8,7 @@ import type { Fields } from '../src/shared/render.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { startWorker } from '../src/worker/serve.mts';
-import { fakeClaude, type Step } from './fake-claude.mts';
-import { fakePi, piAssistant, piSession } from './fake-pi.mts';
+import { fakeClaude, fakeClaudeForPi, type Step } from './fake-claude.mts';
 import { installGh } from './fake-gh.mts';
 import { ALL_SCRIPTS, pushPackage, pushScripts, serveBase, writeScripts } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -152,9 +151,15 @@ esac
 `;
 
 async function useClaude(t: TestContext, steps: Step[]): Promise<void> {
-  const claude = await fakeClaude(steps);
-  t.after(claude.close);
-  for (const [name, value] of Object.entries(claude.request.runtime.env)) {
+  useAgentApi(t, await fakeClaude(steps));
+}
+
+function useAgentApi(
+  t: TestContext,
+  fake: { close: () => Promise<void>; request: { runtime: { env: Record<string, string> } } },
+): void {
+  t.after(fake.close);
+  for (const [name, value] of Object.entries(fake.request.runtime.env)) {
     const before = process.env[name];
     process.env[name] = value;
     t.after(() => {
@@ -317,12 +322,7 @@ test('a client whose run is about to claim an issue while npm cannot be reached 
 });
 
 test('a client that starts a run with --agent pi while the config says claude gets the implementer run with pi and its failed message as a plain agent failure with exit code 1', async (t) => {
-  const pi = await fakePi([piSession(), piAssistant('', 'error', 'pi says no')]);
-  const before = process.env.PATH;
-  process.env.PATH = pi.request.runtime.env.PATH;
-  t.after(() => {
-    process.env.PATH = before;
-  });
+  useAgentApi(t, await fakeClaudeForPi([{ error: 'pi says no' }]));
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   await writeFile(
     join(root, '.next-issue', 'config.json'),
@@ -332,7 +332,6 @@ test('a client that starts a run with --agent pi while the config says claude ge
   const { lines, end } = await outputUntilEnd(client, root);
   assert.equal(end.type === 'end' && end.code, 1);
   assert.match(lines, / run\.start .*agent=pi/);
-  assert.match(lines, /The implementer agent failed: pi says no/);
+  assert.match(lines, /The implementer agent failed: .*pi says no/);
   assert.doesNotMatch(lines, / agent\.unavailable /);
-  assert.equal((await pi.call()).args[0], '--mode');
 });

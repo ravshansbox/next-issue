@@ -156,3 +156,40 @@ export async function addSkill(folder: string, name: string): Promise<void> {
     `---\nname: ${name}\ndescription: The ${name} skill.\n---\n\n# ${name}\n`,
   );
 }
+
+export const PI_DEFAULT_MODEL = 'claude-haiku-4-5';
+
+export async function fakeClaudeForPi(steps: Step[]) {
+  const fake = await fakeClaude(steps);
+  const agentDir = join(fake.root, '.pi-agent');
+  await mkdir(agentDir);
+  await writeFile(
+    join(agentDir, 'models.json'),
+    JSON.stringify({
+      providers: { anthropic: { baseUrl: fake.request.runtime.env.ANTHROPIC_BASE_URL } },
+    }),
+  );
+  await writeFile(
+    join(agentDir, 'settings.json'),
+    JSON.stringify({ defaultProvider: 'anthropic', defaultModel: PI_DEFAULT_MODEL }),
+  );
+  const { name, cwd, prompt, profile } = fake.request;
+  return {
+    ...fake,
+    agentDir,
+    request: {
+      name,
+      cwd,
+      prompt,
+      profile,
+      agent: 'pi' as const,
+      runtime: {
+        env: {
+          ANTHROPIC_API_KEY: 'test',
+          PI_CODING_AGENT_DIR: agentDir,
+          PI_OFFLINE: '1',
+        },
+      },
+    },
+  };
+}

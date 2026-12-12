@@ -19,6 +19,7 @@ jobs:
           node-version: 24
       - run: curl -fsSL https://claude.ai/install.sh | bash
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: npm install -g @earendil-works/pi-coding-agent
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
