@@ -90,7 +90,7 @@ export async function hunt(
         false,
       ),
       profile: REVIEWING,
-      agent: config.agent,
+      cli: config.cli,
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });

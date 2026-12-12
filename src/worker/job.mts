@@ -77,7 +77,7 @@ export async function runRole(
     cwd: job.worktree,
     prompt: await withNotes(context, prompt, writable),
     profile,
-    agent: config.agent,
+    cli: config.cli,
     model: config.models[role] ?? config.models.default,
     timeoutMs: minutesToMs(config.agentTimeoutMinutes),
   };

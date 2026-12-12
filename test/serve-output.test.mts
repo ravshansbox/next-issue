@@ -321,17 +321,17 @@ test('a client whose run is about to claim an issue while npm cannot be reached 
   );
 });
 
-test('a client that starts a run with --agent pi while the config says claude gets the implementer run with pi and its failed message as a plain agent failure with exit code 1', async (t) => {
+test('a client that starts a run with --cli pi while the config says claude gets the implementer run with pi and its failed message as a plain agent failure with exit code 1', async (t) => {
   useAgentApi(t, await fakeClaudeForPi([{ error: 'pi says no' }]));
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   await writeFile(
     join(root, '.next-issue', 'config.json'),
-    JSON.stringify({ agent: 'claude', labels: { ready: 'status:todo' } }),
+    JSON.stringify({ cli: 'claude', labels: { ready: 'status:todo' } }),
   );
-  client.send({ type: 'start', root, args: ['--agent', 'pi', '--watch', 'off'] });
+  client.send({ type: 'start', root, args: ['--cli', 'pi', '--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);
   assert.equal(end.type === 'end' && end.code, 1);
-  assert.match(lines, / run\.start .*agent=pi/);
+  assert.match(lines, / run\.start .*cli=pi/);
   assert.match(lines, /The implementer agent failed: .*pi says no/);
   assert.doesNotMatch(lines, / agent\.unavailable /);
 });

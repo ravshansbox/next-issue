@@ -182,7 +182,7 @@ export async function fakeClaudeForPi(steps: Step[]) {
       cwd,
       prompt,
       profile,
-      agent: 'pi' as const,
+      cli: 'pi' as const,
       runtime: {
         env: {
           ANTHROPIC_API_KEY: 'test',

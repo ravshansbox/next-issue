@@ -258,7 +258,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       return;
     }
     const run = newRun({ ...startProgress(args.hunt), watching: args.watch });
-    run.agent = args.agent;
+    run.cli = args.cli;
     lastRun = run;
     const update = (next: Progress): void => {
       run.progress = next;
@@ -440,7 +440,7 @@ function resumeArgs(run: Run): string[] {
     run.progress.watching === true ? 'on' : 'off',
     '--hunt',
     run.progress.hunting ? 'on' : 'off',
-    ...(run.agent === undefined ? [] : ['--agent', run.agent]),
+    ...(run.cli === undefined ? [] : ['--cli', run.cli]),
   ];
 }
 

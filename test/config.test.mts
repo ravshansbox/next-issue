@@ -249,7 +249,7 @@ test('a user who runs init gets a config file that gives the defaults', async ()
   assert.equal(path, join(dir, CONFIG_FILE));
   assert.deepEqual(await loadConfig(dir), await loadConfig(await root()));
   assert.match(await readFile(path, 'utf8'), /\n$/);
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).agent, 'claude');
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).cli, 'claude');
   assert.equal(JSON.parse(await readFile(path, 'utf8')).checks, undefined);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).notesMaxChars, 10000);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).models, {
@@ -283,16 +283,16 @@ test('a user who runs init finds the keys of the config file sorted at every lev
   ]);
 });
 
-test('a user with no agent in the config file gets the agent claude, and one who sets claude or pi gets that agent', async () => {
-  assert.equal((await loadConfig(await root())).agent, 'claude');
-  assert.equal((await parse({ agent: 'claude' })).agent, 'claude');
-  assert.equal((await parse({ agent: 'pi' })).agent, 'pi');
+test('a user with no cli in the config file gets the CLI claude, and one who sets claude or pi gets that CLI', async () => {
+  assert.equal((await loadConfig(await root())).cli, 'claude');
+  assert.equal((await parse({ cli: 'claude' })).cli, 'claude');
+  assert.equal((await parse({ cli: 'pi' })).cli, 'pi');
 });
 
-test('a user who sets another agent in the config file gets an error that names the allowed values', async () => {
-  for (const agent of ['codex', '', 1, null]) {
-    await assert.rejects(parse({ agent }), {
-      message: `${CONFIG_FILE}: agent must be claude or pi.`,
+test('a user who sets another cli in the config file gets an error that names the allowed values', async () => {
+  for (const cli of ['codex', '', 1, null]) {
+    await assert.rejects(parse({ cli }), {
+      message: `${CONFIG_FILE}: cli must be claude or pi.`,
     });
   }
 });

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
-import type { Agent } from '../shared/config.mts';
+import type { Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import type { Recorder } from './observe.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
@@ -24,7 +24,7 @@ export type AgentRequest = {
   cwd: string;
   prompt: string;
   profile: Profile;
-  agent?: Agent;
+  cli?: Cli;
   model?: string;
   timeoutMs?: number;
   runtime?: Runtime;
@@ -169,7 +169,7 @@ type Engine = {
   observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
 };
 
-const ENGINES: Record<Agent, Engine> = {
+const ENGINES: Record<Cli, Engine> = {
   claude: {
     command: 'claude',
     arguments: claudeArguments,
@@ -196,9 +196,9 @@ type Session = {
 };
 
 export async function runAgent(recorder: Recorder, request: AgentRequest): Promise<AgentResult> {
-  const agent = request.agent ?? 'claude';
-  const engine = ENGINES[agent];
-  if (agent === 'claude') {
+  const cli = request.cli ?? 'claude';
+  const engine = ENGINES[cli];
+  if (cli === 'claude') {
     checkModel(request.model);
   }
   const log = recorder.scope({ role: request.name });

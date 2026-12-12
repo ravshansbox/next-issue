@@ -41,7 +41,7 @@ export type RunControls = {
 
 export async function runRepo(root: string, args: Args, controls: RunControls): Promise<number> {
   const loaded = await loadConfig(root, { sortFile: true });
-  const config = { ...loaded, agent: args.agent ?? loaded.agent };
+  const config = { ...loaded, cli: args.cli ?? loaded.cli };
   return withDefaultTimeout(minutesToMs(config.commandTimeoutMinutes), () =>
     runWithConfig(root, args, controls, config),
   );
@@ -160,7 +160,7 @@ async function startRun(
   const base = await defaultBranch(repo);
   recorder.event('run.start', {
     version: await packageVersion(),
-    agent: config.agent,
+    cli: config.cli,
     repo: slug(repo),
     base,
     log: recorder.logFile,

@@ -14,12 +14,12 @@ import { message, parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
 import { isRecord } from './records.mts';
 
-export const AGENTS = ['claude', 'pi'] as const;
+export const CLIS = ['claude', 'pi'] as const;
 
-export type Agent = (typeof AGENTS)[number];
+export type Cli = (typeof CLIS)[number];
 
 export type Config = {
-  agent: Agent;
+  cli: Cli;
   remote: string;
   issueLimit: number;
   concurrency: number;
@@ -59,7 +59,7 @@ export type Config = {
 };
 
 const DEFAULTS: Config = {
-  agent: 'claude',
+  cli: 'claude',
   remote: 'origin',
   issueLimit: 100,
   concurrency: 1,
@@ -248,8 +248,8 @@ function parseConfig(value: unknown): Config {
   const file = record(value, 'the file');
   rejectUnknown(file, FIELDS, 'field');
   const config: Config = defaults();
-  if (file.agent !== undefined) {
-    config.agent = agentName(file.agent);
+  if (file.cli !== undefined) {
+    config.cli = cliName(file.cli);
   }
   if (file.remote !== undefined) {
     config.remote = text(file.remote, 'remote', false);
@@ -274,10 +274,10 @@ function parseConfig(value: unknown): Config {
   return config;
 }
 
-function agentName(value: unknown): Agent {
-  const found = AGENTS.find((agent) => agent === value);
+function cliName(value: unknown): Cli {
+  const found = CLIS.find((cli) => cli === value);
   if (found === undefined) {
-    throw new Error(`${CONFIG_FILE}: agent must be ${AGENTS.join(' or ')}.`);
+    throw new Error(`${CONFIG_FILE}: cli must be ${CLIS.join(' or ')}.`);
   }
   return found;
 }

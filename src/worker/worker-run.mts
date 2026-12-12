@@ -1,4 +1,4 @@
-import { type Agent, AGENTS } from '../shared/config.mts';
+import { type Cli, CLIS } from '../shared/config.mts';
 import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
 import { type Toggle, onOff } from './switch.mts';
@@ -26,7 +26,7 @@ export type Run = {
   watching: Toggle;
   hunting: Toggle;
   log?: { file: string; runId: string };
-  agent?: Agent;
+  cli?: Cli;
 };
 
 export function newRun(progress: Progress): Run {
@@ -77,16 +77,16 @@ export function runsMessage(root: string, run: Run | undefined, id?: string): Wo
 
 export function joinRun(
   run: Run,
-  given: { watch?: boolean; hunt?: boolean; agent?: Agent },
+  given: { watch?: boolean; hunt?: boolean; cli?: Cli },
 ): string | undefined {
   if (run.stoppedByPerson === true) {
     return 'the run is stopping';
   }
-  if (given.agent !== undefined && run.agent === undefined) {
-    return 'the run has not read its agent yet, try again soon';
+  if (given.cli !== undefined && run.cli === undefined) {
+    return 'the run has not read its CLI yet, try again soon';
   }
-  if (given.agent !== undefined && given.agent !== run.agent) {
-    return `the run uses the agent ${run.agent}`;
+  if (given.cli !== undefined && given.cli !== run.cli) {
+    return `the run uses the CLI ${run.cli}`;
   }
   if (given.watch !== undefined) {
     setWatching(run, given.watch);
@@ -200,7 +200,7 @@ export function runControls(run: Run, update: (next: Progress) => void): RunCont
     onEvent: (record) => {
       if (record['kind'] === 'run.start') {
         run.log = { file: String(record['log']), runId: String(record['runId']) };
-        run.agent = AGENTS.find((agent) => agent === record['agent']);
+        run.cli = CLIS.find((cli) => cli === record['cli']);
       }
       update(applyEvent(run.progress, record));
     },
