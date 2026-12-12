@@ -71,16 +71,20 @@ async function untouched(root: string, home: string): Promise<void> {
   assert.doesNotMatch(await readFile(join(root, '.git/info/exclude'), 'utf8'), /\.next-issue\//);
 }
 
-test('a user who runs init --scope user gets the config file, the exclude lines and the skills in ~/.claude/skills, with output that names each', async () => {
+test('a user who runs init --scope user gets the config file, the exclude lines and the skills in ~/.claude/skills and ~/.agents/skills, with output that names each', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, ['--scope', 'user']);
-  const folder = join(home, '.claude', 'skills');
-  await assertInstalled(folder);
   assert.match(stdout, /wrote .*\.next-issue\/config\.json\n/);
   assert.match(stdout, /added \.next-issue\/ to .*info\/exclude/);
-  assert.match(stdout, new RegExp(`wrote ${join(folder, 'create-issue')}\n`));
-  assert.match(stdout, new RegExp(`wrote ${join(folder, 'answer-hand-over')}\n`));
+  for (const name of ['create-issue', 'answer-hand-over']) {
+    assert.match(stdout, new RegExp(`added \\.agents/skills/${name}/ to .*info/exclude`));
+  }
+  for (const folder of [join(home, '.claude', 'skills'), join(home, '.agents', 'skills')]) {
+    await assertInstalled(folder);
+    assert.match(stdout, new RegExp(`wrote ${join(folder, 'create-issue')}\n`));
+    assert.match(stdout, new RegExp(`wrote ${join(folder, 'answer-hand-over')}\n`));
+  }
 });
 
 test('a user whose base on origin lacks scripts that the main worktree has runs init and gets the config file and the skills, then exit code 1 and an error that names the base, each missing script and why', async () => {
@@ -151,12 +155,13 @@ test('a user whose config file is not valid JSON runs init and gets the defaults
   await assertInstalled(join(home, '.claude', 'skills'));
 });
 
-test('a user who runs init --scope project in a linked worktree gets the skills in .claude/skills of the main worktree', async () => {
+test('a user who runs init --scope project in a linked worktree gets the skills in .claude/skills and .agents/skills of the main worktree', async () => {
   const home = await tempDir();
   const root = await repository();
   const linked = await linkedWorktree(root);
   await init(linked, home, ['--scope', 'project']);
   await assertInstalled(join(root, '.claude', 'skills'));
+  await assertInstalled(join(root, '.agents', 'skills'));
   assert.deepEqual(await readdir(home), []);
 });
 
@@ -265,16 +270,17 @@ test('a user who runs init with no --scope and no terminal gets an error that na
   await untouched(root, home);
 });
 
-test('a user who runs init in a terminal with no --scope is asked where to install the skills and gets them in the folder they answer', async () => {
+test('a user who runs init in a terminal with no --scope is asked where to install the skills, sees both folders of each scope named and gets them in the folders they answer', async () => {
   for (const answer of ['user', 'u', 'project', 'p']) {
     const home = await tempDir();
     const root = await repository();
     await linkedWorktree(root);
     const { stdout } = await initInTerminal(root, home, `${answer}\n`);
-    assert.match(stdout, /~\/\.claude\/skills/);
-    assert.match(stdout, /\.claude\/skills of the main worktree/);
+    assert.match(stdout, /~\/\.claude\/skills and ~\/\.agents\/skills/);
+    assert.match(stdout, /\.claude\/skills and \.agents\/skills of the main worktree/);
     const base = answer.startsWith('u') ? home : root;
     await assertInstalled(join(base, '.claude', 'skills'));
+    await assertInstalled(join(base, '.agents', 'skills'));
   }
 });
 

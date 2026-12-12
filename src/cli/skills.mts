@@ -10,10 +10,14 @@ import { OWN_SKILLS } from '../shared/own-skills.mts';
 
 const SKILLS = join(import.meta.dirname, '..', '..', 'skills');
 
-export const PROJECT_SKILL_FOLDERS = OWN_SKILLS.map((name) => `.claude/skills/${name}/`);
+const SKILL_PARENTS = ['.claude', '.agents'];
+
+export const PROJECT_SKILL_FOLDERS = SKILL_PARENTS.flatMap((parent) =>
+  OWN_SKILLS.map((name) => `${parent}/skills/${name}/`),
+);
 
 const QUESTION =
-  'Install the skills for the user, in ~/.claude/skills, or for the project, in .claude/skills of the main worktree? (user/project) ';
+  'Install the skills for the user, in ~/.claude/skills and ~/.agents/skills, or for the project, in .claude/skills and .agents/skills of the main worktree? (user/project) ';
 
 const ANSWERS = new Map<string, Scope>([
   ['user', 'user'],
@@ -55,9 +59,12 @@ export async function chooseScope(scope: Scope | undefined): Promise<Scope> {
   return askScope();
 }
 
-async function skillsFolder(scope: Scope): Promise<string> {
-  const base = scope === 'user' ? homedir() : await repoRoot(process.cwd());
-  return join(base, '.claude', 'skills');
+function skillsFolders(base: string): string[] {
+  return SKILL_PARENTS.map((parent) => join(base, parent, 'skills'));
+}
+
+async function scopeFolders(scope: Scope): Promise<string[]> {
+  return skillsFolders(scope === 'user' ? homedir() : await repoRoot(process.cwd()));
 }
 
 async function replaceSkill(folder: string, name: string): Promise<string> {
@@ -76,14 +83,15 @@ async function replaceSkill(folder: string, name: string): Promise<string> {
 }
 
 export async function installSkills(scope: Scope): Promise<string[]> {
-  const folder = await skillsFolder(scope);
   const notes: string[] = [];
-  for (const name of OWN_SKILLS) {
-    const target = join(folder, name);
-    if ((await skillHash(target)) !== undefined && !(await isOwnSkill(target))) {
-      notes.push(`kept ${target}: not a next-issue skill`);
-    } else {
-      notes.push(`wrote ${await replaceSkill(folder, name)}`);
+  for (const folder of await scopeFolders(scope)) {
+    for (const name of OWN_SKILLS) {
+      const target = join(folder, name);
+      if ((await skillHash(target)) !== undefined && !(await isOwnSkill(target))) {
+        notes.push(`kept ${target}: not a next-issue skill`);
+      } else {
+        notes.push(`wrote ${await replaceSkill(folder, name)}`);
+      }
     }
   }
   return notes;
@@ -132,30 +140,46 @@ async function isTracked(root: string, folder: string): Promise<boolean> {
   return (await git(root, ['ls-files', '--', folder])) !== '';
 }
 
+async function refreshScope(folders: string[], name: string, shipped: string | undefined) {
+  const notes: string[] = [];
+  const hashes = await Promise.all(folders.map((folder) => skillHash(join(folder, name))));
+  if (hashes.every((hash) => hash === undefined)) {
+    return undefined;
+  }
+  for (const [index, folder] of folders.entries()) {
+    const hash = hashes[index];
+    if (hash === shipped) {
+      continue;
+    }
+    if (hash === undefined) {
+      notes.push(`wrote ${await replaceSkill(folder, name)}`);
+    } else if (await isOwnSkill(join(folder, name))) {
+      notes.push(`updated ${await replaceSkill(folder, name)}`);
+    } else {
+      notes.push(`kept ${join(folder, name)}: not a next-issue skill`);
+    }
+  }
+  return notes;
+}
+
 export async function refreshSkills(root: string): Promise<string[]> {
-  const project = join(root, '.claude', 'skills');
-  const folders = [...new Set([join(homedir(), '.claude', 'skills'), project])];
+  const project = skillsFolders(root);
+  const scopes = homedir() === root ? [project] : [skillsFolders(homedir()), project];
   const notes: string[] = [];
   for (const name of OWN_SKILLS) {
     const shipped = await skillHash(join(SKILLS, name));
     let installed = false;
-    for (const folder of folders) {
-      const hash = await skillHash(join(folder, name));
-      if (hash === undefined) {
-        continue;
-      }
-      installed = true;
-      if (hash === shipped) {
-        continue;
-      }
-      if (await isOwnSkill(join(folder, name))) {
-        notes.push(`updated ${await replaceSkill(folder, name)}`);
-      } else {
-        notes.push(`kept ${join(folder, name)}: not a next-issue skill`);
+    for (const folders of scopes) {
+      const scopeNotes = await refreshScope(folders, name, shipped);
+      if (scopeNotes !== undefined) {
+        installed = true;
+        notes.push(...scopeNotes);
       }
     }
     if (!installed) {
-      notes.push(`wrote ${await replaceSkill(project, name)}`);
+      for (const folder of project) {
+        notes.push(`wrote ${await replaceSkill(folder, name)}`);
+      }
     }
   }
   return notes;

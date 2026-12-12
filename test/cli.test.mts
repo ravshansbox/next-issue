@@ -38,6 +38,8 @@ const EXCLUDED = [
   '.worktrees/',
   '.claude/skills/create-issue/',
   '.claude/skills/answer-hand-over/',
+  '.agents/skills/create-issue/',
+  '.agents/skills/answer-hand-over/',
 ];
 
 process.env.HOME = await tempDir();

@@ -42,9 +42,9 @@ npx -y next-issue@latest start
 
 Give an issue the `status:todo` label to have it picked up. See [Issue format](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#issue-format) for how to write one. `start` exits once the run has started in the worker. Follow the run with `npx -y next-issue@latest logs` and stop it with `npx -y next-issue@latest stop`, see [Stop a run](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#stop-a-run).
 
-### Skills for Claude Code
+### Skills
 
-`init` (see [Configuration](#configuration)) installs the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It asks whether to install them for your user or for the project; `--scope user|project` answers in advance. In a repository that tracks files in `.claude/skills/`, use `--scope user`, since project skills do not load in its linked worktrees. `start` updates an outdated copy and installs a missing skill for the project. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
+`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It asks whether to install them for your user or for the project; `--scope user|project` answers in advance. In a repository that tracks files in `.claude/skills/`, use `--scope user`, since project skills do not load in its linked worktrees. `start` updates an outdated copy and installs a missing skill for the project. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
 
 ## Configuration
 
@@ -84,21 +84,21 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 
 ## Commands and options
 
-| Argument                | Effect                                                                      |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `start`                 | Start a run: claim issues, fix them and push them to the base branch        |
-| `watch on\|off`         | Switch watching of the going run                                            |
-| `hunt on\|off`          | Switch hunting of the going run                                             |
-| `init`                  | Write the config file with the defaults and install the skills              |
-| `stop`                  | Stop the going run after its current issues                                 |
-| `status`                | Show the versions, the going run and the waiting and running issues         |
-| `logs`                  | Show the latest run log and follow it                                       |
-| `--watch on\|off`       | With `start`: read the open issues again after each pass. On by default     |
-| `--hunt on\|off`        | With `start`: hunt the repository for bugs. Off by default. Needs watching  |
-| `--cli claude\|pi`      | With `start`: run this run with Claude Code or pi, whatever the config says |
-| `--scope user\|project` | With `init`: install for the user (`~/.claude/skills/`) or the project      |
-| `--help`                | Show the option list                                                        |
-| `--version`             | Show the next-issue version                                                 |
+| Argument                | Effect                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `start`                 | Start a run: claim issues, fix them and push them to the base branch                           |
+| `watch on\|off`         | Switch watching of the going run                                                               |
+| `hunt on\|off`          | Switch hunting of the going run                                                                |
+| `init`                  | Write the config file with the defaults and install the skills                                 |
+| `stop`                  | Stop the going run after its current issues                                                    |
+| `status`                | Show the versions, the going run and the waiting and running issues                            |
+| `logs`                  | Show the latest run log and follow it                                                          |
+| `--watch on\|off`       | With `start`: read the open issues again after each pass. On by default                        |
+| `--hunt on\|off`        | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
+| `--cli claude\|pi`      | With `start`: run this run with Claude Code or pi, whatever the config says                    |
+| `--scope user\|project` | With `init`: install for the user (`~/.claude/skills/` and `~/.agents/skills/`) or the project |
+| `--help`                | Show the option list                                                                           |
+| `--version`             | Show the next-issue version                                                                    |
 
 See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
 

@@ -106,7 +106,7 @@ async function fakeWorker(
 function withoutSetupNotes(text: string): string {
   return text
     .replace(/^added .* to .*\/info\/exclude\n/gm, '')
-    .replace(/^wrote .*\/\.claude\/skills\/.*\n/gm, '');
+    .replace(/^wrote .*\/\.(claude|agents)\/skills\/.*\n/gm, '');
 }
 
 const STARTED =
@@ -225,62 +225,86 @@ async function startWithSkills(t: TestContext, root: string, home: string): Prom
   return started.stderr();
 }
 
-test('a user with outdated copies of the skills in ~/.claude/skills and .claude/skills who runs start gets each copy replaced with the shipped skill and sees updated with its folder', async (t) => {
-  const root = await repository(ORIGIN);
-  const home = await tempDir();
-  const user = join(home, '.claude', 'skills', 'create-issue');
-  const project = join(root, '.claude', 'skills', 'answer-hand-over');
-  await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
-  await writeFile(join(user, 'old.md'), 'old');
-  await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
-  await writeFile(
-    join(project, 'SKILL.md'),
-    '---\nname: answer-hand-over\ndescription: Answer a next-issue hand-over.\n---\n\nold\n',
-  );
-  const stderr = await startWithSkills(t, root, home);
-  await assertShipped(user, 'create-issue');
-  await assertShipped(project, 'answer-hand-over');
-  assert.match(stderr, new RegExp(`^updated ${user}$`, 'm'));
-  assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
-  assert.doesNotMatch(stderr, /^wrote /m);
-  assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['create-issue']);
-  assert.deepEqual(await readdir(join(root, '.claude', 'skills')), ['answer-hand-over']);
-});
+const OUTDATED_ANSWER =
+  '---\nname: answer-hand-over\ndescription: Answer a next-issue hand-over.\n---\n\nold\n';
 
-test('a user with neither copy of a skill who runs start gets it installed in .claude/skills of the main worktree and sees wrote with its folder', async (t) => {
+for (const [outdated, sibling] of [
+  ['.claude', '.agents'],
+  ['.agents', '.claude'],
+]) {
+  test(`a user with outdated copies of the skills in ~/${outdated}/skills and ${outdated}/skills who runs start gets each copy replaced with the shipped skill, sees updated with its folder and gets the skill written to ${sibling}/skills of the same scope only`, async (t) => {
+    const root = await repository(ORIGIN);
+    const home = await tempDir();
+    const user = join(home, outdated, 'skills', 'create-issue');
+    const project = join(root, outdated, 'skills', 'answer-hand-over');
+    await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
+    await writeFile(join(user, 'old.md'), 'old');
+    await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
+    await writeFile(join(project, 'SKILL.md'), OUTDATED_ANSWER);
+    const stderr = await startWithSkills(t, root, home);
+    await assertShipped(user, 'create-issue');
+    await assertShipped(project, 'answer-hand-over');
+    assert.match(stderr, new RegExp(`^updated ${user}$`, 'm'));
+    assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
+    const userSibling = join(home, sibling, 'skills', 'create-issue');
+    const projectSibling = join(root, sibling, 'skills', 'answer-hand-over');
+    await assertShipped(userSibling, 'create-issue');
+    await assertShipped(projectSibling, 'answer-hand-over');
+    assert.match(stderr, new RegExp(`^wrote ${userSibling}$`, 'm'));
+    assert.match(stderr, new RegExp(`^wrote ${projectSibling}$`, 'm'));
+    for (const folder of [outdated, sibling]) {
+      assert.deepEqual(await readdir(join(home, folder, 'skills')), ['create-issue']);
+      assert.deepEqual(await readdir(join(root, folder, 'skills')), ['answer-hand-over']);
+    }
+  });
+}
+
+test('a user with neither copy of a skill who runs start gets it installed in .claude/skills and .agents/skills of the main worktree and sees wrote with each folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
   const stderr = await startWithSkills(t, root, home);
   for (const name of ['create-issue', 'answer-hand-over']) {
-    const folder = join(root, '.claude', 'skills', name);
-    await assertShipped(folder, name);
-    assert.match(stderr, new RegExp(`^wrote ${folder}$`, 'm'));
+    for (const parent of ['.claude', '.agents']) {
+      const folder = join(root, parent, 'skills', name);
+      await assertShipped(folder, name);
+      assert.match(stderr, new RegExp(`^wrote ${folder}$`, 'm'));
+    }
   }
   assert.deepEqual(await readdir(home), []);
   const status = await must('git', ['status', '--porcelain', '--untracked-files=all'], {
     cwd: root,
   });
-  assert.doesNotMatch(status, /\.claude\/skills/);
+  assert.doesNotMatch(status, /skills/);
 });
 
-test('a user with their own create-issue skill in ~/.claude/skills who runs start keeps it unchanged, sees kept with its folder and gets no project copy of it', async (t) => {
-  const root = await repository(ORIGIN);
-  const home = await tempDir();
-  const user = join(home, '.claude', 'skills', 'create-issue');
-  const own = '---\nname: create-issue\ndescription: File a Jira issue.\n---\n\nmine\n';
-  await mkdir(user, { recursive: true });
-  await writeFile(join(user, 'SKILL.md'), own);
-  const stderr = await startWithSkills(t, root, home);
-  assert.deepEqual(await readdir(user), ['SKILL.md']);
-  assert.equal(await readFile(join(user, 'SKILL.md'), 'utf8'), own);
-  assert.match(stderr, new RegExp(`^kept ${user}: not a next-issue skill$`, 'm'));
-  assert.doesNotMatch(stderr, /^updated /m);
-  assert.deepEqual(await readdir(join(root, '.claude', 'skills')), ['answer-hand-over']);
-});
+for (const [own, sibling] of [
+  ['.claude', '.agents'],
+  ['.agents', '.claude'],
+]) {
+  test(`a user with their own create-issue skill in ~/${own}/skills who runs start keeps it unchanged, sees kept with its folder, gets the shipped copy in ~/${sibling}/skills and no project copy of it`, async (t) => {
+    const root = await repository(ORIGIN);
+    const home = await tempDir();
+    const user = join(home, own, 'skills', 'create-issue');
+    const mine = '---\nname: create-issue\ndescription: File a Jira issue.\n---\n\nmine\n';
+    await mkdir(user, { recursive: true });
+    await writeFile(join(user, 'SKILL.md'), mine);
+    const stderr = await startWithSkills(t, root, home);
+    assert.deepEqual(await readdir(user), ['SKILL.md']);
+    assert.equal(await readFile(join(user, 'SKILL.md'), 'utf8'), mine);
+    assert.match(stderr, new RegExp(`^kept ${user}: not a next-issue skill$`, 'm'));
+    assert.doesNotMatch(stderr, /^updated /m);
+    await assertShipped(join(home, sibling, 'skills', 'create-issue'), 'create-issue');
+    for (const folder of [own, sibling]) {
+      assert.deepEqual(await readdir(join(root, folder, 'skills')), ['answer-hand-over']);
+    }
+  });
+}
 
 const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
 
-async function trackingSkills(): Promise<{ root: string; origin: string; project: string }> {
+async function trackingSkills(
+  parent = '.claude',
+): Promise<{ root: string; origin: string; project: string }> {
   const origin = await tempDir();
   await must('git', ['init', '-q', '--bare', '--initial-branch', 'main'], { cwd: origin });
   const root = await repository(ORIGIN);
@@ -291,12 +315,9 @@ async function trackingSkills(): Promise<{ root: string; origin: string; project
   ]) {
     await must('git', ['config', key, value], { cwd: root });
   }
-  const project = join(root, '.claude', 'skills', 'answer-hand-over');
+  const project = join(root, parent, 'skills', 'answer-hand-over');
   await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
-  await writeFile(
-    join(project, 'SKILL.md'),
-    '---\nname: answer-hand-over\ndescription: Answer a next-issue hand-over.\n---\n\nold\n',
-  );
+  await writeFile(join(project, 'SKILL.md'), OUTDATED_ANSWER);
   await writeFile(join(root, 'notes.md'), 'first\n');
   await must('git', ['add', '.'], { cwd: root });
   await must('git', ['commit', '-q', '-m', 'first'], { cwd: root });
@@ -405,6 +426,21 @@ test('a user who runs start with no terminal in a repository that tracks a next-
   assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), skill);
 });
 
+test('a user who runs start in a terminal in a repository that tracks a next-issue skill in .agents/skills and answers yes is asked to untrack .agents/skills/answer-hand-over/, gets it untracked and the run started', async (t) => {
+  const { root } = await trackingSkills('.agents');
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startInTerminal(t, root, 'y\n', await tempDir());
+  assert.equal(await started.exited, 0, started.stderr());
+  fake.finish();
+  assert.equal(fake.calls.length, 1);
+  assert.match(
+    started.stderr(),
+    /git tracks the next-issue skills in \.agents\/skills\/answer-hand-over\/\. Untrack them\?/,
+  );
+  assert.equal(await must('git', ['ls-files', '--', '.agents/skills'], { cwd: root }), '');
+});
+
 test('a user who staged a next-issue skill that no commit holds who runs start in a terminal and answers yes gets the skill unstaged, no new commit, the other staged file still staged and the run started', async (t) => {
   const { root, origin } = await trackingSkills();
   await must('git', ['rm', '-r', '-q', '--cached', '--', '.claude/skills'], { cwd: root });
@@ -494,33 +530,43 @@ test('a user who runs start in a terminal in a repository that tracks no next-is
   assert.equal(fake.calls.length, 1);
 });
 
+async function shippedInEveryFolder(root: string, home: string): Promise<string[]> {
+  const folders = [];
+  for (const base of [home, root]) {
+    for (const parent of ['.claude', '.agents']) {
+      for (const name of ['create-issue', 'answer-hand-over']) {
+        const folder = join(base, parent, 'skills', name);
+        await cp(join(SKILLS, name), folder, { recursive: true });
+        folders.push(folder);
+      }
+    }
+  }
+  return folders;
+}
+
 test('a user whose copies of the skills match the shipped ones who runs start keeps them as they are and sees nothing about them', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
-  const user = join(home, '.claude', 'skills', 'create-issue');
-  const project = join(root, '.claude', 'skills', 'answer-hand-over');
-  await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
-  await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
-  const before = [(await stat(user)).ino, (await stat(project)).ino];
+  const folders = await shippedInEveryFolder(root, home);
+  const before = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
   const stderr = await startWithSkills(t, root, home);
-  assert.deepEqual([(await stat(user)).ino, (await stat(project)).ino], before);
-  assert.doesNotMatch(withoutSetupNotes(stderr), /\.claude\/skills/);
-  assert.equal(await readdir(join(root, '.claude', 'skills')).then((names) => names.length), 1);
+  const after = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
+  assert.deepEqual(after, before);
+  assert.doesNotMatch(withoutSetupNotes(stderr), /skills\//);
 });
 
 test('a user whose next-issue skill copies match the shipped ones apart from a Finder .DS_Store who runs start keeps them as they are and sees nothing about them', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
-  const user = join(home, '.claude', 'skills', 'create-issue');
-  const project = join(root, '.claude', 'skills', 'answer-hand-over');
-  await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
-  await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
-  await writeFile(join(user, '.DS_Store'), 'finder');
-  await writeFile(join(project, '.DS_Store'), 'finder');
-  const before = [(await stat(user)).ino, (await stat(project)).ino];
+  const folders = await shippedInEveryFolder(root, home);
+  for (const folder of folders) {
+    await writeFile(join(folder, '.DS_Store'), 'finder');
+  }
+  const before = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
   const stderr = await startWithSkills(t, root, home);
-  assert.deepEqual([(await stat(user)).ino, (await stat(project)).ino], before);
-  assert.doesNotMatch(withoutSetupNotes(stderr), /\.claude\/skills/);
+  const after = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
+  assert.deepEqual(after, before);
+  assert.doesNotMatch(withoutSetupNotes(stderr), /skills\//);
 });
 
 test('a user who runs start with no flags sees start exit with 0 and the run wait for new issues in the worker after a pass instead of ending', async (t) => {
