@@ -178,7 +178,10 @@ test('a user with concurrency 2 whose implementer fails with an account error ge
     [[8, 'done']],
   );
   assert.deepEqual(
-    target.events.filter((record) => record.kind === 'issue.start').map((record) => record.issue),
+    target.events
+      .filter((record) => record.kind === 'issue.start')
+      .map((record) => record.issue)
+      .sort((left, right) => Number(left) - Number(right)),
     [7, 8],
   );
   assertNoHandOver(target);
