@@ -6,7 +6,6 @@ import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.m
 import type { Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import type { Recorder } from './observe.mts';
-import { OWN_SKILLS } from '../shared/own-skills.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
@@ -101,10 +100,6 @@ type StreamMessage =
       errors?: string[];
       modelUsage: Record<string, ModelUsage>;
     };
-
-const OWN_SETTINGS = {
-  skillOverrides: Object.fromEntries(OWN_SKILLS.map((name) => [name, 'off'])),
-};
 
 const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
   'authentication_failed',
@@ -293,8 +288,6 @@ function claudeArguments(request: AgentRequest): string[] {
     'bypassPermissions',
     '--allow-dangerously-skip-permissions',
     '--no-session-persistence',
-    '--settings',
-    JSON.stringify(OWN_SETTINGS),
     ...(request.profile.disallowedTools.length === 0
       ? []
       : ['--disallowedTools', request.profile.disallowedTools.join(',')]),

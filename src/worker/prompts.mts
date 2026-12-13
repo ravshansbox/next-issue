@@ -16,8 +16,10 @@ const ENGINEERING_RULES = [
   README_RULE,
 ].join('\n');
 
-const OTHER_RULES =
-  'The other rules of `CLAUDE.md`, such as code conventions and test style, still apply.';
+const OTHER_RULES = [
+  'The other rules of `CLAUDE.md`, such as code conventions and test style, still apply.',
+  'Do not use the `create-issue` or `answer-hand-over` skills.',
+].join('\n');
 
 const HARNESS_RULES = [
   'The harness owns the issue, the worktree, the branch, git, the commit, the push and the checks. The workflow rules of `CLAUDE.md` about these do not apply to you.',

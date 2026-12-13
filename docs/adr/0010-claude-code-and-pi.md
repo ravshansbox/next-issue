@@ -29,6 +29,6 @@ Option B. The worker runs its agents with the installed `claude -p` or `pi --mod
 - A user needs Claude Code or pi, set up and logged in.
 - A pi failure is an ordinary agent failure: pi gives no account error code, so it gets no wait-and-retry.
 - `init` and `start` install the `create-issue` and `answer-hand-over` skills in `.agents/skills` as well as `.claude/skills`, so pi and Codex find them too.
-- pi runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach pi agents.
+- Every CLI runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach the agents; the prompts tell the agents not to use them.
 - A going run keeps its CLI; `start --cli <other>` refuses.
 - Tests run the real pi against a fake Anthropic API; CI installs pi.

@@ -100,8 +100,11 @@ test('the implementer, the fixer and the hook fixer get the answer of a person t
   for (const prompt of [implement, fix, hook]) {
     assert.match(prompt, /## Answer of a person to the hand-over\n[\s\S]*@owner: ready, take it/);
   }
-  assert.doesNotMatch(implementPrompt(ISSUE, []), /hand-over/);
-  assert.doesNotMatch(hookPrompt(ISSUE, [], 'implementer', 'hook output'), /hand-over/);
+  assert.doesNotMatch(implementPrompt(ISSUE, []), /Answer of a person to the hand-over/);
+  assert.doesNotMatch(
+    hookPrompt(ISSUE, [], 'implementer', 'hook output'),
+    /Answer of a person to the hand-over/,
+  );
 });
 
 test('the reviewer is asked for a full review when no earlier finding exists', () => {
@@ -248,6 +251,20 @@ test('each editing and reviewing agent is told that the harness owns the workflo
       prompt,
       /The other rules of `CLAUDE\.md`, such as code conventions and test style, still apply\./,
     );
+  }
+});
+
+test('every worker agent is told not to use the create-issue or answer-hand-over skills', () => {
+  const prompts = [
+    implementPrompt(ISSUE, []),
+    hookPrompt(ISSUE, [], 'implementer', 'hook output'),
+    reviewPrompt(ISSUE, [], 'diff', [], 'implementer'),
+    donePrompt(ISSUE, [], 'evidence'),
+    fixPrompt(ISSUE, [], 'The reviewer requested changes.', 'the findings', [], 'review'),
+    huntPrompt(undefined, '', '', 1, 'owner/repo'),
+  ];
+  for (const prompt of prompts) {
+    assert.match(prompt, /Do not use the `create-issue` or `answer-hand-over` skills\./);
   }
 });
 

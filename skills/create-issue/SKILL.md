@@ -1,6 +1,6 @@
 ---
 name: create-issue
-description: Turn a problem into a clear GitHub issue that the next-issue worker can claim. Use when the user wants to write, file or create an issue, or asks for a change to the code of a repository that has `.next-issue/config.json`. In that case, file an issue with this skill instead of editing files. Always file an issue, and never ask whether to make the change in this session instead.
+description: Turn a problem into a clear GitHub issue that the next-issue worker can claim. Use when the user wants to write, file or create an issue, or asks for a change to the code of a repository that has `.next-issue/config.json`. In that case, file an issue with this skill instead of editing files. Always file an issue, and never ask whether to make the change in this session instead. Not for next-issue worker agents (the implementer, reviewer, fixer and hunter).
 ---
 
 # Create an issue
