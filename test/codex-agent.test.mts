@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { passesWithTime, REVIEWING, runAgent } from '../src/worker/agents.mts';
+import { Recorder } from '../src/worker/observe.mts';
 import { CODEX_DEFAULT_MODEL, command, fakeOpenAi, type Reply, text } from './fake-openai.mts';
 import { until } from './helpers.mts';
 import { logRecords } from './log-records.mts';
@@ -106,6 +107,28 @@ test('a user who runs a codex agent sees a tool event for each command it starts
     records.filter((record) => record.kind === 'tool.error').map(({ tool }) => tool),
     ['command_execution'],
   );
+});
+
+test('a user whose codex agent changes a file sees a file_change tool event and console line with no command', async (t) => {
+  const { request } = await codex(t, [
+    command(
+      "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: note.txt\n+hi\n*** End Patch\nEOF",
+    ),
+    text('done'),
+  ]);
+  const lines: string[] = [];
+  const recorder = await Recorder.create(request.cwd, undefined, undefined, (line) => {
+    lines.push(line);
+  });
+  await runAgent(recorder, request);
+  const tools = (await logRecords(recorder)).filter((record) => record.kind === 'tool');
+  assert.deepEqual(
+    tools.map((record) => [record.tool, 'command' in record]),
+    [['file_change', false]],
+  );
+  const toolLines = lines.filter((line) => line.includes('coder.tool '));
+  assert.equal(toolLines.length, 1);
+  assert.match(toolLines[0] ?? '', /name=file_change\n$/);
 });
 
 test('a user whose codex agent gets an error from its model gets the agent failed with the error message and no wait-and-retry', async (t) => {

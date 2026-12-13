@@ -485,7 +485,12 @@ function observeCodex(log: Recorder, session: Session, event: CodexEvent): void 
     if (CODEX_TOOLS.has(item.type) && !session.tools.has(item.id)) {
       session.toolCalls += 1;
       session.tools.set(item.id, item.type);
-      log.event('tool', { tool: item.type, command: item.command });
+      log.event(
+        'tool',
+        item.command === undefined
+          ? { tool: item.type }
+          : { tool: item.type, command: item.command },
+      );
     }
     if (event.type === 'item.completed' && item.type === 'agent_message') {
       session.text = item.text ?? '';
