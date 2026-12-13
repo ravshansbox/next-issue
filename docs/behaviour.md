@@ -476,8 +476,8 @@ When the worker sends no `stopping` reply within 5 seconds, as an older worker d
 
 ```
 client: 1.2.4
-cli: omp
 worker: 1.2.3
+cli: omp
 state: running
 watching: on
 hunting: off

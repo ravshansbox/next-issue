@@ -798,7 +798,7 @@ test('a user who runs stop with no worker or no run going sees that no run is go
   assert.equal(fake.calls.length, 0);
 });
 
-test('a user who runs status with a run going sees the client version, the agent CLI, the worker version, its state, watching, hunting and each running issue with its step on lines of their own, exit code 0 and the run unchanged', async (t) => {
+test('a user who runs status with a run going sees the client version, the worker version, the agent CLI, its state, watching, hunting and each running issue with its step on lines of their own, exit code 0 and the run unchanged', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
@@ -818,8 +818,8 @@ test('a user who runs status with a run going sees the client version, the agent
     status.stdout(),
     [
       `client: ${await packageVersion()}`,
-      'cli: omp',
       `worker: ${await packageVersion()}`,
+      'cli: omp',
       'state: running',
       'watching: on',
       'hunting: on',
@@ -853,7 +853,7 @@ test('a user who runs status before a run started without --cli reads its config
     runId: 'r',
   });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.cli === 'claude');
-  assert.equal(await status(), `client: ${version}\ncli: claude\nworker: ${version}`);
+  assert.equal(await status(), `client: ${version}\nworker: ${version}\ncli: claude`);
   fake.finish();
 });
 

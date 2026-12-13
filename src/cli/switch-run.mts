@@ -161,8 +161,8 @@ export function statusText(
   const hunting = onOffText(progress.hunting);
   const lines = [
     `client: ${clientVersion}`,
-    ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     `worker: ${workerVersion}`,
+    ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     `state: ${progress.status}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,

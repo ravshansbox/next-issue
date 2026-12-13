@@ -458,7 +458,7 @@ test('a user who runs next-issue start while another run of start is going in th
   const { stderr } = await promisify(execFile)(process.execPath, [CLI, 'start'], { cwd: root });
   assert.match(
     stderr,
-    /^a run is going already\nclient: .*\ncli: pi\nworker: .*\nstate: running\nwatching: on\nhunting: off\n/m,
+    /^a run is going already\nclient: .*\nworker: .*\ncli: pi\nstate: running\nwatching: on\nhunting: off\n/m,
   );
   assert.equal(await exists(called), false);
 });
