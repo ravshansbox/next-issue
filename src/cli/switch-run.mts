@@ -88,6 +88,15 @@ export function switched(
   });
 }
 
+export async function runGoing(root: string): Promise<boolean> {
+  const connection = await findWorker(root);
+  if (connection === undefined) {
+    return false;
+  }
+  connection.close();
+  return going(connection.runs[root]);
+}
+
 export function stopInWorker(root: string): Promise<string> {
   return inWorker(root, async (connection, progress) => {
     if (progress.status === 'stopping' && progress.upgrade === undefined) {

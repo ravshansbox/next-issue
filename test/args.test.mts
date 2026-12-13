@@ -194,3 +194,73 @@ test('a user who passes --cli to another command gets an error that says it belo
     );
   }
 });
+
+test('a user who runs get with or without a key gets that command and key', () => {
+  assert.deepEqual([parseArgs(['get']).command, parseArgs(['get']).key], ['get', undefined]);
+  assert.equal(parseArgs(['get', 'labels.ready']).key, 'labels.ready');
+  assert.throws(() => parseArgs(['get', 'a', 'b']), /Unknown argument: `b`/);
+});
+
+test('a user who runs set with a key and one change gets that key and change', () => {
+  assert.deepEqual(parseArgs(['set', 'concurrency', '2']).change, { kind: 'value', value: '2' });
+  assert.deepEqual(parseArgs(['set', 'models.default', '--null']).change, { kind: 'null' });
+  assert.deepEqual(parseArgs(['set', 'concurrency', '--default']).change, { kind: 'default' });
+  assert.deepEqual(parseArgs(['set', 'ignoredChecks', '--append', 'lint']).change, {
+    kind: 'append',
+    value: 'lint',
+  });
+  assert.deepEqual(parseArgs(['set', 'ignoredChecks', '--remove', 'lint']).change, {
+    kind: 'remove',
+    value: 'lint',
+  });
+  assert.equal(parseArgs(['set', 'concurrency', '2']).key, 'concurrency');
+});
+
+test('a user who runs set with no change or more than one gets an error that says it takes exactly one', () => {
+  for (const rest of [
+    [],
+    ['2', '--null'],
+    ['--null', '--default'],
+    ['--append', 'a', '--remove', 'b'],
+    ['--append', 'a', '--append', 'b'],
+  ]) {
+    assert.throws(
+      () => parseArgs(['set', 'concurrency', ...rest]),
+      /`set` takes exactly one of a value, `--null`, `--default`, `--append <value>` and `--remove <value>`/,
+    );
+  }
+});
+
+test('a user who runs set with no key gets an error that says it takes a key', () => {
+  for (const rest of [[], ['--null']]) {
+    assert.throws(() => parseArgs(['set', ...rest]), /`set` takes a key/);
+  }
+});
+
+test('a user who passes --append or --remove with no value gets an error that says it takes a value', () => {
+  for (const flag of ['--append', '--remove']) {
+    assert.throws(
+      () => parseArgs(['set', 'ignoredChecks', flag]),
+      new RegExp(`\`${flag}\` takes a value`),
+    );
+  }
+});
+
+test('a user who passes --null, --default, --append or --remove to another command gets an error that says it belongs to set', () => {
+  for (const command of ['start', 'init', 'serve', 'stop', 'status', 'logs', 'get']) {
+    for (const rest of [['--null'], ['--default'], ['--append', 'a'], ['--remove', 'a']]) {
+      assert.throws(
+        () => parseArgs([command, ...rest]),
+        new RegExp(`\`${command}\` does not take \`${rest[0]}\`: it belongs to \`set\``),
+      );
+    }
+  }
+});
+
+test('a user who reads the usage sees get and set with their options', () => {
+  assert.match(USAGE, /^ {2}get \[key\]/m);
+  assert.match(
+    USAGE,
+    /^ {2}set <key> <value>\|--null\|--default\|--append <value>\|--remove <value>/m,
+  );
+});

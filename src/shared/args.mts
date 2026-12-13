@@ -1,8 +1,18 @@
 import { CONFIG_FILE } from './config-fields.mts';
-import { type Cli, CLIS } from './config.mts';
+import { type Cli, CLIS, type ConfigChange } from './config.mts';
 import { oneOf } from './text.mts';
 
-type Command = 'start' | 'init' | 'serve' | 'stop' | 'status' | 'logs' | 'watch' | 'hunt';
+type Command =
+  | 'start'
+  | 'init'
+  | 'serve'
+  | 'stop'
+  | 'status'
+  | 'logs'
+  | 'watch'
+  | 'hunt'
+  | 'get'
+  | 'set';
 
 export type Scope = 'user' | 'project';
 
@@ -15,6 +25,8 @@ export type Args = {
   cli?: Cli;
   on?: boolean;
   scope?: Scope;
+  key?: string;
+  change?: ConfigChange;
 };
 
 type Switch = 'help' | 'version';
@@ -31,7 +43,28 @@ const RUN_FLAGS = new Map<string, RunFlag>([
   ['--hunt', 'hunt'],
 ]);
 
-const COMMANDS: Command[] = ['start', 'init', 'serve', 'stop', 'status', 'logs', 'watch', 'hunt'];
+const COMMANDS: Command[] = [
+  'start',
+  'init',
+  'serve',
+  'stop',
+  'status',
+  'logs',
+  'watch',
+  'hunt',
+  'get',
+  'set',
+];
+
+const CHANGE_FLAGS = new Map<string, 'null' | 'default'>([
+  ['--null', 'null'],
+  ['--default', 'default'],
+]);
+
+const LIST_FLAGS = new Map<string, 'append' | 'remove'>([
+  ['--append', 'append'],
+  ['--remove', 'remove'],
+]);
 
 export const USAGE = `npx -y next-issue@latest <command> [options]
 
@@ -48,13 +81,16 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
+  get [key]         print the value of a config key, such as labels.ready, or the whole config with the defaults filled in
+  set <key> <value>|--null|--default|--append <value>|--remove <value>
+                    change one key of ${CONFIG_FILE}: a value, null (models.* only), its default, or add or remove a value of a list
 
   --help            show this text
   --version         show the next-issue version
 `;
 
 export function parseArgs(argv: string[]): Args {
-  const { args, flag, runFlag } = readArgs(argv);
+  const { args, flag, runFlag, changeFlag, changes } = readArgs(argv);
   if (args.help || args.version) {
     return args;
   }
@@ -68,6 +104,20 @@ export function parseArgs(argv: string[]): Args {
   }
   if (args.command !== undefined && args.command !== 'init' && args.scope !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`--scope\`: it belongs to \`init\``);
+  }
+  if (args.command !== undefined && args.command !== 'set' && changeFlag !== undefined) {
+    throw new Error(`\`${args.command}\` does not take \`${changeFlag}\`: it belongs to \`set\``);
+  }
+  if (args.command === 'set') {
+    if (args.key === undefined) {
+      throw new Error('`set` takes a key');
+    }
+    if (changes.length !== 1) {
+      throw new Error(
+        '`set` takes exactly one of a value, `--null`, `--default`, `--append <value>` and `--remove <value>`',
+      );
+    }
+    args.change = changes[0];
   }
   if ((args.command === 'watch' || args.command === 'hunt') && args.on === undefined) {
     throw new Error(`\`${args.command}\` takes \`on\` or \`off\``);
@@ -103,6 +153,8 @@ function readArgs(passed: string[]): {
   args: Args;
   flag?: string;
   runFlag?: string;
+  changeFlag?: string;
+  changes: ConfigChange[];
   given: RunFlags;
 } {
   const argv = passed[0] === '--help' ? [...passed.slice(1), '--help'] : passed;
@@ -115,6 +167,8 @@ function readArgs(passed: string[]): {
   const given: RunFlags = {};
   let flag: string | undefined;
   let runFlag: string | undefined;
+  let changeFlag: string | undefined;
+  const changes: ConfigChange[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
     if ((index !== 0 || arg.startsWith('-')) && arg !== '--help' && arg !== '--version') {
@@ -128,6 +182,24 @@ function readArgs(passed: string[]): {
       !arg.startsWith('-')
     ) {
       args.on = onOffValue(args.command, arg);
+    } else if (
+      index === 1 &&
+      (args.command === 'get' || args.command === 'set') &&
+      !arg.startsWith('-')
+    ) {
+      args.key = arg;
+    } else if (index === 2 && args.command === 'set' && !arg.startsWith('--')) {
+      changes.push({ kind: 'value', value: arg });
+    } else if (CHANGE_FLAGS.has(arg)) {
+      changeFlag ??= arg;
+      changes.push({ kind: CHANGE_FLAGS.get(arg)! });
+    } else if (LIST_FLAGS.has(arg)) {
+      changeFlag ??= arg;
+      index += 1;
+      if (argv[index] === undefined) {
+        throw new Error(`\`${arg}\` takes a value`);
+      }
+      changes.push({ kind: LIST_FLAGS.get(arg)!, value: argv[index]! });
     } else if (SWITCHES.has(arg)) {
       args[SWITCHES.get(arg)!] = true;
     } else if (arg === '--scope') {
@@ -153,7 +225,7 @@ function readArgs(passed: string[]): {
   if (given.cli !== undefined) {
     args.cli = given.cli;
   }
-  return { args, flag, runFlag, given };
+  return { args, flag, runFlag, changeFlag, changes, given };
 }
 
 function command(arg: string): Command {
@@ -167,9 +239,12 @@ function command(arg: string): Command {
 const OUTPUT_ONLY: Switch[] = ['help', 'version'];
 
 function readStartArgs(argv: string[]): { args: Args; given: RunFlags } {
-  const { args, given } = readArgs(argv);
+  const { args, given, changeFlag } = readArgs(argv);
   if (args.command !== undefined) {
     throw new Error(`\`start\` does not take \`${args.command}\``);
+  }
+  if (changeFlag !== undefined) {
+    throw new Error(`\`start\` does not take \`${changeFlag}\``);
   }
   if (args.scope !== undefined) {
     throw new Error('`start` does not take `--scope`');

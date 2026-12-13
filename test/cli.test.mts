@@ -8,6 +8,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rm,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -334,6 +335,46 @@ async function watchingRun(t: TestContext, root: string) {
   await until(() => readFileSync(log, 'utf8').includes('watch.wait'), 'the wait after the pass');
   return stderr;
 }
+
+function configCommand(root: string, argv: string[]) {
+  return promisify(execFile)(process.execPath, [CLI, ...argv], { cwd: root });
+}
+
+test('a user who runs get concurrency sees its value, and get with no key sees the whole config', async () => {
+  const root = await repository();
+  assert.equal((await configCommand(root, ['get', 'concurrency'])).stdout, '1\n');
+  const whole = JSON.parse((await configCommand(root, ['get'])).stdout);
+  assert.equal(whole.concurrency, 1);
+  assert.deepEqual(whole.commands, COMMANDS);
+});
+
+test('a user who runs set concurrency 2 with no run going sees the number in the file, no output and exit code 0', async () => {
+  const root = await repository();
+  const { stdout } = await configCommand(root, ['set', 'concurrency', '2']);
+  assert.equal(stdout, '');
+  assert.deepEqual(await configText(root), { commands: COMMANDS, concurrency: 2 });
+});
+
+test('a user who runs get or set without .next-issue/config.json sees an error that says to run init and exit code 1', async () => {
+  const root = await repository();
+  await rm(join(root, '.next-issue/config.json'));
+  for (const argv of [['get'], ['set', 'concurrency', '2']]) {
+    await assert.rejects(configCommand(root, argv), (error: { code: number; stderr: string }) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /run `npx -y next-issue@latest init` first/);
+      return true;
+    });
+  }
+  assert.equal(await exists(join(root, '.next-issue/config.json')), false);
+});
+
+test('a user who runs set while a run is going sees the file changed and that the change applies from the next run', async (t) => {
+  const root = await repository();
+  await watchingRun(t, root);
+  const { stdout } = await configCommand(root, ['set', 'concurrency', '2']);
+  assert.equal(stdout, 'a run is going: the change applies from the next run\n');
+  assert.equal(((await configText(root)) as { concurrency: number }).concurrency, 2);
+});
 
 test('a user who runs refresh sees an unknown command error and exit code 1', async () => {
   const root = await repository();

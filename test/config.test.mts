@@ -5,8 +5,10 @@ import { test } from 'node:test';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
 import {
   type Config,
+  configValueText,
   loadConfig,
   managedLabels,
+  setConfigValue,
   writeDefaultConfig,
 } from '../src/shared/config.mts';
 import { COMMANDS } from './helpers.mts';
@@ -352,5 +354,204 @@ test('a user who sets another cli in the config file gets an error that names th
     await assert.rejects(parse({ cli }), {
       message: `${CONFIG_FILE}: cli must be claude, pi or codex.`,
     });
+  }
+});
+
+const SET_FILE = {
+  commands: COMMANDS,
+  concurrency: 3,
+  ignoredChecks: ['build'],
+  labels: { done: 'shipped' },
+  models: { fixer: 'f' },
+};
+
+async function setRoot(): Promise<string> {
+  return root(JSON.stringify(SET_FILE));
+}
+
+async function fileOf(dir: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(join(dir, CONFIG_FILE), 'utf8'));
+}
+
+async function refusedSet(
+  key: string,
+  change: Parameters<typeof setConfigValue>[2],
+  error: RegExp,
+): Promise<void> {
+  const dir = await setRoot();
+  const before = await readFile(join(dir, CONFIG_FILE), 'utf8');
+  await assert.rejects(setConfigValue(dir, key, change), error);
+  assert.equal(await readFile(join(dir, CONFIG_FILE), 'utf8'), before);
+}
+
+test('a user who gets a key sees its value, with the default for a key not in the file', async () => {
+  const dir = await setRoot();
+  assert.equal(await configValueText(dir, 'concurrency'), '3\n');
+  assert.equal(await configValueText(dir, 'maxCiFixes'), '5\n');
+  assert.equal(await configValueText(dir, 'labels.ready'), 'status:todo\n');
+  assert.equal(await configValueText(dir, 'labels.done'), 'shipped\n');
+  assert.equal(await configValueText(dir, 'models.default'), 'null\n');
+  assert.equal(await configValueText(dir, 'commands.test'), `${COMMANDS.test}\n`);
+  assert.equal(await configValueText(dir, 'ignoredChecks'), '[\n  "build"\n]\n');
+});
+
+test('a user who gets no key sees the whole config with the defaults filled in', async () => {
+  const whole = JSON.parse(await configValueText(await setRoot()));
+  assert.equal(whole.concurrency, 3);
+  assert.equal(whole.maxCiFixes, 5);
+  assert.deepEqual(whole.commands, COMMANDS);
+  assert.equal(whole.labels.done, 'shipped');
+  assert.equal(whole.labels.ready, 'status:todo');
+  assert.deepEqual(whole.models, {
+    default: null,
+    fixer: 'f',
+    hunter: null,
+    implementer: null,
+    reviewer: null,
+  });
+});
+
+test('a user who gets or sets an unknown key gets an error that names it and the file unchanged', async () => {
+  for (const key of [
+    'foo',
+    'labels.blocked',
+    'models.implementor',
+    'concurrency.x',
+    'toString.x',
+    '',
+  ]) {
+    await assert.rejects(
+      configValueText(await setRoot(), key),
+      new RegExp(`unknown config key: \`${key.replace('.', '\\.')}\``),
+    );
+    await refusedSet(
+      key,
+      { kind: 'value', value: 'x' },
+      new RegExp(`unknown config key: \`${key.replace('.', '\\.')}\``),
+    );
+  }
+});
+
+test('a user who gets or sets a key with no config file gets an error that says to run init first', async () => {
+  const dir = await root();
+  const error =
+    /\.next-issue\/config\.json does not exist: run `npx -y next-issue@latest init` first/;
+  await assert.rejects(configValueText(dir), error);
+  await assert.rejects(configValueText(dir, 'concurrency'), error);
+  await assert.rejects(setConfigValue(dir, 'concurrency', { kind: 'value', value: '2' }), error);
+});
+
+test('a user who sets a number key writes the number and keeps every other key', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'concurrency', { kind: 'value', value: '2' });
+  assert.deepEqual(await fileOf(dir), { ...SET_FILE, concurrency: 2 });
+});
+
+test('a user who sets a number key to text or a number out of range gets an error and the file unchanged', async () => {
+  await refusedSet(
+    'concurrency',
+    { kind: 'value', value: 'abc' },
+    /concurrency must be a whole number of 1 or more/,
+  );
+  for (const value of ['0', '0x3', '1e1', '2.0', ' 2']) {
+    await refusedSet(
+      'concurrency',
+      { kind: 'value', value },
+      /concurrency must be a whole number of 1 or more/,
+    );
+  }
+});
+
+test('a user who sets a text key to null writes the text null', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'labels.ready', { kind: 'value', value: 'null' });
+  assert.deepEqual(await fileOf(dir), {
+    ...SET_FILE,
+    labels: { done: 'shipped', ready: 'null' },
+  });
+});
+
+test('a user who sets a key in a group missing from the file gets the group with that key', async () => {
+  const dir = await root(JSON.stringify({ commands: COMMANDS }));
+  await setConfigValue(dir, 'models.implementer', { kind: 'value', value: 'm' });
+  assert.deepEqual(await fileOf(dir), { commands: COMMANDS, models: { implementer: 'm' } });
+});
+
+test('a user who sets a model role with --null writes null, and a key that does not allow null gets an error and the file unchanged', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'models.implementer', { kind: 'null' });
+  assert.deepEqual(await fileOf(dir), {
+    ...SET_FILE,
+    models: { fixer: 'f', implementer: null },
+  });
+  for (const key of ['concurrency', 'labels.ready', 'commands.test', 'ignoredChecks', 'cli']) {
+    await refusedSet(key, { kind: 'null' }, new RegExp(`\`${key}\` does not take \`null\``));
+  }
+});
+
+test('a user who sets a key with --default writes its default, and a command gets an error that it has none', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'concurrency', { kind: 'default' });
+  await setConfigValue(dir, 'models.fixer', { kind: 'default' });
+  await setConfigValue(dir, 'models.default', { kind: 'default' });
+  await setConfigValue(dir, 'labels.done', { kind: 'default' });
+  await setConfigValue(dir, 'ignoredChecks', { kind: 'default' });
+  assert.deepEqual(await fileOf(dir), {
+    commands: COMMANDS,
+    concurrency: 1,
+    ignoredChecks: [],
+    labels: { done: 'status:done' },
+    models: { default: null, fixer: null },
+  });
+  await refusedSet('commands.test', { kind: 'default' }, /`commands\.test` has no default/);
+});
+
+test('a user who appends to ignoredChecks adds the value, and appending it again gets an error and the file unchanged', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'ignoredChecks', { kind: 'append', value: 'lint' });
+  assert.deepEqual(await fileOf(dir), { ...SET_FILE, ignoredChecks: ['build', 'lint'] });
+  await refusedSet(
+    'ignoredChecks',
+    { kind: 'append', value: 'build' },
+    /`ignoredChecks` holds `build` already/,
+  );
+});
+
+test('a user who removes from ignoredChecks drops the value, and removing a missing value gets an error and the file unchanged', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'ignoredChecks', { kind: 'remove', value: 'build' });
+  assert.deepEqual(await fileOf(dir), { ...SET_FILE, ignoredChecks: [] });
+  await refusedSet(
+    'ignoredChecks',
+    { kind: 'remove', value: 'lint' },
+    /`ignoredChecks` does not hold `lint`/,
+  );
+});
+
+test('a user who sets ignoredChecks to a value gets an error that points to --append and --remove', async () => {
+  await refusedSet(
+    'ignoredChecks',
+    { kind: 'value', value: 'lint' },
+    /`ignoredChecks` is a list: use `--append <value>` or `--remove <value>`/,
+  );
+});
+
+test('a user who appends to or removes from a key that is not a list gets an error and the file unchanged', async () => {
+  for (const kind of ['append', 'remove'] as const) {
+    await refusedSet(
+      'concurrency',
+      { kind, value: '2' },
+      new RegExp(`\`--${kind}\` works only on a list, and \`concurrency\` is not one`),
+    );
+  }
+});
+
+test('a user who sets a group of keys gets an error that says to set a key inside it', async () => {
+  for (const key of ['labels', 'models', 'commands']) {
+    await refusedSet(
+      key,
+      { kind: 'value', value: 'x' },
+      new RegExp(`\`${key}\` is a group of keys: set one inside it, such as \`${key}\\.`),
+    );
   }
 });

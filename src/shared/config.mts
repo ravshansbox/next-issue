@@ -11,7 +11,7 @@ import {
 } from './config-fields.mts';
 import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
-import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
+import { prettyJson, readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
 import { allOf, oneOf } from './text.mts';
 
 export const CHECKS = ['typecheck', 'lint', 'test'] as const;
@@ -326,4 +326,150 @@ export function managedLabels(config: Config): string[] {
   return LABEL_NAMES.filter((name) => name !== 'skip' && name !== 'hunt').map(
     (name) => config.labels[name],
   );
+}
+
+export type ConfigChange =
+  | { kind: 'value'; value: string }
+  | { kind: 'null' }
+  | { kind: 'default' }
+  | { kind: 'append'; value: string }
+  | { kind: 'remove'; value: string };
+
+const GROUPS: Record<string, readonly string[]> = {
+  commands: COMMAND_NAMES,
+  labels: LABEL_NAMES,
+  models: MODEL_ROLES,
+};
+
+type ConfigValue = string | number | null | unknown[] | Record<string, unknown>;
+
+type ConfigKey = {
+  path: string[];
+  kind: 'number' | 'text' | 'list' | 'group';
+  fallback?: ConfigValue;
+};
+
+function configKey(key: string): ConfigKey {
+  const path = key.split('.');
+  const [field, name] = path;
+  const unknown = new Error(`unknown config key: \`${key}\``);
+  if (path.length === 2 && Object.hasOwn(GROUPS, field!) && GROUPS[field!]!.includes(name!)) {
+    const labels: Record<string, string> = FILE_DEFAULTS.labels;
+    const fallback = { commands: undefined, labels: labels[name!], models: null }[field!];
+    return { path, kind: 'text', fallback };
+  }
+  if (path.length !== 1 || !FIELDS.includes(field!)) {
+    throw unknown;
+  }
+  const fallback = FILE_DEFAULTS[field as keyof Defaults] as ConfigValue;
+  if (GROUPS[field!] !== undefined) {
+    return { path, kind: 'group', fallback };
+  }
+  if (field === 'ignoredChecks') {
+    return { path, kind: 'list', fallback };
+  }
+  const number = WHOLE_FIELDS.some(([whole]) => whole === field);
+  return { path, kind: number ? 'number' : 'text', fallback };
+}
+
+async function readConfigFile(root: string): Promise<Record<string, unknown>> {
+  const raw = await readTextIfPresent(configFile(root));
+  if (raw === undefined) {
+    throw new Error(`${CONFIG_FILE} does not exist: run \`npx -y next-issue@latest init\` first`);
+  }
+  return record(readJson(raw), 'the file');
+}
+
+function filledConfig(file: Record<string, unknown>): Record<string, unknown> {
+  parseConfig(file);
+  return {
+    ...FILE_DEFAULTS,
+    ...file,
+    labels: { ...FILE_DEFAULTS.labels, ...(file.labels as object | undefined) },
+    models: { ...FILE_DEFAULTS.models, ...(file.models as object | undefined) },
+  };
+}
+
+export async function configValueText(root: string, key?: string): Promise<string> {
+  const path = key === undefined ? [] : configKey(key).path;
+  const file = await readConfigFile(root);
+  const value = path.reduce<unknown>(
+    (group, name) => (group as Record<string, unknown>)[name],
+    filledConfig(file),
+  );
+  return typeof value === 'string' ? `${value}\n` : prettyJson(sortKeys(value));
+}
+
+export async function setConfigValue(
+  root: string,
+  key: string,
+  change: ConfigChange,
+): Promise<void> {
+  const found = configKey(key);
+  const file = await readConfigFile(root);
+  const [field, name] = found.path as [string, string?];
+  const group =
+    name === undefined ? file : { ...(file[field] as Record<string, unknown> | undefined) };
+  const current = group[name ?? field];
+  group[name ?? field] = changedValue(key, found, current, change);
+  const changed = name === undefined ? group : { ...file, [field]: group };
+  parseConfig(changed);
+  await replaceJson(configFile(root), changed);
+}
+
+function changedValue(
+  key: string,
+  found: ConfigKey,
+  current: unknown,
+  change: ConfigChange,
+): ConfigValue {
+  if (found.kind === 'group') {
+    throw new Error(
+      `\`${key}\` is a group of keys: set one inside it, such as \`${key}.${GROUPS[key]![0]}\``,
+    );
+  }
+  if (change.kind === 'append' || change.kind === 'remove') {
+    return changedList(key, found, current, change);
+  }
+  if (change.kind === 'null') {
+    if (found.fallback !== null) {
+      throw new Error(`\`${key}\` does not take \`null\`: only \`models.*\` do`);
+    }
+    return null;
+  }
+  if (change.kind === 'default') {
+    if (found.fallback === undefined) {
+      throw new Error(`\`${key}\` has no default`);
+    }
+    return found.fallback;
+  }
+  if (found.kind === 'list') {
+    throw new Error(`\`${key}\` is a list: use \`--append <value>\` or \`--remove <value>\``);
+  }
+  return found.kind === 'number' && /^-?\d+$/.test(change.value)
+    ? Number(change.value)
+    : change.value;
+}
+
+function changedList(
+  key: string,
+  found: ConfigKey,
+  current: unknown,
+  change: { kind: 'append' | 'remove'; value: string },
+): unknown[] {
+  if (found.kind !== 'list') {
+    throw new Error(`\`--${change.kind}\` works only on a list, and \`${key}\` is not one`);
+  }
+  const list: unknown[] = Array.isArray(current) ? current : [];
+  const holds = list.includes(change.value);
+  if (change.kind === 'append') {
+    if (holds) {
+      throw new Error(`\`${key}\` holds \`${change.value}\` already`);
+    }
+    return [...list, change.value];
+  }
+  if (!holds) {
+    throw new Error(`\`${key}\` does not hold \`${change.value}\``);
+  }
+  return list.filter((entry) => entry !== change.value);
 }

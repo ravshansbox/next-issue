@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { type Args, parseArgs, USAGE } from './shared/args.mts';
 import {
+  configValueText,
   loadConfig,
   moveOldConfig,
   rejectOldConfig,
   setCommands,
+  setConfigValue,
   writeDefaultConfig,
 } from './shared/config.mts';
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
@@ -16,7 +18,7 @@ import { serve } from './worker/serve.mts';
 import { startInWorker } from './cli/start.mts';
 import { STATE_DIR } from './shared/state.mts';
 import { packageVersion } from './shared/version.mts';
-import { statusInWorker, stopInWorker, switchInWorker } from './cli/switch-run.mts';
+import { runGoing, statusInWorker, stopInWorker, switchInWorker } from './cli/switch-run.mts';
 import { askInit } from './cli/init-questions.mts';
 import {
   installSkills,
@@ -62,6 +64,17 @@ async function main(): Promise<number> {
   }
   if (args.command === 'watch' || args.command === 'hunt') {
     await write(process.stdout, await switchInWorker(root, args.command, args.on!));
+    return 0;
+  }
+  if (args.command === 'get') {
+    await write(process.stdout, await configValueText(root, args.key));
+    return 0;
+  }
+  if (args.command === 'set') {
+    await setConfigValue(root, args.key!, args.change!);
+    if (await runGoing(root)) {
+      await write(process.stdout, 'a run is going: the change applies from the next run\n');
+    }
     return 0;
   }
   if (args.command === 'logs') {
