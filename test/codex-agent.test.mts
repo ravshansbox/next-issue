@@ -6,7 +6,14 @@ import { test, type TestContext } from 'node:test';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { passesWithTime, REVIEWING, runAgent } from '../src/worker/agents.mts';
 import { Recorder } from '../src/worker/observe.mts';
-import { CODEX_DEFAULT_MODEL, command, fakeOpenAi, type Reply, text } from './fake-openai.mts';
+import {
+  CODEX_DEFAULT_MODEL,
+  command,
+  DROPPED,
+  fakeOpenAi,
+  type Reply,
+  text,
+} from './fake-openai.mts';
 import { until } from './helpers.mts';
 import { logRecords } from './log-records.mts';
 
@@ -140,6 +147,21 @@ test('a user whose codex agent gets an error from its model gets the agent faile
   assert.match((failure as Error).message, /^The coder agent failed: .*codex says no/);
   assert.equal(passesWithTime(failure), false);
   assert.equal(sent().length, 1);
+});
+
+test('a user whose codex agent loses a model stream that codex retries gets the final agent message with no error', async (t) => {
+  const { recorder, request, sent } = await codex(t, [DROPPED, text('commit: fix: the thing')]);
+  const result = await runAgent(recorder, request);
+  assert.equal(result.text, 'commit: fix: the thing');
+  assert.equal(sent().length, 2);
+});
+
+test('a user whose codex agent loses every retried model stream gets the agent failed with the message of the failed turn', async (t) => {
+  const { recorder, request, sent } = await codex(t, [DROPPED, DROPPED]);
+  await assert.rejects(runAgent(recorder, request), {
+    message: /^The coder agent failed: stream disconnected before completion: /,
+  });
+  assert.equal(sent().length, 2);
 });
 
 test('a user whose codex agent times out gets a timeout error and the codex process killed', async (t) => {

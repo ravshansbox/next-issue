@@ -8,7 +8,11 @@ import { Recorder } from '../src/worker/observe.mts';
 import { sleep } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
-export type Reply = { text: string; delayMs?: number } | { command: string } | { error: string };
+export type Reply =
+  | { text: string; delayMs?: number }
+  | { command: string }
+  | { error: string }
+  | { dropped: true };
 
 export const CODEX_DEFAULT_MODEL = 'gpt-test';
 
@@ -19,6 +23,8 @@ export function text(value: string, delayMs?: number): Reply {
 export function command(value: string): Reply {
   return { command: value };
 }
+
+export const DROPPED: Reply = { dropped: true };
 
 let calls = 0;
 
@@ -47,6 +53,10 @@ async function stream(response: ServerResponse, reply: Reply): Promise<void> {
   };
   const id = `resp_${Math.random()}`;
   send({ type: 'response.created', response: { id } });
+  if ('dropped' in reply) {
+    response.end();
+    return;
+  }
   if ('text' in reply && reply.delayMs !== undefined) {
     for (const word of reply.text.split(/(?<= )/)) {
       if (response.destroyed) {
@@ -120,6 +130,7 @@ export async function fakeOpenAi(steps: Reply[]) {
       `base_url = "http://127.0.0.1:${port}/v1"`,
       'env_key = "FAKE_OPENAI_API_KEY"',
       'wire_api = "responses"',
+      'stream_max_retries = 1',
       '',
     ].join('\n'),
   );

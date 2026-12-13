@@ -183,7 +183,6 @@ type CodexEvent =
       };
     }
   | { type: 'turn.failed'; error: { message: string } }
-  | { type: 'error'; message: string }
   | { type: 'item.started' | 'item.completed'; item: CodexItem };
 
 const CODEX_TOOLS: ReadonlySet<string> = new Set([
@@ -496,8 +495,6 @@ function observeCodex(log: Recorder, session: Session, event: CodexEvent): void 
     });
   } else if (event.type === 'turn.failed') {
     session.failure ??= event.error.message;
-  } else if (event.type === 'error') {
-    session.failure ??= event.message;
   } else if (event.type === 'item.started' || event.type === 'item.completed') {
     const { item } = event;
     if (CODEX_TOOLS.has(item.type) && !session.tools.has(item.id)) {
