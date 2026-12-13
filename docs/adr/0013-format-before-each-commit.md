@@ -33,7 +33,7 @@ Option C.
 - The harness runs it in the worktree before each commit that can reach the base, only when the worktree has changes, and commits what it writes with the work: the implementer commit, every fixer commit, the merge of the base and the squash.
 - A format command that fails or does not finish in `formatTimeoutMinutes` (default `1`) is handled like a git hook that stops the commit, from the `maxCommitFixes` budget.
 - The local gate runs only `typecheck`, `lint` and `test`.
-- `init` no longer suggests `<pm> run format`, since a `format` script often only checks.
+- `init` suggests `<pm> run format` when the root `package.json` has a `format` script, as it does for the checks; that script must write the formatting.
 
 ## Consequences
 

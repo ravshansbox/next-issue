@@ -25,6 +25,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format
+      - run: git diff --exit-code
       - run: npm test
       - run: npm run build
       - run: .github/scripts/release-bump.test.sh

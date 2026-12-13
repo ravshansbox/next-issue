@@ -23,6 +23,8 @@ const COMMAND_QUESTIONS: Commands = {
   test: 'Shell command that runs the tests and fails on a problem (test)',
 };
 
+const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
+
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
 
 type PackageManager = (typeof PACKAGE_MANAGERS)[number];
@@ -116,7 +118,7 @@ async function suggestCommands(ask: Ask, found: Package | undefined): Promise<Pa
   const manager = await askPackageManager(ask, suggestPackageManager(found));
   const scripts = found.packageJson.scripts ?? {};
   const suggestions: Partial<Commands> = { setup: `${manager} install` };
-  for (const name of CHECKS) {
+  for (const name of SCRIPT_COMMANDS) {
     if (Object.hasOwn(scripts, name)) {
       suggestions[name] = `${manager} run ${name}`;
     }

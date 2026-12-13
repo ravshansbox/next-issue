@@ -36,8 +36,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
-    "format": "oxfmt --check",
-    "format:fix": "oxfmt",
+    "format": "oxfmt",
     "prepack": "npm run build"
   },
   "devDependencies": {
