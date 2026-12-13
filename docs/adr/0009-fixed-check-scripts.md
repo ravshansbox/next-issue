@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR 11](0011-check-commands-in-config.md).
 
 ## Context
 

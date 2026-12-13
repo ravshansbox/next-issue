@@ -24,7 +24,6 @@ test('a person who adds a commit to an issue handed over after a stop during the
   const failed = await harness(t, {
     root,
     issue,
-    config: { setupCommand: 'npm ci' },
     setupCode: 1,
   });
   useGit(failed, async () => undefined);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { going, isNewer, type Progress, type RunningIssue } from '../shared/protocol.mts';
 import { packageVersion } from '../shared/version.mts';
+import { allOf } from '../shared/text.mts';
 import {
   ANSWER_TIMEOUT_MS,
   CLOSED,
@@ -131,14 +132,10 @@ function stopText(progress: Progress, reply: StopReply | undefined): string {
     waits.push('its current hunt');
   }
   if (waits.length > 0) {
-    return `the run will stop after ${listText(waits)}${ending}`;
+    return `the run will stop after ${allOf(waits)}${ending}`;
   }
   const state = reply.waiting ? 'the run stopped' : 'the run is stopping';
   return upgrading ? `${state} and will not start again` : state;
-}
-
-function listText(items: string[]): string {
-  return items.length === 1 ? items[0]! : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
 export function statusInWorker(root: string): Promise<string> {

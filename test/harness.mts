@@ -8,7 +8,7 @@ import {
   stopRunChildren,
   withRunChildren,
 } from '../src/shared/children.mts';
-import { type Config, loadConfig } from '../src/shared/config.mts';
+import { type Config, parseConfig } from '../src/shared/config.mts';
 import { HookError } from '../src/shared/git-commit.mts';
 import type { Issue } from '../src/shared/github.mts';
 import type { Context } from '../src/worker/job.mts';
@@ -67,6 +67,14 @@ export function result(text: string): AgentResult {
   };
 }
 
+export const HARNESS_COMMANDS = {
+  setup: 'npm ci',
+  format: 'npm run format',
+  typecheck: 'npm run typecheck',
+  lint: 'npm run lint',
+  test: 'npm run test',
+};
+
 export const PUSH_REJECTED = '! [rejected] HEAD -> main (fetch first)';
 
 export type Plan = {
@@ -86,7 +94,6 @@ export type Plan = {
   reviewerWrites?: boolean;
   reviewerCommits?: boolean;
   fixerWrites?: boolean;
-  detected?: string;
   issue?: Issue;
   fresh?: Issue;
   freshEditor?: string;
@@ -184,7 +191,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   t.mock.method(process.stderr, 'write', () => true);
   const root = plan.root ?? (await tempDir());
   const repo = { owner: 'acme', name: 'tool', root };
-  const config = { ...(await loadConfig(root)), ...plan.config };
+  const config = { ...parseConfig({ commands: HARNESS_COMMANDS }), ...plan.config };
   const issue = plan.issue ?? ISSUE;
   if (plan.saved !== undefined) {
     await writeState(repo, plan.saved);
@@ -322,7 +329,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       }
       return committed;
     },
-    detectSetupCommand: async () => plan.detected,
     deleteBranch: async (_repo, branch) => {
       state.deleted.push(branch);
       return true;

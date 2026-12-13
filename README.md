@@ -32,9 +32,9 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The base branch on the remote needs a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` (commit and push them before you start), each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), and the checks `format`, `typecheck`, `lint` and `test`, each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
-Run the harness inside a git repository:
+Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
 ```bash
 npx -y next-issue@latest start
@@ -54,33 +54,33 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It writes `.next-issue/config.json` with the defaults, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
+It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands, writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
 
-| Field                   | Default                              | Effect                                                                      |
-| ----------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
-| `agentTimeoutMinutes`   | `30`                                 | The limit for one agent call                                                |
-| `checkGraceSeconds`     | `60`                                 | The time to wait for checks to show on the base branch                      |
-| `checkIntervalSeconds`  | `15`                                 | The time between two reads of the checks                                    |
-| `checkTimeoutMinutes`   | `60`                                 | The limit for one wait for the checks                                       |
-| `checksTimeoutMinutes`  | `30`                                 | The limit for one script of the local gate                                  |
-| `cli`                   | `pi`                                 | What runs the agents: `claude` (Claude Code), `pi` or `codex` (Codex CLI)   |
-| `commandTimeoutMinutes` | `10`                                 | The limit for one `git` or `gh` command                                     |
-| `concurrency`           | `1`                                  | The most issues that an agent works on at the same time                     |
-| `diffMaxChars`          | `60000`                              | The maximum length of the diff that the reviewer reads                      |
-| `huntCap`               | `1`                                  | The number of waiting ready issues below which the hunter hunts             |
-| `ignoredChecks`         | `[]`                                 | Names of checks on the base branch that do not count                        |
-| `issueLimit`            | `100`                                | The most open issues to read, oldest first                                  |
-| `keepRunDays`           | `7`                                  | The number of days to keep the run files; `0` keeps them all                |
-| `labels`                | see the details                      | The names of the labels that the harness reads and sets, with no `,` or `"` |
-| `logMaxChars`           | `20000`                              | The maximum length of the failed check logs for the fixer                   |
-| `maxCiFixes`            | `5`                                  | The budget for check fixes per issue                                        |
-| `maxCommitFixes`        | `10`                                 | The budget for fixes of a commit that a git hook stopped, per issue         |
-| `maxReviewRounds`       | `5`                                  | The budget for review rounds per issue                                      |
-| `models`                | `null` per role                      | The model ID per agent role, for the CLI that runs                          |
-| `notesMaxChars`         | `10000`                              | The maximum length of the notes file in an agent prompt                     |
-| `remote`                | `origin`                             | The git remote for the repository and the branches                          |
-| `setupCommand`          | from the lock file or `package.json` | A shell command that installs the dependencies in a worktree                |
-| `setupTimeoutMinutes`   | `15`                                 | The limit for the setup command                                             |
+| Field                   | Default         | Effect                                                                      |
+| ----------------------- | --------------- | --------------------------------------------------------------------------- |
+| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                |
+| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                      |
+| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                    |
+| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                       |
+| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                           |
+| `cli`                   | `pi`            | What runs the agents: `claude` (Claude Code), `pi` or `codex` (Codex CLI)   |
+| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `test`        |
+| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                     |
+| `concurrency`           | `1`             | The most issues that an agent works on at the same time                     |
+| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                      |
+| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts             |
+| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                        |
+| `issueLimit`            | `100`           | The most open issues to read, oldest first                                  |
+| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                |
+| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"` |
+| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                   |
+| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                        |
+| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook stopped, per issue         |
+| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                      |
+| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                          |
+| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                     |
+| `remote`                | `origin`        | The git remote for the repository and the branches                          |
+| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                             |
 
 ## Commands and options
 
@@ -89,7 +89,7 @@ It writes `.next-issue/config.json` with the defaults, replacing the file when i
 | `start`                   | Start a run: claim issues, fix them and push them to the base branch                           |
 | `watch on\|off`           | Switch watching of the going run                                                               |
 | `hunt on\|off`            | Switch hunting of the going run                                                                |
-| `init`                    | Write the config file with the defaults and install the skills                                 |
+| `init`                    | Ask for the commands, write the config file with them and the defaults, and install the skills |
 | `stop`                    | Stop the going run after its current issues                                                    |
 | `status`                  | Show the versions, the going run and the waiting and running issues                            |
 | `logs`                    | Show the latest run log and follow it                                                          |

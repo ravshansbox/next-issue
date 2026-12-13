@@ -6,6 +6,10 @@ export function oneOf(items: readonly string[]): string {
   return items.length === 1 ? items[0]! : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
 }
 
+export function allOf(items: readonly string[]): string {
+  return items.length === 1 ? items[0]! : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
 export function paragraphs(parts: string[]): string {
   return joinFilled(parts, '\n\n');
 }

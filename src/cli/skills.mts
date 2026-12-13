@@ -16,16 +16,6 @@ export const PROJECT_SKILL_FOLDERS = SKILL_PARENTS.flatMap((parent) =>
   OWN_SKILLS.map((name) => `${parent}/skills/${name}/`),
 );
 
-const QUESTION =
-  'Install the skills for the user, in ~/.claude/skills and ~/.agents/skills, or for the project, in .claude/skills and .agents/skills of the main worktree? (user/project) ';
-
-const ANSWERS = new Map<string, Scope>([
-  ['user', 'user'],
-  ['u', 'user'],
-  ['project', 'project'],
-  ['p', 'project'],
-]);
-
 async function ask(question: string, output: NodeJS.WritableStream): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output });
   const closed = new Promise<never>((_, reject) => {
@@ -36,27 +26,6 @@ async function ask(question: string, output: NodeJS.WritableStream): Promise<str
   } finally {
     prompt.close();
   }
-}
-
-async function askScope(): Promise<Scope> {
-  const answer = await ask(QUESTION, process.stdout);
-  const scope = ANSWERS.get(answer);
-  if (scope === undefined) {
-    throw new Error(`answer user or project, not ${JSON.stringify(answer)}`);
-  }
-  return scope;
-}
-
-export async function chooseScope(scope: Scope | undefined): Promise<Scope> {
-  if (scope !== undefined) {
-    return scope;
-  }
-  if (process.stdin.isTTY !== true) {
-    throw new Error(
-      '`init` needs `--scope user|project` when there is no terminal to ask where to install the skills',
-    );
-  }
-  return askScope();
 }
 
 function skillsFolders(base: string): string[] {

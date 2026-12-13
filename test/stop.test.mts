@@ -370,7 +370,6 @@ test('a user who stops a run now during the setup command gets the issue stopped
   const stopped = await harness(t, {
     saved: before,
     issue: { ...ISSUE, labels: ['status:in-review'] },
-    config: { setupCommand: 'npm ci' },
     stopNowDuringSetup: true,
   });
   const report = await stopped.run();
@@ -395,7 +394,6 @@ test('a user who stops a run now during the setup command gets the issue stopped
   const next = await harness(t, {
     saved: kept,
     issue: { ...ISSUE, labels: ['status:in-review'] },
-    config: { setupCommand: 'npm ci' },
     pressDuring: 'reviewer',
     verdicts: [changes('Rename it again.')],
   });

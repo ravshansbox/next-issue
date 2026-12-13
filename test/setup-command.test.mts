@@ -1,40 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { harness, ISSUE, roles, SAVED } from './harness.mts';
+import { HARNESS_COMMANDS, harness, ISSUE, roles, SAVED } from './harness.mts';
 
-test('the worker runs the setup command of the lock file when the config holds none, in the worktree and again before the local checks', async (t) => {
-  const target = await harness(t, { detected: 'pnpm install --frozen-lockfile' });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.setups, [
-    'pnpm install --frozen-lockfile',
-    'pnpm install --frozen-lockfile',
-  ]);
-});
-
-test('the worker runs the setup command of the config over that of the lock file', async (t) => {
+test('the worker runs commands.setup of the config in the new worktree and again before the local checks', async (t) => {
   const target = await harness(t, {
-    config: { setupCommand: 'make deps' },
-    detected: 'pnpm install --frozen-lockfile',
+    config: { commands: { ...HARNESS_COMMANDS, setup: 'make deps' } },
   });
-  await target.run();
+  assert.equal((await target.run()).outcome, 'done');
   assert.deepEqual(target.setups, ['make deps', 'make deps']);
 });
 
-test('the worker runs no setup for a project without a lock file', async (t) => {
-  const target = await harness(t);
-  await target.run();
-  assert.deepEqual(target.setups, []);
-});
-
-test('the worker hands the issue to a person when a setup command it picked from the lock file fails', async (t) => {
-  const target = await harness(t, { detected: 'npm ci', setupCode: 1 });
-  const report = await target.run();
-  assert.equal(report.reason, 'setup failed');
-  assert.deepEqual(roles(target), []);
-});
-
 test('the worker hands the issue to a person when the setup command fails', async (t) => {
-  const target = await harness(t, { config: { setupCommand: 'npm ci' }, setupCode: 1 });
+  const target = await harness(t, { setupCode: 1 });
   const report = await target.run();
   assert.equal(report.reason, 'setup failed');
   assert.deepEqual(roles(target), []);
@@ -42,7 +19,7 @@ test('the worker hands the issue to a person when the setup command fails', asyn
 
 test('the worker hands the issue to a person when the setup command does not finish', async (t) => {
   const target = await harness(t, {
-    config: { setupCommand: 'npm ci', setupTimeoutMinutes: 5 },
+    config: { setupTimeoutMinutes: 5 },
     setupCode: 1,
     setupTimedOut: true,
   });
@@ -57,7 +34,6 @@ test('a user who resumes an issue with a change landed on main and whose setup c
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, landed: ['0'] },
-    config: { setupCommand: 'npm ci' },
     setupCode: 1,
   });
   const report = await target.run();
@@ -75,7 +51,6 @@ test('a user who resumes an issue with a push to main saved and whose setup comm
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, pushing: '9' },
-    config: { setupCommand: 'npm ci' },
     setupCode: 1,
     setupTimedOut: true,
   });
@@ -88,7 +63,6 @@ test('a user who resumes an issue whose saved revert reached main and whose setu
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, landed: ['2'], reverting: '3' },
-    config: { setupCommand: 'npm ci' },
     setupCode: 1,
   });
   let baseReads = 0;

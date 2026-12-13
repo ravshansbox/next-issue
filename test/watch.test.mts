@@ -14,7 +14,7 @@ import { hunter as repoHunter } from '../src/worker/hunt.mts';
 import { type Watch, watchIssues } from '../src/worker/watch.mts';
 import { installGh } from './fake-gh.mts';
 import { harness, ISSUE } from './harness.mts';
-import { sleep, writeScripts, serveBase } from './helpers.mts';
+import { sleep, writeConfig, serveBase } from './helpers.mts';
 import { issue, report } from './loop-harness.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -174,7 +174,7 @@ test('a user who watches two issues at a time, the first failing with rate_limit
 test('a user who watches an issue that is skipped in every pass finds one report for it in the summary file and a skipped count of 1 in run.end', async (t) => {
   const root = await tempDir();
   await must('git', ['init', '-q'], { cwd: root });
-  await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
+  await writeConfig(root);
   await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/watch-summary.git'], {
     cwd: root,
   });

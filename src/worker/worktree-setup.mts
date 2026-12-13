@@ -9,7 +9,7 @@ import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function setUp(job: Run): Promise<Round> {
   const setup = await runSetup(job);
-  if (setup === undefined || succeeded(setup)) {
+  if (succeeded(setup)) {
     return ROUND_CONTINUE;
   }
   return setupFailed(job, setup, unsettledBase(job));
@@ -17,23 +17,18 @@ export async function setUp(job: Run): Promise<Round> {
 
 export async function setUpBeforeChecks(job: Run): Promise<Finished | undefined> {
   const setup = await runSetup(job);
-  if (setup === undefined || succeeded(setup)) {
+  if (succeeded(setup)) {
     return undefined;
   }
   return setupFailed(job, setup, '', ' before the local checks');
 }
 
-async function runSetup(job: Run): Promise<SetupResult | undefined> {
+async function runSetup(job: Run): Promise<SetupResult> {
   const { context, log, worktree } = job;
   const { config, ports } = context;
-  const setupCommand = config.setupCommand ?? (await ports.detectSetupCommand(worktree));
-  if (setupCommand === undefined) {
-    return undefined;
-  }
-  const setup = await log.step(
-    'setup',
-    { cmd: setupCommand, found: config.setupCommand === undefined },
-    () => ports.runSetup(setupCommand, worktree, minutesToMs(config.setupTimeoutMinutes)),
+  const command = config.commands.setup;
+  const setup = await log.step('setup', { cmd: command }, () =>
+    ports.runSetup(command, worktree, minutesToMs(config.setupTimeoutMinutes)),
   );
   refuseWhenStopped();
   return setup;

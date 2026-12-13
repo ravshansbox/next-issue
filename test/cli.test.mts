@@ -21,9 +21,9 @@ import { runsDir, stateDir } from '../src/shared/state.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh, installGh } from './fake-gh.mts';
 import {
+  COMMANDS,
   linkedWorktree,
   personWorktree,
-  pushPackage,
   repository,
   until,
   serveBase,
@@ -69,11 +69,20 @@ function alive(pid: number): boolean {
   }
 }
 
-async function initCommand(cwd: string) {
-  return promisify(execFile)(process.execPath, [CLI, 'init', '--scope', 'user'], {
-    cwd,
-    env: { ...process.env, HOME: await tempDir() },
-  });
+const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
+
+async function initCommand(cwd: string, home?: string) {
+  const child = promisify(execFile)(
+    process.execPath,
+    [TERMINAL_STDIN, CLI, 'init', '--scope', 'user'],
+    { cwd, env: { ...process.env, HOME: home ?? (await tempDir()) } },
+  );
+  child.child.stdin?.end(`${Object.values(COMMANDS).join('\n')}\n`);
+  return child;
+}
+
+async function configText(root: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8'));
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -154,29 +163,22 @@ test('a user who runs init gets the config at .next-issue/config.json and output
   assert.match(stdout, /added \.worktrees\/ to .*info\/exclude/);
 });
 
-test('a user who runs init with a root next-issue.config.json sees it moved to .next-issue/config.json', async () => {
+test('a user who runs init with a root next-issue.config.json sees it moved to .next-issue/config.json with the commands they answer', async () => {
   const root = await repository();
   await writeFile(join(root, 'next-issue.config.json'), '{ "maxCiFixes": 9 }\n');
   const { stdout } = await initCommand(root);
   assert.equal(await exists(join(root, 'next-issue.config.json')), false);
-  assert.equal(
-    await readFile(join(root, '.next-issue/config.json'), 'utf8'),
-    '{ "maxCiFixes": 9 }\n',
-  );
+  assert.deepEqual(await configText(root), { commands: COMMANDS, maxCiFixes: 9 });
   assert.match(stdout, /moved next-issue\.config\.json to .*\.next-issue\/config\.json/);
 });
 
 test('a user who runs init with a root next-issue.config.json and a .next-issue/config.json gets the old file moved over the new one, sees moved and exit code 0', async () => {
   const root = await repository();
-  await mkdir(join(root, '.next-issue'));
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": 4 }\n');
   await writeFile(join(root, 'next-issue.config.json'), '{ "maxCiFixes": 9 }\n');
   const { stdout } = await initCommand(root);
   assert.equal(await exists(join(root, 'next-issue.config.json')), false);
-  assert.equal(
-    await readFile(join(root, '.next-issue/config.json'), 'utf8'),
-    '{ "maxCiFixes": 9 }\n',
-  );
+  assert.deepEqual(await configText(root), { commands: COMMANDS, maxCiFixes: 9 });
   assert.match(
     stdout,
     new RegExp(`moved next-issue\\.config\\.json to ${join(root, '.next-issue/config.json')}\n`),
@@ -198,32 +200,33 @@ const UNKNOWN_ENTRIES = [
 async function writeConfig(root: string, value: unknown): Promise<string> {
   const path = join(root, '.next-issue/config.json');
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value));
+  await writeFile(path, JSON.stringify({ commands: COMMANDS, ...(value as object) }));
   return path;
 }
 
-test('a user who runs init with an unknown field in a root next-issue.config.json sees the file moved unchanged, an error that names the field, exit code 1, no info/exclude entry and no skill installed', async () => {
+test('a user who runs init with an unknown field in a root next-issue.config.json sees the file moved with the commands added, an error that names the field, exit code 1, no info/exclude entry and no skill installed', async () => {
   const root = await repository();
   const home = await tempDir();
-  const before = JSON.stringify({ ...CLEAN_CONFIG, foo: 1 });
-  await writeFile(join(root, 'next-issue.config.json'), before);
-  const error = await cliFails(['init', '--scope', 'user'], {
-    cwd: root,
-    env: { ...process.env, HOME: home },
-  });
+  await writeFile(
+    join(root, 'next-issue.config.json'),
+    JSON.stringify({ ...CLEAN_CONFIG, foo: 1 }),
+  );
+  const error = await initCommand(root, home).then(
+    () => undefined,
+    (failure: { code: number; stderr: string }) => failure,
+  );
   assert.equal(error?.code, 1);
   assert.match(error?.stderr ?? '', /\.next-issue\/config\.json holds an unknown field: foo/);
-  assert.equal(await readFile(join(root, '.next-issue/config.json'), 'utf8'), before);
+  assert.deepEqual(await configText(root), { ...CLEAN_CONFIG, foo: 1, commands: COMMANDS });
   assert.doesNotMatch(await readFile(join(root, '.git/info/exclude'), 'utf8'), /\.next-issue\//);
   assert.deepEqual(await readdir(home), []);
 });
 
-test('a user who runs init with only known fields in a root next-issue.config.json sees the file moved unchanged', async () => {
+test('a user who runs init with only known fields in a root next-issue.config.json sees the file moved with only the commands added', async () => {
   const root = await repository();
-  const before = JSON.stringify(CLEAN_CONFIG);
-  await writeFile(join(root, 'next-issue.config.json'), before);
+  await writeFile(join(root, 'next-issue.config.json'), JSON.stringify(CLEAN_CONFIG));
   await initCommand(root);
-  assert.equal(await readFile(join(root, '.next-issue/config.json'), 'utf8'), before);
+  assert.deepEqual(await configText(root), { ...CLEAN_CONFIG, commands: COMMANDS });
 });
 
 test('a user who runs another command with a root next-issue.config.json gets an error that the config moved and says to run npx -y next-issue@latest init', async () => {
@@ -339,8 +342,9 @@ test('a user who runs refresh sees an unknown command error and exit code 1', as
   assert.match(error?.stderr ?? '', /Unknown command: `refresh`/);
 });
 
-test('a user who starts a run without init gets .next-issue/, .worktrees/ and the next-issue skill folders in info/exclude, .next-issue/ out of .gitignore, and no config file', async (t) => {
+test('a user who starts a run without init gets .next-issue/, .worktrees/ and the next-issue skill folders in info/exclude, .next-issue/ out of .gitignore, and the config file unchanged', async (t) => {
   const root = await repository();
+  const before = await readFile(join(root, '.next-issue/config.json'), 'utf8');
   await writeFile(join(root, '.gitignore'), 'node_modules/\n.next-issue/\n');
   await watchingRun(t, root);
   const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
@@ -348,19 +352,7 @@ test('a user who starts a run without init gets .next-issue/, .worktrees/ and th
     assert.ok(exclude.split('\n').includes(entry), entry);
   }
   assert.equal(await readFile(join(root, '.gitignore'), 'utf8'), 'node_modules/\n');
-  assert.equal(await exists(join(root, '.next-issue/config.json')), false);
-});
-
-test('a user whose base on origin has no package.json runs start without init and gets the run refused, with the next-issue folders already in info/exclude', async () => {
-  const root = await repository(ORIGIN);
-  await pushPackage(root, null);
-  const error = await cliFails(['start'], { cwd: root });
-  assert.equal(error?.code, 1);
-  assert.match(error?.stderr ?? '', /no package\.json at the root of `origin\/main`/);
-  const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
-  for (const entry of EXCLUDED) {
-    assert.ok(exclude.split('\n').includes(entry), entry);
-  }
+  assert.deepEqual(await configText(root), JSON.parse(before));
 });
 
 test('a user whose .gitignore holds only .claude/worktrees/ starts a run and sees .gitignore unchanged and no removal note', async (t) => {
@@ -519,7 +511,7 @@ test('a user who stops the worker with SIGTERM sees it exit and remove its socke
   assert.doesNotMatch(stderr(), /listening/);
   child.kill('SIGTERM');
   assert.equal(await exited, 'SIGTERM');
-  assert.deepEqual(await readdir(stateDir(root)), []);
+  assert.deepEqual(await readdir(stateDir(root)), ['config.json']);
 });
 
 test('a user whose terminal closes (SIGHUP) on a worker started by hand sees it exit and remove its socket and lock files', async () => {
@@ -527,13 +519,14 @@ test('a user whose terminal closes (SIGHUP) on a worker started by hand sees it 
   const { child, exited } = await serveWorker(root);
   child.kill('SIGHUP');
   assert.equal(await exited, 'SIGHUP');
-  assert.deepEqual(await readdir(stateDir(root)), []);
+  assert.deepEqual(await readdir(stateDir(root)), ['config.json']);
 });
 
 test('a user who serves a repository whose socket path is too long sees an error that says so', async () => {
   const root = join(await tempDir(), 'a'.repeat(120));
   await mkdir(root);
   await must('git', ['init', '-q'], { cwd: root });
+  await writeConfig(root, {});
   const error = await promisify(execFile)(process.execPath, [CLI, 'serve'], { cwd: root }).then(
     () => undefined,
     (failure: { code: number; stderr: string }) => failure,

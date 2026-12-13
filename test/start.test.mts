@@ -16,15 +16,7 @@ import { packageVersion } from '../src/shared/version.mts';
 import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
-import {
-  pushPackage,
-  pushScripts,
-  repository,
-  serveBase,
-  sleep,
-  until,
-  writeScripts,
-} from './helpers.mts';
+import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
 
@@ -128,80 +120,39 @@ test('a user who runs start sees one line that the run started naming logs and s
   fake.finish();
 });
 
-test('a user whose package.json in the main worktree has all four scripts but whose base on origin lacks typecheck runs start and gets the run refused before it starts, with origin/main, typecheck and why it is needed named', async (t) => {
+test('a user whose config has no commands runs start and gets exit code 1, an error that names each of the five commands and no run', async (t) => {
   const root = await repository(ORIGIN);
-  await pushScripts(root, ['format', 'lint', 'test']);
+  await writeConfig(root, { commands: undefined });
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
   assert.equal(await started.exited, 1);
   assert.match(
     started.stderr(),
-    /the package\.json on `origin\/main` lacks the script `typecheck`/,
+    /\.next-issue\/config\.json lacks the commands setup, format, typecheck, lint and test\./,
   );
-  assert.match(started.stderr(), /Commit it and push it to `origin\/main`\./);
-  assert.match(started.stderr(), /the humanless flow relies on these checks instead of a person/);
-  assert.match(started.stderr(), /`format` must check the formatting, not write files/);
   assert.equal(fake.calls.length, 0);
 });
 
-test('a user whose base on origin has all four scripts but whose checked-out package.json lacks typecheck runs start and sees the run start', async (t) => {
+test('a user whose commands lack lint and test runs start and gets exit code 1, an error that names both and no run', async (t) => {
   const root = await repository(ORIGIN);
-  await writeScripts(root, ['format', 'lint', 'test']);
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
-  assert.equal(fake.calls.length, 1);
-  fake.finish();
-});
-
-test('a user who runs start while the worker may fetch the base sees the run start and the remote-tracking branches of the repository left as they were, so the fetch of start cannot clash with a fetch or push of the worker', async (t) => {
-  const root = await repository(ORIGIN);
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  const refs = await must('git', ['for-each-ref', 'refs/remotes'], { cwd: root });
-  assert.equal(refs, '');
-  fake.finish();
-});
-
-test('a user whose base on origin has no package.json runs start and gets the run refused before it starts, with all four scripts named', async (t) => {
-  const root = await repository(ORIGIN);
-  await pushPackage(root, null);
+  await writeConfig(root, { commands: { setup: 'true', format: 'true', typecheck: 'true' } });
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
   assert.equal(await started.exited, 1);
-  assert.match(
-    started.stderr(),
-    /no package\.json at the root of `origin\/main`.*`format`, `lint`, `typecheck` and `test`/,
-  );
-  assert.match(started.stderr(), /instead of a person/);
+  assert.match(started.stderr(), /lacks the commands lint and test\./);
   assert.equal(fake.calls.length, 0);
 });
 
-test('a user whose package.json on the base on origin is not valid JSON runs start and gets the run refused before it starts, with the parse error named', async (t) => {
+test('a user whose config holds setupCommand runs start and gets exit code 1, the unknown field error and no run', async (t) => {
   const root = await repository(ORIGIN);
-  await pushPackage(root, '{ "scripts": ');
+  await writeConfig(root, { setupCommand: 'npm ci' });
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
   assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /the package\.json on `origin\/main` is not valid JSON: /);
-  assert.equal(fake.calls.length, 0);
-});
-
-test('a user who runs start when the base cannot be fetched from origin gets the run refused before it starts, with the fetch error', async (t) => {
-  const root = await repository(ORIGIN);
-  await serveBase(root, await tempDir());
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /git fetch .*origin \+refs\/heads\/main:/);
+  assert.match(started.stderr(), /unknown field: setupCommand/);
   assert.equal(fake.calls.length, 0);
 });
 

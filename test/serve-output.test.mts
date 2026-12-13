@@ -10,7 +10,7 @@ import { runRepo } from '../src/worker/run.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { fakeClaude, fakeClaudeForPi, type Step } from './fake-claude.mts';
 import { installGh } from './fake-gh.mts';
-import { ALL_SCRIPTS, pushPackage, pushScripts, serveBase, writeScripts } from './helpers.mts';
+import { COMMANDS, serveBase } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRegistry, fakeRuns, versionCheck, worker } from './worker-harness.mts';
 
@@ -22,7 +22,7 @@ async function repoWorker(
   t: TestContext,
   gh: string,
   registry?: string,
-  scripts: string[] | null = ALL_SCRIPTS,
+  commands: Partial<typeof COMMANDS> = COMMANDS,
   check = versionCheck(0),
 ) {
   t.mock.method(process.stderr, 'write', () => true);
@@ -35,14 +35,8 @@ async function repoWorker(
   await mkdir(join(root, '.next-issue'), { recursive: true });
   await writeFile(
     join(root, '.next-issue', 'config.json'),
-    JSON.stringify({ labels: { ready: 'status:todo' } }),
+    JSON.stringify({ commands, labels: { ready: 'status:todo' } }),
   );
-  await writeScripts(root, ALL_SCRIPTS);
-  if (scripts === null) {
-    await pushPackage(root, null);
-  } else {
-    await pushScripts(root, scripts);
-  }
   await installGh(t, await tempDir(), gh);
   const dir = await tempDir();
   const started = await startWorker({
@@ -197,36 +191,22 @@ test('a client of a run whose implementer fails with the account error billing_e
   assert.match(String(records.find((record) => record.kind === 'run.fail')?.error), failure);
 });
 
-for (const [scripts, what, missing] of [
-  [
-    ['format', 'lint', 'test'],
-    'a base on origin whose package.json lacks `typecheck`',
-    /the package\.json on `origin\/main` lacks the script `typecheck`/,
-  ],
-  [
-    null,
-    'a base on origin with no package.json',
-    /no package\.json at the root of `origin\/main`.*`format`, `lint`, `typecheck` and `test`/,
-  ],
-] as const) {
-  test(`a client that resumes a run in a repository with all four scripts in its main worktree but ${what} sees the run fail with an error naming the missing scripts, before it claims any issue`, async (t) => {
-    const { root, client } = await repoWorker(
-      t,
-      WORKING_GH,
-      undefined,
-      scripts === null ? null : [...scripts],
-    );
-    client.send({ type: 'start', root, args: ['--watch', 'on'], resume: true });
-    const failed = await client.next(
-      (message) => message.type === 'runs' && message.runs[root]?.status === 'failed',
-    );
-    assert.match(failed.type === 'runs' ? String(failed.runs[root]!.error) : '', missing);
-    const { lines, end } = await outputUntilEnd(client, root);
-    assert.doesNotMatch(lines, / issue\./);
-    assert.equal(end.type === 'end' && end.code, 1);
-    assert.match(end.type === 'end' ? String(end.error) : '', missing);
+test('a client that resumes a run in a repository whose config lacks commands.lint sees the run fail with an error naming lint, before it claims any issue', async (t) => {
+  const { root, client } = await repoWorker(t, WORKING_GH, undefined, {
+    ...COMMANDS,
+    lint: undefined,
   });
-}
+  const missing = /lacks the command lint\./;
+  client.send({ type: 'start', root, args: ['--watch', 'on'], resume: true });
+  const failed = await client.next(
+    (message) => message.type === 'runs' && message.runs[root]?.status === 'failed',
+  );
+  assert.match(failed.type === 'runs' ? String(failed.runs[root]!.error) : '', missing);
+  const { lines, end } = await outputUntilEnd(client, root);
+  assert.doesNotMatch(lines, / issue\./);
+  assert.equal(end.type === 'end' && end.code, 1);
+  assert.match(end.type === 'end' ? String(end.error) : '', missing);
+});
 
 test('a client of a run whose summary is larger than 64 KiB gets the whole summary in the end message', async (t) => {
   const fake = fakeRuns();
@@ -299,7 +279,7 @@ test('a client whose run is about to claim an issue while npm serves a newer nex
     t,
     WORKING_GH,
     registry.url,
-    ALL_SCRIPTS,
+    COMMANDS,
     versionCheck(1, checked),
   );
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
@@ -326,7 +306,7 @@ test('a client that starts a run with --cli pi while the config says claude gets
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   await writeFile(
     join(root, '.next-issue', 'config.json'),
-    JSON.stringify({ cli: 'claude', labels: { ready: 'status:todo' } }),
+    JSON.stringify({ cli: 'claude', commands: COMMANDS, labels: { ready: 'status:todo' } }),
   );
   client.send({ type: 'start', root, args: ['--cli', 'pi', '--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);

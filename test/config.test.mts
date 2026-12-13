@@ -9,11 +9,12 @@ import {
   managedLabels,
   writeDefaultConfig,
 } from '../src/shared/config.mts';
+import { COMMANDS } from './helpers.mts';
 import { keysSorted } from './sorted-keys.mts';
 import { tempDir } from './temp-dir.mts';
 
-async function parse(value: unknown): Promise<Config> {
-  return loadConfig(await root(JSON.stringify(value)));
+async function parse(value: Record<string, unknown>): Promise<Config> {
+  return loadConfig(await root(JSON.stringify({ commands: COMMANDS, ...value })));
 }
 
 async function root(content?: string): Promise<string> {
@@ -25,8 +26,59 @@ async function root(content?: string): Promise<string> {
   return dir;
 }
 
-test('a user with no config file gets the defaults', async () => {
-  const config = await loadConfig(await root());
+test('a user with no config file gets an error that names each of the five commands', async () => {
+  await assert.rejects(loadConfig(await root()), {
+    message: `${CONFIG_FILE} lacks the commands setup, format, typecheck, lint and test. Set each to a shell command, and setup to true when there is nothing to install.`,
+  });
+});
+
+test('a user whose config file has no commands gets an error that names each of the five commands', async () => {
+  await assert.rejects(
+    loadConfig(await root('{}')),
+    /lacks the commands setup, format, typecheck, lint and test\./,
+  );
+});
+
+test('a user whose commands lack some of the five gets an error that names each missing one', async () => {
+  await assert.rejects(
+    parse({ commands: { setup: 'true', typecheck: 'tsc', test: 'npm test' } }),
+    /lacks the commands format and lint\./,
+  );
+  await assert.rejects(
+    parse({ commands: { setup: 'true', format: 'f', typecheck: 't', test: 'x' } }),
+    /lacks the command lint\./,
+  );
+});
+
+test('a user who sets the five commands gets each as written', async () => {
+  const commands = {
+    setup: 'cargo fetch --locked',
+    format: 'cargo fmt --check',
+    typecheck: 'cargo check',
+    lint: 'cargo clippy -- -D warnings',
+    test: 'cargo test',
+  };
+  assert.deepEqual((await parse({ commands })).commands, commands);
+});
+
+test('a user whose commands hold an unknown key, an empty command or are not an object gets an error that names it', async () => {
+  await assert.rejects(
+    parse({ commands: { ...COMMANDS, build: 'make' } }),
+    /unknown command: build/,
+  );
+  await assert.rejects(
+    parse({ commands: { ...COMMANDS, lint: '' } }),
+    /commands\.lint must be text that is not empty/,
+  );
+  await assert.rejects(parse({ commands: ['true'] }), /commands must be an object/);
+});
+
+test('a user whose config file holds setupCommand gets the unknown field error', async () => {
+  await assert.rejects(parse({ setupCommand: 'npm ci' }), /unknown field: setupCommand/);
+});
+
+test('a user whose config file sets only the commands gets the defaults', async () => {
+  const config = await parse({});
   assert.equal(config.remote, 'origin');
   assert.equal(config.maxCiFixes, 5);
   assert.equal(config.maxCommitFixes, 10);
@@ -44,7 +96,7 @@ test('a user with no config file gets the defaults', async () => {
 });
 
 test('the worker loads the config file afresh each time, untouched by changes to an earlier load', async () => {
-  const dir = await root();
+  const dir = await root(JSON.stringify({ commands: COMMANDS }));
   const first = await loadConfig(dir);
   first.labels.done = 'shipped';
   first.models.fixer = 'm';
@@ -54,15 +106,11 @@ test('the worker loads the config file afresh each time, untouched by changes to
 });
 
 test('a user whose config file sets some fields gets them merged into the defaults', async () => {
-  const config = await loadConfig(
-    await root(
-      JSON.stringify({
-        maxCiFixes: 1,
-        models: { fixer: 'm' },
-        labels: { done: 'shipped', hunt: 'bot' },
-      }),
-    ),
-  );
+  const config = await parse({
+    maxCiFixes: 1,
+    models: { fixer: 'm' },
+    labels: { done: 'shipped', hunt: 'bot' },
+  });
   assert.equal(config.maxCiFixes, 1);
   assert.equal(config.maxReviewRounds, 5);
   assert.deepEqual(config.models, { fixer: 'm' });
@@ -140,7 +188,6 @@ test('a user whose config file holds a field of the wrong type gets the run stop
     /setupTimeoutMinutes must be a whole number from 1/,
   );
   await assert.rejects(parse({ remote: '' }), /remote must be text that is not empty/);
-  await assert.rejects(parse({ setupCommand: 12 }), /setupCommand must be text that is not empty/);
   await assert.rejects(parse({ labels: 'none' }), /labels must be an object/);
   await assert.rejects(
     parse({ models: { fixer: '' } }),
@@ -233,7 +280,7 @@ test('a user who sets models.default and models.hunter gets both models', async 
 });
 
 test('the worker manages every status label of the default config', async () => {
-  const config = await loadConfig(await root());
+  const config = await parse({});
   assert.deepEqual(managedLabels(config), [
     'status:todo',
     'status:in-progress',
@@ -243,11 +290,12 @@ test('the worker manages every status label of the default config', async () => 
   ]);
 });
 
-test('a user who runs init gets a config file that gives the defaults', async () => {
+test('a user who runs init gets a config file that gives the defaults and the commands', async () => {
   const dir = await root();
-  const path = await writeDefaultConfig(dir);
+  const path = await writeDefaultConfig(dir, COMMANDS);
   assert.equal(path, join(dir, CONFIG_FILE));
-  assert.deepEqual(await loadConfig(dir), await loadConfig(await root()));
+  assert.deepEqual(await loadConfig(dir), await parse({}));
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).commands, COMMANDS);
   assert.match(await readFile(path, 'utf8'), /\n$/);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).cli, 'pi');
   assert.equal(JSON.parse(await readFile(path, 'utf8')).checks, undefined);
@@ -262,7 +310,7 @@ test('a user who runs init gets a config file that gives the defaults', async ()
 });
 
 test('a user who runs init finds the keys of the config file sorted at every level', async () => {
-  const path = await writeDefaultConfig(await root());
+  const path = await writeDefaultConfig(await root(), COMMANDS);
   const written = JSON.parse(await readFile(path, 'utf8'));
   assert.ok(keysSorted(written));
   assert.deepEqual(Object.keys(written.labels), [
@@ -284,7 +332,7 @@ test('a user who runs init finds the keys of the config file sorted at every lev
 });
 
 test('a user with no cli in the config file gets the CLI pi, and one who sets claude, pi or codex gets that CLI', async () => {
-  assert.equal((await loadConfig(await root())).cli, 'pi');
+  assert.equal((await parse({})).cli, 'pi');
   assert.equal((await parse({ cli: 'claude' })).cli, 'claude');
   assert.equal((await parse({ cli: 'pi' })).cli, 'pi');
   assert.equal((await parse({ cli: 'codex' })).cli, 'codex');

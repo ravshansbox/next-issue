@@ -4,12 +4,12 @@ import {
   loadConfig,
   moveOldConfig,
   rejectOldConfig,
+  setCommands,
   writeDefaultConfig,
 } from './shared/config.mts';
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
 import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
-import { type BasePackage, basePackage, requireScripts } from './shared/setup.mts';
 import { ensureExcluded, excludeFile, removeIgnored } from './cli/ignore.mts';
 import { followLog, newestRunLog } from './cli/logs.mts';
 import { serve } from './worker/serve.mts';
@@ -17,8 +17,8 @@ import { startInWorker } from './cli/start.mts';
 import { STATE_DIR } from './shared/state.mts';
 import { packageVersion } from './shared/version.mts';
 import { statusInWorker, stopInWorker, switchInWorker } from './cli/switch-run.mts';
+import { askInit } from './cli/init-questions.mts';
 import {
-  chooseScope,
   installSkills,
   PROJECT_SKILL_FOLDERS,
   refreshSkills,
@@ -70,7 +70,7 @@ async function main(): Promise<number> {
   const { remote } = await loadConfig(root);
   await excludeStateDirectories(root, process.stderr);
   if (args.command === 'start') {
-    requireScripts(await configuredBasePackage(root, remote));
+    await detectRepo(root, remote);
   }
   if (args.command === 'serve') {
     return serve(root);
@@ -93,30 +93,20 @@ async function logs(root: string): Promise<number> {
 }
 
 async function init(root: string, args: Args): Promise<number> {
-  const scope = await chooseScope(args.scope);
+  const { scope, commands } = await askInit(args.scope);
   const moved = await moveOldConfig(root);
   if (moved === undefined) {
-    await write(process.stdout, `wrote ${await writeDefaultConfig(root)}\n`);
+    await write(process.stdout, `wrote ${await writeDefaultConfig(root, commands)}\n`);
   } else {
+    await setCommands(moved, commands);
     await write(process.stdout, `moved ${OLD_CONFIG_FILE} to ${moved}\n`);
   }
-  const { remote } = await loadConfig(root);
+  await loadConfig(root);
   await excludeStateDirectories(root, process.stdout);
   for (const note of await installSkills(scope)) {
     await write(process.stdout, `${note}\n`);
   }
-  const base = await configuredBasePackage(root, remote).catch((error: unknown) => {
-    const reason = message(error);
-    return write(process.stderr, `could not check the scripts on the base branch: ${reason}\n`);
-  });
-  if (base !== undefined) {
-    requireScripts(base);
-  }
   return 0;
-}
-
-async function configuredBasePackage(root: string, remote: string): Promise<BasePackage> {
-  return basePackage(await detectRepo(root, remote), remote);
 }
 
 async function excludeStateDirectories(root: string, stream: NodeJS.WriteStream): Promise<void> {

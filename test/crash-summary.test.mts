@@ -10,7 +10,7 @@ import type { RunSummary } from '../src/shared/summary.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { installGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
-import { writeScripts, serveBase } from './helpers.mts';
+import { COMMANDS, serveBase } from './helpers.mts';
 
 const runs = [
   { argv: ['start', '--watch', 'off'], description: 'a user whose run crashes on one issue' },
@@ -24,7 +24,6 @@ for (const { argv, description } of runs) {
   test(`${description} still gets the run end and a summary of the issues that finished`, async (t) => {
     const root = await tempDir();
     await must('git', ['init', '-q'], { cwd: root });
-    await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
     await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/crash.git'], {
       cwd: root,
     });
@@ -32,7 +31,7 @@ for (const { argv, description } of runs) {
     await mkdir(join(root, '.next-issue'), { recursive: true });
     await writeFile(
       join(root, '.next-issue', 'config.json'),
-      JSON.stringify({ labels: { ready: 'status:todo' } }),
+      JSON.stringify({ commands: COMMANDS, labels: { ready: 'status:todo' } }),
     );
     const issues = [1, 2].map((number) => ({
       number,

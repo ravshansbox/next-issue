@@ -8,7 +8,7 @@ import type { Fields } from '../src/shared/render.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { onOff, type Switch } from '../src/worker/switch.mts';
 import { installGh } from './fake-gh.mts';
-import { repository } from './helpers.mts';
+import { COMMANDS, repository } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
 type RunOptions = {
@@ -44,7 +44,7 @@ async function runLog(
   await mkdir(join(root, '.next-issue'), { recursive: true });
   await writeFile(
     join(root, '.next-issue', 'config.json'),
-    JSON.stringify({ labels: { ready: 'status:todo' }, concurrency }),
+    JSON.stringify({ commands: COMMANDS, labels: { ready: 'status:todo' }, concurrency }),
   );
   await installGh(
     t,

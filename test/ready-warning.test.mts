@@ -9,18 +9,20 @@ import { onOff } from '../src/worker/switch.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { installGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
-import { writeScripts, serveBase } from './helpers.mts';
+import { COMMANDS, serveBase } from './helpers.mts';
 
 async function startRun(t: TestContext, ready: string): Promise<Fields[]> {
   const root = await tempDir();
   await must('git', ['init', '-q'], { cwd: root });
-  await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
   await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/ready.git'], {
     cwd: root,
   });
   await serveBase(root);
   await mkdir(join(root, '.next-issue'), { recursive: true });
-  await writeFile(join(root, '.next-issue', 'config.json'), JSON.stringify({ labels: { ready } }));
+  await writeFile(
+    join(root, '.next-issue', 'config.json'),
+    JSON.stringify({ commands: COMMANDS, labels: { ready } }),
+  );
   await installGh(
     t,
     await tempDir(),

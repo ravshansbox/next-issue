@@ -1,46 +1,34 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
 import { harness, ISSUE, roles } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
-test('a user whose scripts pass gets format, lint, typecheck and test run in order on the merged change before it is pushed', async (t) => {
-  const target = await harness(t);
+test('a user with commands in the config and no package.json gets the setup run in the new worktree, then setup, format, typecheck, lint and test run in that order as written before the push', async (t) => {
+  const commands = {
+    setup: 'cargo fetch --locked',
+    format: 'cargo fmt --check',
+    typecheck: 'cargo check',
+    lint: 'cargo clippy -- -D warnings',
+    test: 'cargo test',
+  };
+  const target = await harness(t, { config: { commands } });
   const report = await target.run();
   assert.equal(report.outcome, 'done');
+  assert.deepEqual(target.setups, [commands.setup, commands.setup]);
   assert.deepEqual(target.checks, [
-    { command: 'npm run format', head: '2' },
-    { command: 'npm run lint', head: '2' },
-    { command: 'npm run typecheck', head: '2' },
-    { command: 'npm run test', head: '2' },
+    { command: commands.format, head: '2' },
+    { command: commands.typecheck, head: '2' },
+    { command: commands.lint, head: '2' },
+    { command: commands.test, head: '2' },
   ]);
+  assert.deepEqual(
+    target.events.filter((record) => record.kind === 'check.end').map((record) => record.cmd),
+    [commands.format, commands.typecheck, commands.lint, commands.test],
+  );
   assert.deepEqual(target.landed, ['2']);
   assert.equal(report.ciFixes, 0);
-  assert.equal(target.events.filter((record) => record.kind === 'check.end').length, 4);
 });
-
-for (const [lockFile, runner] of [
-  ['pnpm-lock.yaml', 'pnpm run'],
-  ['package-lock.json', 'npm run'],
-  ['yarn.lock', 'yarn run'],
-  ['bun.lock', 'bun run'],
-  ['bun.lockb', 'bun run'],
-  ['Cargo.lock', 'npm run'],
-] as const) {
-  test(`a user whose worktree holds ${lockFile} gets each script run with \`${runner}\``, async (t) => {
-    const target = await harness(t);
-    const worktree = join(target.context.repo.root, 'worktree');
-    await mkdir(worktree, { recursive: true });
-    await writeFile(join(worktree, lockFile), '');
-    assert.equal((await target.run()).outcome, 'done');
-    assert.deepEqual(
-      target.checks.map((entry) => entry.command),
-      ['format', 'lint', 'typecheck', 'test'].map((script) => `${runner} ${script}`),
-    );
-  });
-}
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
@@ -56,7 +44,7 @@ test('a user whose check fails gets the fixer with the command and its output, a
   assert.match(fix, /npm run test broke/);
   assert.deepEqual(
     target.checks.map((entry) => `${entry.command}@${entry.head}`),
-    ['format', 'lint', 'typecheck', 'test', 'format', 'lint', 'typecheck', 'test'].map(
+    ['format', 'typecheck', 'lint', 'test', 'format', 'typecheck', 'lint', 'test'].map(
       (script, index) => `npm run ${script}@${index < 4 ? 2 : 4}`,
     ),
   );

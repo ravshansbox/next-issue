@@ -5,20 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { baseGh } from './fake-gh.mts';
-import {
-  linkedWorktree,
-  personWorktree,
-  pushPackage,
-  pushScripts,
-  repository,
-  writeScripts,
-} from './helpers.mts';
+import { CONFIG_FILE } from '../src/shared/config-fields.mts';
+import { COMMANDS, linkedWorktree, personWorktree, repository } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
-
-const ORIGIN = 'git@github.com:acme/init.git';
-
-await baseGh();
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
@@ -28,27 +17,43 @@ const FULL_DISK = `--import=data:text/javascript,${encodeURIComponent(
   "import fs from 'node:fs/promises';import { syncBuiltinESMExports } from 'node:module';fs.cp = async (source, destination) => { await fs.mkdir(destination, { recursive: true }); await fs.writeFile(destination + '/SKILL.md', 'half'); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };syncBuiltinESMExports();",
 )}`;
 
-function init(cwd: string, home: string, args: string[]) {
+const ANSWERED = {
+  setup: 'cargo fetch --locked',
+  format: 'cargo fmt --check',
+  typecheck: 'cargo check',
+  lint: 'cargo clippy -- -D warnings',
+  test: 'cargo test',
+};
+
+const ANSWERS = `${Object.values(ANSWERED).join('\n')}\n`;
+
+function inTerminal(cwd: string, home: string, args: string[], input: string, imports: string[]) {
+  const child = promisify(execFile)(
+    process.execPath,
+    [TERMINAL_STDIN, ...imports, CLI, 'init', ...args],
+    { cwd, env: { ...process.env, HOME: home } },
+  );
+  child.child.stdin?.end(input);
+  return child;
+}
+
+function init(cwd: string, home: string, args: string[], input = ANSWERS) {
+  return inTerminal(cwd, home, args, input, []);
+}
+
+function initOnFullDisk(cwd: string, home: string, args: string[]) {
+  return inTerminal(cwd, home, args, ANSWERS, [FULL_DISK]);
+}
+
+function initInTerminal(cwd: string, home: string, answer: string) {
+  return inTerminal(cwd, home, [], answer === '' ? '' : `${answer}${ANSWERS}`, []);
+}
+
+function initWithoutTerminal(cwd: string, home: string, args: string[]) {
   return promisify(execFile)(process.execPath, [CLI, 'init', ...args], {
     cwd,
     env: { ...process.env, HOME: home },
   });
-}
-
-function initOnFullDisk(cwd: string, home: string, args: string[]) {
-  return promisify(execFile)(process.execPath, [FULL_DISK, CLI, 'init', ...args], {
-    cwd,
-    env: { ...process.env, HOME: home },
-  });
-}
-
-function initInTerminal(cwd: string, home: string, answer: string) {
-  const child = promisify(execFile)(process.execPath, [TERMINAL_STDIN, CLI, 'init'], {
-    cwd,
-    env: { ...process.env, HOME: home },
-  });
-  child.child.stdin?.end(answer);
-  return child;
 }
 
 async function assertInstalled(folder: string): Promise<void> {
@@ -67,7 +72,10 @@ async function assertInstalled(folder: string): Promise<void> {
 
 async function untouched(root: string, home: string): Promise<void> {
   assert.deepEqual(await readdir(home), []);
-  assert.deepEqual((await readdir(root)).sort(), ['.claude', '.git', 'package.json']);
+  assert.deepEqual((await readdir(root)).sort(), ['.claude', '.git', '.next-issue']);
+  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')), {
+    commands: COMMANDS,
+  });
   assert.doesNotMatch(await readFile(join(root, '.git/info/exclude'), 'utf8'), /\.next-issue\//);
 }
 
@@ -87,64 +95,56 @@ test('a user who runs init --scope user gets the config file, the exclude lines 
   }
 });
 
-test('a user whose base on origin lacks scripts that the main worktree has runs init and gets the config file and the skills, then exit code 1 and an error that names the base, each missing script and why', async () => {
-  const home = await tempDir();
-  const root = await repository(ORIGIN);
-  await pushScripts(root, ['format', 'test']);
-  await assert.rejects(
-    init(root, home, ['--scope', 'user']),
-    (error: { code: number; stdout: string; stderr: string }) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stdout, /wrote .*\.next-issue\/config\.json\n/);
-      assert.match(
-        error.stderr,
-        /the package\.json on `origin\/main` lacks the scripts `lint` and `typecheck`\./,
-      );
-      assert.match(error.stderr, /instead of a person/);
-      assert.match(error.stderr, /`format` must check the formatting, not write files/);
-      return true;
-    },
-  );
-  await assertInstalled(join(home, '.claude', 'skills'));
-});
-
-test('a user whose package.json on the base on origin is not valid JSON runs init and gets the config file and the skills, then exit code 1 and an error that names the parse error', async () => {
-  const home = await tempDir();
-  const root = await repository(ORIGIN);
-  await pushPackage(root, '{ "scripts": ');
-  await assert.rejects(
-    init(root, home, ['--scope', 'user']),
-    (error: { code: number; stdout: string; stderr: string }) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stdout, /wrote .*\.next-issue\/config\.json\n/);
-      assert.match(error.stderr, /the package\.json on `origin\/main` is not valid JSON: /);
-      return true;
-    },
-  );
-  await assertInstalled(join(home, '.claude', 'skills'));
-});
-
-test('a user whose base on origin has all four scripts but whose main worktree lacks some runs init and sees exit code 0 and no error', async () => {
-  const home = await tempDir();
-  const root = await repository(ORIGIN);
-  await writeScripts(root, ['format']);
-  const { stderr } = await init(root, home, ['--scope', 'user']);
-  assert.equal(stderr, '');
-});
-
-test('a user who runs init in a repository with no remote gets the config file and the skills, a note that the scripts on the base could not be checked and exit code 0', async () => {
+test('a user who runs init in a terminal is asked for setup, format, typecheck, lint and test in that order and gets the answers in commands of the config file', async () => {
   const home = await tempDir();
   const root = await repository();
-  const { stdout, stderr } = await init(root, home, ['--scope', 'user']);
-  assert.match(stdout, /wrote .*\.next-issue\/config\.json\n/);
-  assert.match(stderr, /^could not check the scripts on the base branch: .*origin/);
-  await assertInstalled(join(home, '.claude', 'skills'));
+  const { stdout } = await init(root, home, ['--scope', 'user']);
+  const asked = ['setup', 'format', 'typecheck', 'lint', 'test'].map((name) =>
+    stdout.indexOf(`(${name})`),
+  );
+  assert.ok(asked[0]! >= 0, stdout);
+  assert.deepEqual(
+    asked,
+    [...asked].sort((left, right) => left - right),
+  );
+  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands, ANSWERED);
+});
+
+test('a user who gives an empty answer to a command question in init gets exit code 1, an error that names the command and the config file and info/exclude unchanged', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  await linkedWorktree(root);
+  await assert.rejects(
+    init(root, home, ['--scope', 'user'], 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n'),
+    (error: { code: number; stderr: string }) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /typecheck/);
+      return true;
+    },
+  );
+  await untouched(root, home);
+});
+
+test('a user who runs init with no terminal gets exit code 1, an error that says init needs a terminal to ask for the commands and nothing written', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  await linkedWorktree(root);
+  for (const args of [['--scope', 'user'], []]) {
+    await assert.rejects(
+      initWithoutTerminal(root, home, args),
+      (error: { code: number; stderr: string }) => {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, /`init` needs a terminal to ask for the commands/);
+        return true;
+      },
+    );
+  }
+  await untouched(root, home);
 });
 
 test('a user whose config file is not valid JSON runs init and gets the defaults in it, the skills and exit code 0', async () => {
   const home = await tempDir();
   const root = await repository();
-  await mkdir(join(root, '.next-issue'));
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": ');
   const { stdout } = await init(root, home, ['--scope', 'user']);
   assert.equal(
@@ -168,7 +168,6 @@ test('a user who runs init --scope project in a linked worktree gets the skills 
 test('a user who runs init with a config file there already gets the defaults in it, sees wrote with its path and never kept, gets the skills and the exclude lines, and exit code 0', async () => {
   const home = await tempDir();
   const root = await repository();
-  await mkdir(join(root, '.next-issue'));
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": 9 }\n');
   const { stdout } = await init(root, home, ['--scope', 'user']);
   assert.equal(
@@ -181,7 +180,7 @@ test('a user who runs init with a config file there already gets the defaults in
   await assertInstalled(join(home, '.claude', 'skills'));
 });
 
-test('a user who runs init --force gets the unknown argument error, exit code 1 and no config file', async () => {
+test('a user who runs init --force gets the unknown argument error, exit code 1 and the config file unchanged', async () => {
   const home = await tempDir();
   const root = await repository();
   await assert.rejects(
@@ -192,7 +191,9 @@ test('a user who runs init --force gets the unknown argument error, exit code 1 
       return true;
     },
   );
-  assert.equal(await readdir(root).then((names) => names.includes('.next-issue')), false);
+  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')), {
+    commands: COMMANDS,
+  });
 });
 
 test('a user who runs init over older copies of the skills gets them replaced and keeps their other skills', async () => {
@@ -256,18 +257,6 @@ test('a user who runs init when the skill copy fails part way keeps the skill in
   assert.deepEqual(await readdir(folder), ['create-issue']);
   assert.deepEqual(await readdir(join(folder, 'create-issue')), ['SKILL.md']);
   assert.equal(await readFile(join(folder, 'create-issue', 'SKILL.md'), 'utf8'), OLD_COPY);
-});
-
-test('a user who runs init with no --scope and no terminal gets an error that names init and --scope, exit code 1 and nothing written', async () => {
-  const home = await tempDir();
-  const root = await repository();
-  await linkedWorktree(root);
-  await assert.rejects(init(root, home, []), (error: { code: number; stderr: string }) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /`init` needs `--scope user\|project`/);
-    return true;
-  });
-  await untouched(root, home);
 });
 
 test('a user who runs init in a terminal with no --scope is asked where to install the skills, sees both folders of each scope named and gets them in the folders they answer', async () => {

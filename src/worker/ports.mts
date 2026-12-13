@@ -40,7 +40,6 @@ import {
 } from '../shared/github.mts';
 import { huntWorktree } from './hunt.mts';
 import { ensureLabel, setLabel } from '../shared/labels.mts';
-import { detectSetupCommand } from '../shared/setup.mts';
 import { addWorktree, fastForwardBase, findWorktree, removeWorktree } from '../shared/worktree.mts';
 
 export type SetupResult = { code: number; stderr: string; timedOut?: boolean };
@@ -73,7 +72,6 @@ export const PORTS = {
   commitMerge,
   deleteBranch,
   deleteRemoteBranch,
-  detectSetupCommand,
   diff,
   discardChanges,
   disputeBranches,

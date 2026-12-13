@@ -8,7 +8,7 @@ import type { Fields } from '../src/shared/render.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { installGh } from './fake-gh.mts';
-import { writeScripts, serveBase } from './helpers.mts';
+import { COMMANDS, serveBase } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
 const issues = [1, 2].map((number) => ({
@@ -31,11 +31,10 @@ async function failedRunLog(
     cwd: root,
   });
   await serveBase(root);
-  await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
   await mkdir(join(root, '.next-issue'), { recursive: true });
   await writeFile(
     join(root, '.next-issue', 'config.json'),
-    JSON.stringify({ labels: { ready: 'status:todo' } }),
+    JSON.stringify({ commands: COMMANDS, labels: { ready: 'status:todo' } }),
   );
   await installGh(
     t,

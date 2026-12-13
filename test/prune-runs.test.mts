@@ -10,7 +10,7 @@ import { runsDir } from '../src/shared/state.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { idleGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
-import { writeScripts, serveBase } from './helpers.mts';
+import { writeConfig, serveBase } from './helpers.mts';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -71,7 +71,7 @@ test('the worker says nothing about a run directory that is not there', async ()
 test('a user whose event listener fails on the pruned runs event is left with no open run log', async (t) => {
   const root = await withRuns({ 'old.jsonl': 30 });
   await must('git', ['init', '-q'], { cwd: root });
-  await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
+  await writeConfig(root);
   await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/prune.git'], {
     cwd: root,
   });

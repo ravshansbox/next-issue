@@ -11,12 +11,11 @@ import { onOff } from '../src/worker/switch.mts';
 import { installGh } from './fake-gh.mts';
 import { keysSorted } from './sorted-keys.mts';
 import { tempDir } from './temp-dir.mts';
-import { writeScripts, serveBase } from './helpers.mts';
+import { COMMANDS, serveBase } from './helpers.mts';
 
 async function repoWithConfig(t: TestContext, config: string): Promise<string> {
   const root = await tempDir();
   await must('git', ['init', '-q'], { cwd: root });
-  await writeScripts(root, ['format', 'lint', 'typecheck', 'test']);
   await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/sorted.git'], {
     cwd: root,
   });
@@ -37,6 +36,9 @@ esac
   return root;
 }
 
+const SORTED_COMMANDS =
+  '{"format": "true", "lint": "true", "setup": "true", "test": "true", "typecheck": "true"}';
+
 function start(root: string): Promise<number> {
   return runRepo(root, parseArgs(['start', '--watch', 'off']), {
     interrupts: {
@@ -51,6 +53,7 @@ function start(root: string): Promise<number> {
 test('a user who starts a run with an unsorted config file finds its keys sorted at every level, with the same fields and values', async (t) => {
   const written = {
     remote: 'origin',
+    commands: COMMANDS,
     labels: { skip: 'blocked', ready: 'todo' },
     ignoredChecks: ['release', 'deploy'],
     models: { reviewer: 'r', fixer: null },
@@ -58,7 +61,13 @@ test('a user who starts a run with an unsorted config file finds its keys sorted
   const root = await repoWithConfig(t, JSON.stringify(written));
   assert.equal(await start(root), 0);
   const text = await readFile(join(root, CONFIG_FILE), 'utf8');
-  assert.deepEqual(Object.keys(JSON.parse(text)), ['ignoredChecks', 'labels', 'models', 'remote']);
+  assert.deepEqual(Object.keys(JSON.parse(text)), [
+    'commands',
+    'ignoredChecks',
+    'labels',
+    'models',
+    'remote',
+  ]);
   assert.ok(keysSorted(JSON.parse(text)));
   assert.deepEqual(JSON.parse(text), {
     ...written,
@@ -68,22 +77,21 @@ test('a user who starts a run with an unsorted config file finds its keys sorted
 });
 
 test('a user who starts a run with a sorted config file finds the file untouched', async (t) => {
-  const text =
-    '{"ignoredChecks": ["deploy", "release"],   "labels": {"ready": "todo", "skip": "blocked"}}';
+  const text = `{"commands": ${SORTED_COMMANDS}, "ignoredChecks": ["deploy", "release"],   "labels": {"ready": "todo", "skip": "blocked"}}`;
   const root = await repoWithConfig(t, text);
   assert.equal(await start(root), 0);
   assert.equal(await readFile(join(root, CONFIG_FILE), 'utf8'), text);
 });
 
 test('a user who starts a run with a config file that has an error gets the error and finds the file untouched', async (t) => {
-  const text = '{"remote": "origin", "maxCiFixes": -1}';
+  const text = `{"remote": "origin", "commands": ${SORTED_COMMANDS}, "maxCiFixes": -1}`;
   const root = await repoWithConfig(t, text);
   await assert.rejects(start(root), /maxCiFixes/);
   assert.equal(await readFile(join(root, CONFIG_FILE), 'utf8'), text);
 });
 
 test('a user who starts a run finds the keys of the run summary sorted at every level', async (t) => {
-  const root = await repoWithConfig(t, '{}');
+  const root = await repoWithConfig(t, `{"commands": ${SORTED_COMMANDS}}`);
   assert.equal(await start(root), 0);
   const files = await readdir(runsDir(root));
   const summaryFile = files.find((name) => name.endsWith('.summary.json'))!;

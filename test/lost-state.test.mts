@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadConfig } from '../src/shared/config.mts';
-import { harness, ISSUE } from './harness.mts';
+import { parseConfig } from '../src/shared/config.mts';
+import { HARNESS_COMMANDS, harness, ISSUE } from './harness.mts';
 
-const config = await loadConfig('/does-not-exist');
+const config = parseConfig({ commands: HARNESS_COMMANDS });
 
 type Target = Awaited<ReturnType<typeof harness>>;
 

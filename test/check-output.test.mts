@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { pushToBase } from '../src/worker/git-land.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
-import { type Harness, harness } from './harness.mts';
+import { HARNESS_COMMANDS, type Harness, harness } from './harness.mts';
 import {
   type Files,
   landedNames as landedFiles,
@@ -15,10 +15,6 @@ import {
 
 const CHECK = 'echo generated > generated.txt; echo changed >> a.txt; test -f fixed.txt';
 
-function scripts(test: string): string {
-  return JSON.stringify({ scripts: { format: 'true', lint: 'true', typecheck: 'true', test } });
-}
-
 async function checked(
   t: TestContext,
   check: string,
@@ -27,8 +23,18 @@ async function checked(
   const { repo, other } = await clones();
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
-  await pushBase(other, { 'package.json': scripts(check) });
-  const target = await harness(t, { root: repo.root });
+  const target = await harness(t, {
+    root: repo.root,
+    config: {
+      commands: {
+        ...HARNESS_COMMANDS,
+        format: 'true',
+        typecheck: 'true',
+        lint: 'true',
+        test: check,
+      },
+    },
+  });
   useGit(target, (worktree) => writeFiles(worktree, fix));
   target.context.ports.runCheck = PORTS.runCheck;
   return { target, other };
@@ -39,12 +45,7 @@ test('a user whose check writes files and then passes after a fix gets only the 
   const report = await target.run();
   assert.equal(report.outcome, 'done');
   assert.equal(report.ciFixes, 1);
-  assert.deepEqual(await landedFiles(other), [
-    'a.txt',
-    'fixed.txt',
-    'implementer.txt',
-    'package.json',
-  ]);
+  assert.deepEqual(await landedFiles(other), ['a.txt', 'fixed.txt', 'implementer.txt']);
   assert.equal(await git(other, 'show', 'origin/main:a.txt'), 'a.txt');
 });
 
@@ -75,20 +76,6 @@ test('a user whose checks pass after writing files, and whose push the base refu
   const report = await target.run();
   assert.equal(report.outcome, 'done');
   assert.equal(pushes, 2);
-  assert.deepEqual(await landedFiles(other), [
-    'a.txt',
-    'implementer.txt',
-    'moved.txt',
-    'package.json',
-  ]);
+  assert.deepEqual(await landedFiles(other), ['a.txt', 'implementer.txt', 'moved.txt']);
   assert.equal(await git(other, 'show', 'origin/main:a.txt'), 'a.txt');
-});
-
-test('a user whose project has a package.json and no lock file gets the change pushed to the base with no package-lock.json', async (t) => {
-  const { target, other } = await checked(t, 'true', {});
-  target.context.ports.detectSetupCommand = PORTS.detectSetupCommand;
-  target.context.ports.runSetup = PORTS.runSetup;
-  const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(await landedFiles(other), ['a.txt', 'implementer.txt', 'package.json']);
 });

@@ -12,7 +12,13 @@ import {
 import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
-import { oneOf } from './text.mts';
+import { allOf, oneOf } from './text.mts';
+
+export const CHECKS = ['format', 'typecheck', 'lint', 'test'] as const;
+
+export const COMMAND_NAMES = ['setup', ...CHECKS] as const;
+
+export type Commands = Record<(typeof COMMAND_NAMES)[number], string>;
 
 export const CLIS = ['claude', 'pi', 'codex'] as const;
 
@@ -37,7 +43,7 @@ export type Config = {
   diffMaxChars: number;
   notesMaxChars: number;
   keepRunDays: number;
-  setupCommand?: string;
+  commands: Commands;
   checksTimeoutMinutes: number;
   ignoredChecks: string[];
   models: {
@@ -58,7 +64,9 @@ export type Config = {
   };
 };
 
-const DEFAULTS: Config = {
+type Defaults = Omit<Config, 'commands'>;
+
+const DEFAULTS: Defaults = {
   cli: 'pi',
   remote: 'origin',
   issueLimit: 100,
@@ -91,7 +99,7 @@ const DEFAULTS: Config = {
   },
 };
 
-function defaults(): Config {
+function defaults(): Defaults {
   return {
     ...DEFAULTS,
     ignoredChecks: [...DEFAULTS.ignoredChecks],
@@ -100,12 +108,12 @@ function defaults(): Config {
   };
 }
 
-const FIELDS: string[] = [...Object.keys(DEFAULTS), 'setupCommand'];
+const FIELDS: string[] = [...Object.keys(DEFAULTS), 'commands'];
 
 const MAX_MINUTES = Math.floor(MAX_TIMER_MS / 60_000);
 const MAX_SECONDS = Math.floor(MAX_TIMER_MS / 1000);
 
-const WHOLE_FIELDS: Array<[keyof Config, number, number?]> = [
+const WHOLE_FIELDS: Array<[keyof Defaults, number, number?]> = [
   ['issueLimit', 1],
   ['concurrency', 1],
   ['huntCap', 1],
@@ -146,11 +154,20 @@ function configFile(root: string): string {
   return join(root, CONFIG_FILE);
 }
 
-export async function writeDefaultConfig(root: string): Promise<string> {
+export async function writeDefaultConfig(root: string, commands: Commands): Promise<string> {
   const path = configFile(root);
   await mkdir(dirname(path), { recursive: true });
-  await writeJson(path, FILE_DEFAULTS);
+  await writeJson(path, { ...FILE_DEFAULTS, commands });
   return path;
+}
+
+export async function setCommands(path: string, commands: Commands): Promise<void> {
+  const file = record(readJson((await readTextIfPresent(path)) ?? ''), 'the file');
+  await writeJson(path, { ...file, commands });
+}
+
+function readJson(raw: string): unknown {
+  return parseJson(raw, (error) => `${CONFIG_FILE} is not valid JSON: ${message(error)}`);
 }
 
 export async function moveOldConfig(root: string): Promise<string | undefined> {
@@ -183,9 +200,9 @@ export async function loadConfig(
     throw new Error(`${CONFIG_FILE} cannot be read: ${message(error)}`);
   }
   if (raw === undefined) {
-    return defaults();
+    return parseConfig({});
   }
-  const file = parseJson(raw, (error) => `${CONFIG_FILE} is not valid JSON: ${message(error)}`);
+  const file = readJson(raw);
   const config = parseConfig(file);
   if (options.sortFile === true) {
     await sortConfigFile(root, file as Record<string, unknown>);
@@ -203,10 +220,10 @@ async function sortConfigFile(root: string, file: Record<string, unknown>): Prom
   }
 }
 
-function parseConfig(value: unknown): Config {
+export function parseConfig(value: unknown): Config {
   const file = record(value, 'the file');
   rejectUnknown(file, FIELDS, 'field');
-  const config: Config = defaults();
+  const config: Config = { ...defaults(), commands: parseCommands(file.commands) };
   if (file.cli !== undefined) {
     config.cli = cliName(file.cli);
   }
@@ -218,9 +235,6 @@ function parseConfig(value: unknown): Config {
       (config[field] as number) = whole(file[field], field, least, most);
     }
   }
-  if (file.setupCommand !== undefined) {
-    config.setupCommand = text(file.setupCommand, 'setupCommand', false);
-  }
   if (file.ignoredChecks !== undefined) {
     config.ignoredChecks = checkNames(file.ignoredChecks, 'ignoredChecks');
   }
@@ -231,6 +245,20 @@ function parseConfig(value: unknown): Config {
     config.labels = parseLabels(file.labels, config.labels);
   }
   return config;
+}
+
+function parseCommands(value: unknown): Commands {
+  const commands = value === undefined ? {} : record(value, 'commands');
+  rejectUnknown(commands, COMMAND_NAMES, 'command');
+  const missing = COMMAND_NAMES.filter((name) => commands[name] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `${CONFIG_FILE} lacks the ${missing.length === 1 ? 'command' : 'commands'} ${allOf(missing)}. Set each to a shell command, and setup to true when there is nothing to install.`,
+    );
+  }
+  return Object.fromEntries(
+    COMMAND_NAMES.map((name) => [name, text(commands[name], `commands.${name}`, false)]),
+  ) as Commands;
 }
 
 function cliName(value: unknown): Cli {

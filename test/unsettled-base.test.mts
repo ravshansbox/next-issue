@@ -275,7 +275,6 @@ test('a user whose resume with a landed commit failed its setup gets no other is
   const first = await harness(t, {
     issue: IN_REVIEW,
     saved: { ...SAVED, landed: ['0'] },
-    config: { setupCommand: 'npm ci' },
     setupCode: 1,
   });
   assert.equal((await first.run()).reason, 'setup failed');

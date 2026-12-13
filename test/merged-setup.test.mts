@@ -6,13 +6,13 @@ import { clones, git } from './clones.mts';
 import { harness, ISSUE, roles } from './harness.mts';
 import { pushBase, remoteMain, useGit } from './real-git.mts';
 
-function scripts(command: string): string {
-  const names = ['format', 'lint', 'typecheck', 'test'];
-  return JSON.stringify({ scripts: Object.fromEntries(names.map((name) => [name, command])) });
+function commands(setup: string, check: string) {
+  return { setup, format: check, typecheck: check, lint: check, test: check };
 }
 
-const GREP_SCRIPTS = scripts('grep -q left-pad sums.txt');
-const TRUE_SCRIPTS = scripts('true');
+const COPY_SUMS = 'if [ -f deps.txt ]; then cat deps.txt > sums.txt; fi';
+
+const GREP_CHECKS = commands(COPY_SUMS, 'grep -q left-pad sums.txt');
 
 test('a user whose setup before the local checks writes a file that git does not ignore gets every check run on that file and the change landed without it', async (t) => {
   const { repo, other } = await clones();
@@ -20,9 +20,7 @@ test('a user whose setup before the local checks writes a file that git does not
   await git(repo.root, 'config', 'user.email', 't@t');
   const target = await harness(t, {
     root: repo.root,
-    config: {
-      setupCommand: 'if [ -f deps.txt ]; then cat deps.txt > sums.txt; fi',
-    },
+    config: { commands: GREP_CHECKS },
   });
   useGit(target, async () => {});
   const { ports } = target.context;
@@ -31,7 +29,7 @@ test('a user whose setup before the local checks writes a file that git does not
     const result = await PORTS.runSetup(command, cwd, timeoutMs);
     setups += 1;
     if (setups === 1) {
-      await pushBase(other, { 'deps.txt': 'left-pad\n', 'package.json': GREP_SCRIPTS });
+      await pushBase(other, { 'deps.txt': 'left-pad\n' });
     }
     return result;
   };
@@ -44,7 +42,6 @@ test('a user whose setup before the local checks writes a file that git does not
     'a.txt',
     'deps.txt',
     'implementer.txt',
-    'package.json',
   ]);
 });
 
@@ -52,9 +49,7 @@ test('a user whose run dies during a local check after the setup wrote a file th
   const { repo, other } = await clones();
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
-  const config = {
-    setupCommand: 'if [ -f deps.txt ]; then cat deps.txt > sums.txt; fi',
-  };
+  const config = { commands: GREP_CHECKS };
   const first = await harness(t, { root: repo.root, config });
   useGit(first, async () => {});
   let setups = 0;
@@ -62,7 +57,7 @@ test('a user whose run dies during a local check after the setup wrote a file th
     const result = await PORTS.runSetup(command, cwd, timeoutMs);
     setups += 1;
     if (setups === 1) {
-      await pushBase(other, { 'deps.txt': 'left-pad\n', 'package.json': GREP_SCRIPTS });
+      await pushBase(other, { 'deps.txt': 'left-pad\n' });
     }
     return result;
   };
@@ -93,7 +88,6 @@ test('a user whose run dies during a local check after the setup wrote a file th
     'a.txt',
     'deps.txt',
     'implementer.txt',
-    'package.json',
   ]);
 });
 
@@ -103,7 +97,7 @@ test('a user whose base already holds the change and whose setup writes a tracke
   await git(repo.root, 'config', 'user.email', 't@t');
   const target = await harness(t, {
     root: repo.root,
-    config: { setupCommand: 'if [ -f implementer.txt ]; then date >> a.txt; fi' },
+    config: { commands: commands('if [ -f implementer.txt ]; then date >> a.txt; fi', 'true') },
   });
   useGit(target, async () => {});
   const { ports } = target.context;
@@ -113,7 +107,7 @@ test('a user whose base already holds the change and whose setup writes a tracke
     const result = await PORTS.runSetup(command, cwd, timeoutMs);
     setups += 1;
     if (setups === 1) {
-      await pushBase(other, { 'implementer.txt': 'implementer\n', 'package.json': TRUE_SCRIPTS });
+      await pushBase(other, { 'implementer.txt': 'implementer\n' });
       before = await remoteMain(other);
     }
     return result;
@@ -130,9 +124,7 @@ for (const [timedOut, reason, note] of [
   [true, 'setup timeout', /setup command did not finish in 15 minutes before the local checks/],
 ] as const) {
   test(`a user whose setup before the local checks ends in ${reason} gets the issue handed over and nothing pushed`, async (t) => {
-    const target = await harness(t, {
-      config: { setupCommand: 'npm ci' },
-    });
+    const target = await harness(t);
     let setups = 0;
     target.context.ports.runSetup = async () => {
       setups += 1;
