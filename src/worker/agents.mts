@@ -12,6 +12,7 @@ import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
 
 export type Profile = {
   disallowedTools: string[];
+  readOnly: boolean;
 };
 
 type Runtime = {
@@ -41,10 +42,12 @@ export type AgentResult = {
 
 export const REVIEWING: Profile = {
   disallowedTools: ['Write', 'Edit', 'NotebookEdit'],
+  readOnly: true,
 };
 
 export const CODING: Profile = {
   disallowedTools: [],
+  readOnly: false,
 };
 
 type AssistantError =
@@ -158,6 +161,39 @@ const PI_TOOLS: Record<string, string> = {
   Edit: 'edit',
 };
 
+type CodexItem = {
+  id: string;
+  type: string;
+  text?: string;
+  command?: string;
+  status?: string;
+};
+
+type CodexEvent =
+  | { type: 'thread.started'; thread_id: string }
+  | {
+      type: 'turn.completed';
+      usage: {
+        input_tokens: number;
+        cached_input_tokens: number;
+        cache_write_input_tokens?: number;
+        output_tokens: number;
+      };
+    }
+  | { type: 'turn.failed'; error: { message: string } }
+  | { type: 'error'; message: string }
+  | { type: 'item.started' | 'item.completed'; item: CodexItem };
+
+const CODEX_TOOLS: ReadonlySet<string> = new Set([
+  'command_execution',
+  'file_change',
+  'mcp_tool_call',
+  'collab_tool_call',
+  'web_search',
+]);
+
+const CODEX_TOOL_FAILURES: ReadonlySet<string> = new Set(['failed', 'declined']);
+
 type Engine = {
   command: string;
   arguments: (request: AgentRequest) => string[];
@@ -174,6 +210,11 @@ const ENGINES: Record<Cli, Engine> = {
     command: 'pi',
     arguments: piArguments,
     observe: (log, session, message, cwd) => observePi(log, session, message as PiEvent, cwd),
+  },
+  codex: {
+    command: 'codex',
+    arguments: codexArguments,
+    observe: (log, session, message) => observeCodex(log, session, message as CodexEvent),
   },
 };
 
@@ -306,6 +347,19 @@ function piArguments(request: AgentRequest): string[] {
   ];
 }
 
+function codexArguments(request: AgentRequest): string[] {
+  return [
+    'exec',
+    '--json',
+    '--ephemeral',
+    ...(request.profile.readOnly
+      ? ['--sandbox', 'read-only', '--config', 'approval_policy="never"']
+      : ['--dangerously-bypass-approvals-and-sandbox']),
+    ...(request.model === undefined ? [] : ['--model', request.model]),
+    '-',
+  ];
+}
+
 function isNotFound(error: unknown): boolean {
   return isRecord(error) && error.code === 'ENOENT';
 }
@@ -401,6 +455,42 @@ function observePi(log: Recorder, session: Session, event: PiEvent, cwd: string)
       .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
       .join('');
     session.failure = PI_FAILURES.has(stopReason) ? (errorMessage ?? stopReason) : undefined;
+  }
+}
+
+function observeCodex(log: Recorder, session: Session, event: CodexEvent): void {
+  session.messages.push(event);
+  if (event.type === 'thread.started') {
+    session.sessionId = event.thread_id;
+  } else if (event.type === 'turn.completed') {
+    const { usage } = event;
+    session.usages.set(String(session.usages.size), {
+      ...emptyUsage(),
+      input: usage.input_tokens - usage.cached_input_tokens,
+      output: usage.output_tokens,
+      cacheRead: usage.cached_input_tokens,
+      cacheWrite: usage.cache_write_input_tokens ?? 0,
+    });
+  } else if (event.type === 'turn.failed') {
+    session.failure ??= event.error.message;
+  } else if (event.type === 'error') {
+    session.failure ??= event.message;
+  } else if (event.type === 'item.started' || event.type === 'item.completed') {
+    const { item } = event;
+    if (CODEX_TOOLS.has(item.type) && !session.tools.has(item.id)) {
+      session.toolCalls += 1;
+      session.tools.set(item.id, item.type);
+      log.event('tool', { tool: item.type, command: item.command });
+    }
+    if (event.type === 'item.completed' && item.type === 'agent_message') {
+      session.text = item.text ?? '';
+    } else if (
+      event.type === 'item.completed' &&
+      CODEX_TOOLS.has(item.type) &&
+      CODEX_TOOL_FAILURES.has(item.status ?? '')
+    ) {
+      log.event('tool.error', { tool: item.type });
+    }
   }
 }
 

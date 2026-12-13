@@ -13,8 +13,9 @@ import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
 import { isRecord } from './records.mts';
+import { oneOf } from './text.mts';
 
-export const CLIS = ['claude', 'pi'] as const;
+export const CLIS = ['claude', 'pi', 'codex'] as const;
 
 export type Cli = (typeof CLIS)[number];
 
@@ -277,7 +278,7 @@ function parseConfig(value: unknown): Config {
 function cliName(value: unknown): Cli {
   const found = CLIS.find((cli) => cli === value);
   if (found === undefined) {
-    throw new Error(`${CONFIG_FILE}: cli must be ${CLIS.join(' or ')}.`);
+    throw new Error(`${CONFIG_FILE}: cli must be ${oneOf(CLIS)}.`);
   }
   return found;
 }

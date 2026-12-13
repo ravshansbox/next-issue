@@ -1329,10 +1329,10 @@ test('a user who runs start --cli pi gets the run started with the CLI pi', asyn
 
 test('a user who runs start with --cli and no value or another value sees an error and exit code 1', async (t) => {
   const root = await repository(ORIGIN);
-  for (const args of [['--cli'], ['--cli', 'codex']]) {
+  for (const args of [['--cli'], ['--cli', 'gemini']]) {
     const started = startCommand(t, root, args);
     assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /`--cli` takes `claude` or `pi`/);
+    assert.match(started.stderr(), /`--cli` takes `claude`, `pi` or `codex`/);
   }
 });
 
