@@ -170,7 +170,7 @@ test('a user who passes --scope to another command gets an error that says it be
   }
 });
 
-test('a user who passes --cli claude, pi, codex or omp to start gets a run with that CLI, and with no --cli gets none', () => {
+test('a user who passes --cli pi, omp, claude or codex to start gets a run with that CLI, and with no --cli gets none', () => {
   assert.equal(parseArgs(['start', '--cli', 'pi']).cli, 'pi');
   assert.equal(parseArgs(['start', '--cli', 'claude']).cli, 'claude');
   assert.equal(parseArgs(['start', '--cli', 'codex']).cli, 'codex');
@@ -178,12 +178,12 @@ test('a user who passes --cli claude, pi, codex or omp to start gets a run with 
   assert.equal(parseArgs(['start']).cli, undefined);
 });
 
-test('a user who passes --cli with no value or another value gets an error that says it takes claude, pi, codex or omp', () => {
+test('a user who passes --cli with no value or another value gets an error that says it takes pi, omp, claude or codex', () => {
   for (const argv of [
     ['start', '--cli'],
     ['start', '--cli', 'gemini'],
   ]) {
-    assert.throws(() => parseArgs(argv), /^Error: `--cli` takes `claude`, `pi`, `codex` or `omp`$/);
+    assert.throws(() => parseArgs(argv), /^Error: `--cli` takes `pi`, `omp`, `claude` or `codex`$/);
   }
 });
 
