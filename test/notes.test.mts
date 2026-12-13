@@ -85,6 +85,36 @@ test('every agent gets the whole notes file and no word of a cap when the file i
   assert.equal(await readFile(path, 'utf8'), LONG_NOTES);
 });
 
+test('every agent gets the whole notes file and no word of a cap when the file is as long as notesMaxChars once white space at its end is left out', async (t) => {
+  const target = await harness(t, {
+    config: { notesMaxChars: LONG_NOTES.trimEnd().length },
+    verdicts: [changes('Rename it.'), APPROVE],
+  });
+  await writeNotes(target.context.repo.root, `${LONG_NOTES}\n  \n`);
+  await target.run();
+  await hunt(target.context, 1);
+  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
+  for (const entry of target.prompts) {
+    assert.equal(sharedNotes(entry.prompt), LONG_NOTES.trim(), entry.role);
+    assert.doesNotMatch(entry.prompt, /longer than|only its end is shown|[Ss]horten/, entry.role);
+  }
+});
+
+test('the implementer gets only the end of the notes, the line that says so and the request to shorten them when the file is one character longer than notesMaxChars once white space at its end is left out', async (t) => {
+  const maxChars = LONG_NOTES.trimEnd().length - 1;
+  const target = await harness(t, { config: { notesMaxChars: maxChars } });
+  const path = await writeNotes(target.context.repo.root, LONG_NOTES);
+  await target.run();
+  const prompt = target.prompts[0]!.prompt;
+  assert.equal(sharedNotes(prompt), `${MIDDLE_NOTE}\n${NEW_NOTE}`);
+  assert.ok(
+    prompt.includes(
+      `The notes file is longer than ${maxChars} characters, so only its end is shown.`,
+    ),
+  );
+  assert.ok(prompt.includes(`shorten ${path} to at most ${maxChars} characters`));
+});
+
 test('every agent gets only the end of a notes file longer than notesMaxChars, from the start of a line, and a line that says so', async (t) => {
   const target = await harness(t, {
     config: { notesMaxChars: CUT_INSIDE_MIDDLE_NOTE },

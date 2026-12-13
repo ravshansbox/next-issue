@@ -144,7 +144,7 @@ export function notesBlock(
   maxChars: number,
 ): string {
   const whole = notes ?? '';
-  const tooLong = whole.length > maxChars;
+  const tooLong = whole.trimEnd().length > maxChars;
   const kept = keepLastLines(whole, maxChars).trim();
   return paragraphs([
     kept === ''
