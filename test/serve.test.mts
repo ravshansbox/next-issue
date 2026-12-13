@@ -9,19 +9,31 @@ import { createConnection, Server } from 'node:net';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { onStop } from '../src/shared/children.mts';
+import type { Clock } from '../src/shared/durations.mts';
 import { run, type RunResult } from '../src/shared/exec.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import { lock, processStart } from '../src/shared/lock.mts';
 import { startWorker } from '../src/worker/serve.mts';
+import { watchIssues } from '../src/worker/watch.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { WebSocket } from 'ws';
+import { fakeClock } from './fake-clock.mts';
 import { fullDisk } from './full-disk.mts';
+import { sleep } from './helpers.mts';
 import { issue, report } from './loop-harness.mts';
 import { tempDir } from './temp-dir.mts';
-import { connect, fakeRegistry, fakeRuns, http, runsOf, worker } from './worker-harness.mts';
+import {
+  type Client,
+  connect,
+  fakeRegistry,
+  fakeRuns,
+  http,
+  runsOf,
+  worker,
+} from './worker-harness.mts';
 
 const SERVE = new URL('../src/worker/serve.mts', import.meta.url).href;
 
@@ -1439,6 +1451,135 @@ test('a person who turns watching off on a run that stops because npm serves a n
   assert.equal(ended.type === 'runs' && ended.runs['/repo']!.upgrade, undefined);
   assert.deepEqual(processed, [1, 2]);
   await started.closed;
+});
+
+async function clockedWorker(t: TestContext, registry: string, clock: Clock) {
+  const fake = fakeRuns();
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const started = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath: join(dir, 'w.lock'),
+    version: '2.0.0',
+    runRepo: (root, args, controls) => fake.runRepo(root, args, controls),
+    registry,
+    npmClock: clock,
+  });
+  assert.ok(started);
+  t.after(() => started.close());
+  return { fake, socketPath };
+}
+
+test('a watching run asks npm for the latest version at the start of a pass only when the last check, of a pass or a claim, is over an hour old', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.0.0' });
+  const clock = fakeClock();
+  const { fake, socketPath } = await clockedWorker(t, registry.url, clock);
+  const runRepo = fake.runRepo;
+  const asks: number[] = [];
+  let reads = 0;
+  let waits = 0;
+  let client: Client;
+  fake.runRepo = (root, args, controls) => {
+    void runRepo(root, args, controls);
+    return watchIssues({
+      issues: async () => {
+        reads += 1;
+        return reads === 2 ? [issue(1)] : [];
+      },
+      process: async (target) => report(target.number, 'done'),
+      stop: controls.interrupts.afterIssue,
+      beforeClaim: controls.beforeClaim,
+      beforePass: controls.beforePass,
+      wait: async (_minutes, woken) => {
+        asks.push(registry.asked());
+        clock.time += [45, 30, 35][Math.min(waits, 2)] * 60_000;
+        waits += 1;
+        if (asks.length >= 4) {
+          client.send({ type: 'stop', root: '/repo' });
+          while (!controls.interrupts.afterIssue()) {
+            await sleep(10);
+          }
+          return false;
+        }
+        return controls.interrupts.sleep(0, woken);
+      },
+      passEnd: async () => undefined,
+      unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
+      watching: controls.watching,
+    }).then(() => 0);
+  };
+  client = await connect(t, socketPath);
+  client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
+  await client.next((value) => value.type === 'end');
+  assert.deepEqual(asks, [1, 2, 2, 3]);
+});
+
+test('a watching run asks npm for the latest version at the start of a pass only when the last check, of a pass or a hunt, is over an hour old', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.0.0' });
+  const clock = fakeClock();
+  const { fake, socketPath } = await clockedWorker(t, registry.url, clock);
+  const runRepo = fake.runRepo;
+  const asks: number[] = [];
+  let waits = 0;
+  let hunted: () => void = () => undefined;
+  const firstHunt = new Promise<void>((resolve) => {
+    hunted = resolve;
+  });
+  let client: Client;
+  fake.runRepo = (root, args, controls) => {
+    void runRepo(root, args, controls);
+    return watchIssues({
+      issues: async () => [],
+      process: async () => {
+        throw new Error('no issue to process');
+      },
+      stop: controls.interrupts.afterIssue,
+      beforeHunt: controls.beforeHunt,
+      beforePass: controls.beforePass,
+      hunter: {
+        cap: 1,
+        ready: async () => [],
+        hunt: async () => {
+          hunted();
+          return false;
+        },
+        wait: (_minutes, signal) =>
+          new Promise((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          ),
+      },
+      hunting: controls.hunting,
+      watching: controls.watching,
+      wait: async (_minutes, woken) => {
+        asks.push(registry.asked());
+        clock.time += [70, 30, 40][Math.min(waits, 2)] * 60_000;
+        waits += 1;
+        if (waits === 1) {
+          client.send({ type: 'hunt', root: '/repo', on: true });
+          await firstHunt;
+        }
+        if (asks.length >= 4) {
+          client.send({ type: 'stop', root: '/repo' });
+          while (!controls.interrupts.afterIssue()) {
+            await sleep(10);
+          }
+          return false;
+        }
+        return controls.interrupts.sleep(0, woken);
+      },
+      passEnd: async () => undefined,
+      unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
+    }).then(() => 0);
+  };
+  client = await connect(t, socketPath);
+  client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
+  await client.next((value) => value.type === 'end');
+  assert.deepEqual(asks, [1, 2, 2, 3]);
 });
 
 type PassAfterUpgrade = {

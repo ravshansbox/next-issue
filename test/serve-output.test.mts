@@ -236,7 +236,7 @@ test('a client of a run whose summary is larger than 64 KiB gets the whole summa
   assert.deepEqual(end, { type: 'end', root, code: 0, summary });
 });
 
-test('a client whose run is about to claim an issue while npm serves a newer next-issue sees the run claim nothing and stop for an upgrade to that version, even with watching off', async (t) => {
+test('a client whose run starts a pass while npm serves a newer next-issue sees the run claim nothing and stop for an upgrade to that version, even with watching off', async (t) => {
   const registry = await fakeRegistry(t, { version: '2.1.0' });
   const { root, client } = await repoWorker(t, WORKING_GH, registry.url);
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
@@ -268,7 +268,7 @@ for (const [answer, what] of [
       end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
       [[1, 'skipped']],
     );
-    assert.equal(registry.asked(), 1);
+    assert.equal(registry.asked(), 2);
   });
 }
 
@@ -288,7 +288,7 @@ test('a client whose run is about to claim an issue while npm serves a newer nex
     end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
     [[1, 'skipped']],
   );
-  assert.deepEqual(checked, ['2.1.0']);
+  assert.deepEqual(checked, ['2.1.0', '2.1.0']);
 });
 
 test('a client whose run is about to claim an issue while npm cannot be reached sees the run claim the issue as before', async (t) => {

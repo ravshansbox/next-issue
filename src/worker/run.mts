@@ -35,6 +35,7 @@ export type RunControls = {
   lookNow?: () => AbortSignal;
   beforeClaim?: () => Promise<void>;
   beforeHunt?: () => Promise<void>;
+  beforePass?: () => Promise<void>;
   onHunter?: (busy: () => boolean) => void;
 };
 
@@ -129,6 +130,7 @@ export function watchRun(
     watching: controls.watching,
     lookNow: controls.lookNow,
     beforeHunt: controls.beforeHunt,
+    beforePass: controls.beforePass,
   });
 }
 

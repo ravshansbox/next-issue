@@ -383,6 +383,27 @@ function huntingRun(fake: ReturnType<typeof fakeRuns>): {
   return { hunts: () => hunts, hunted: firstHunt };
 }
 
+function watchingRun(fake: ReturnType<typeof fakeRuns>): void {
+  const runRepo = fake.runRepo;
+  fake.runRepo = (root, args, controls) => {
+    void runRepo(root, args, controls);
+    return watchIssues({
+      issues: async () => [],
+      process: async () => {
+        throw new Error('no issue to process');
+      },
+      stop: controls.interrupts.afterIssue,
+      wait: (minutes, woken) => controls.interrupts.sleep(minutes * 60_000, woken),
+      passEnd: async () => undefined,
+      unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
+      watching: controls.watching,
+      beforePass: controls.beforePass,
+    }).then(() => 0);
+  };
+}
+
 test('a hunting run with no ready issues that is about to hunt while npm serves a newer next-issue starts no hunt, stops for an upgrade that resumes, and comes back on the newer worker with hunting on', async (t) => {
   const registry = await fakeRegistry(t, { version: '2.1.0' });
   const { root, fake, started, socketPath } = await oldWorker(t, {
@@ -405,6 +426,32 @@ test('a hunting run with no ready issues that is about to hunt while npm serves 
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
   assert.equal(resumed?.status, 'running');
   assert.equal(resumed?.hunting, true);
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(root, value)?.status === 'stopped');
+});
+
+test('a watching run with no open issues and hunting off that starts a pass while npm serves a newer next-issue stops for an upgrade that resumes, and comes back on the newer worker with watching on and hunting off', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.1.0' });
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    registry: registry.url,
+    successorLaunch: (version) => ({ command: process.execPath, args: [SUCCESSOR, version] }),
+  });
+  watchingRun(fake);
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  const asked = await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  assert.deepEqual(runOf(root, asked)?.upgrade, { from: '2.0.0', to: '2.1.0', resumes: true });
+  await client.close();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.1.0',
+  });
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  assert.equal(resumed?.status, 'running');
+  assert.equal(resumed?.watching, true);
+  assert.equal(resumed?.hunting, false);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });

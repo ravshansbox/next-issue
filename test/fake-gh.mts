@@ -46,6 +46,7 @@ export async function baseGh(): Promise<void> {
   const dir = await tempDir();
   await writeFile(join(dir, 'gh-raw'), BASE_GH);
   await writeFile(join(dir, 'gh'), JQ_WRAPPER, { mode: 0o755 });
+  await writeFile(join(dir, 'npx'), FAILING_NPX, { mode: 0o755 });
   process.env.PATH = `${dir}:${process.env.PATH}`;
 }
 
@@ -54,4 +55,9 @@ case "$1 $2" in
   "repo view") echo '{"defaultBranchRef":{"name":"main"}}' ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
+`;
+
+const FAILING_NPX = `#!/bin/sh
+echo "npx is unavailable in this test" >&2
+exit 1
 `;

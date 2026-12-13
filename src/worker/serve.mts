@@ -76,6 +76,7 @@ type WorkerOptions = {
   registry?: string;
   successorLaunch?: (version: string) => Launch;
   successorClock?: Clock;
+  npmClock?: Clock;
   versionCheck?: (version: string) => Launch;
   log?: (text: string) => void;
 };
@@ -85,6 +86,7 @@ const IDLE_MS = 30_000;
 const END_SEND_MS = 5_000;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const VERSION_CHECK_MS = 120_000;
+const NPM_CHECK_MS = 60 * 60_000;
 
 export async function startWorker(options: WorkerOptions): Promise<Worker | undefined> {
   checkSocketPath(options.socketPath);
@@ -199,7 +201,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
   };
 
+  let npmCheckedAt: number | undefined;
+  const npmNow = options.npmClock?.now ?? Date.now;
   const upgradeToLatest = async (run: Run): Promise<void> => {
+    npmCheckedAt = npmNow();
     const latest = await latestVersion(options.registry ?? NPM_LATEST);
     if (latest === undefined || !isNewer(latest, options.version)) {
       return;
@@ -213,6 +218,11 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     upgradeBetweenIssues(run, true);
   };
+
+  const upgradeToLatestAfterAnHour = (run: Run): Promise<void> =>
+    npmCheckedAt !== undefined && npmNow() - npmCheckedAt < NPM_CHECK_MS
+      ? Promise.resolve()
+      : upgradeToLatest(run);
 
   const joinGoing = (socket: Peer, refuse: Refuse, run: Run, argv: string[], id?: string): void => {
     let refusal: string | undefined;
@@ -271,6 +281,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
         ...runControls(run, update),
         beforeClaim: () => upgradeToLatest(run),
         beforeHunt: () => upgradeToLatest(run),
+        beforePass: () => upgradeToLatestAfterAnHour(run),
         print: args.watch
           ? async (pass) =>
               sendAll(sockets, { type: 'pass', root, summary: pass }, maxBufferedBytes)

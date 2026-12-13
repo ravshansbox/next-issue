@@ -22,6 +22,7 @@ export type Watch = Loop & {
   watching?: Switch;
   lookNow?: () => AbortSignal;
   beforeHunt?: () => Promise<void>;
+  beforePass?: () => Promise<void>;
 };
 
 const BACK_OFF_MINUTES = [1, 2, 3, 5, 10];
@@ -126,6 +127,7 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
   let callsAtLastFailure: number | undefined;
   const watching = (): boolean => watch.watching?.on() ?? true;
   for (;;) {
+    await watch.beforePass?.();
     const crashes: Array<{ issue: number; failure: unknown }> = [];
     const pass = await runIssues(
       {
