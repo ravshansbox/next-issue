@@ -29,7 +29,7 @@ A person approves each issue before the claim, or each change before it lands.
 
 Option A.
 
-- Writing or approving an issue is the human step. Everything from the claim to a closed issue is the harness's. People come back only on a hand-over (ADR 5).
+- Stating the problem and making its decisions is the human step. The `create-issue` skill writes the issue. Everything from the claim to a closed issue is the harness's. People come back only on a hand-over (ADR 5).
 - A human gate may exist only as an opt-in that is off by default and adds no complexity to the default path.
 
 ### Recommended setup
