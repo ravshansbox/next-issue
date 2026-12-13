@@ -2,7 +2,7 @@
 
 ## Status
 
-Replaced by [ADR 10](0010-claude-code-and-pi.md).
+Replaced by [ADR 10](0010-agent-clis.md).
 
 ## Context
 

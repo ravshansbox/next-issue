@@ -193,3 +193,28 @@ export async function fakeClaudeForPi(steps: Step[]) {
     },
   };
 }
+
+export async function fakeClaudeForOmp(steps: Step[]) {
+  const fake = await fakeClaude(steps);
+  const agentDir = join(fake.root, '.omp-agent');
+  await mkdir(agentDir);
+  const { name, cwd, prompt, profile } = fake.request;
+  return {
+    ...fake,
+    agentDir,
+    request: {
+      name,
+      cwd,
+      prompt,
+      profile,
+      cli: 'omp' as const,
+      runtime: {
+        env: {
+          ANTHROPIC_API_KEY: 'test',
+          ANTHROPIC_BASE_URL: fake.request.runtime.env.ANTHROPIC_BASE_URL,
+          PI_CODING_AGENT_DIR: agentDir,
+        },
+      },
+    },
+  };
+}

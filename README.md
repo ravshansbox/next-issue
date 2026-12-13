@@ -1,6 +1,6 @@
 # next-issue
 
-A small harness that works through the open issues of a GitHub repository with the pi, Claude Code or Codex CLI you have installed. Run it inside a git repository.
+A small harness that works through the open issues of a GitHub repository with the pi, Claude Code, Codex CLI or omp you have installed. Run it inside a git repository.
 
 ## Overview
 
@@ -32,7 +32,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`, or omp, set up with a model provider, with `cli` set to `omp`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
@@ -44,7 +44,7 @@ Give an issue the `status:todo` label to have it picked up. See [Issue format](h
 
 ### Skills
 
-`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It asks whether to install them for your user or for the project; `--scope user|project` answers in advance. In a repository that tracks files in `.claude/skills/`, use `--scope user`, since project skills do not load in its linked worktrees. `start` updates an outdated copy and installs a missing skill for the project. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
+`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and omp and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It asks whether to install them for your user or for the project; `--scope user|project` answers in advance. In a repository that tracks files in `.claude/skills/`, use `--scope user`, since project skills do not load in its linked worktrees. `start` updates an outdated copy and installs a missing skill for the project. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
 
 ## Configuration
 
@@ -56,52 +56,52 @@ npx -y next-issue@latest init
 
 It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests answers from it and the scripts, except for `format`), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. To read or change one key, use `get` and `set`. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
 
-| Field                   | Default         | Effect                                                                      |
-| ----------------------- | --------------- | --------------------------------------------------------------------------- |
-| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                |
-| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                      |
-| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                    |
-| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                       |
-| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                           |
-| `cli`                   | `pi`            | What runs the agents: `claude` (Claude Code), `pi` or `codex` (Codex CLI)   |
-| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `test`        |
-| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                     |
-| `concurrency`           | `1`             | The most issues that an agent works on at the same time                     |
-| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                      |
-| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                 |
-| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts             |
-| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                        |
-| `issueLimit`            | `100`           | The most open issues to read, oldest first                                  |
-| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                |
-| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"` |
-| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                   |
-| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                        |
-| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped        |
-| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                      |
-| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                          |
-| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                     |
-| `remote`                | `origin`        | The git remote for the repository and the branches                          |
-| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                             |
+| Field                   | Default         | Effect                                                                           |
+| ----------------------- | --------------- | -------------------------------------------------------------------------------- |
+| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                     |
+| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                           |
+| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                         |
+| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                            |
+| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                |
+| `cli`                   | `pi`            | What runs the agents: `claude` (Claude Code), `pi`, `codex` (Codex CLI) or `omp` |
+| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `test`             |
+| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                          |
+| `concurrency`           | `1`             | The most issues that an agent works on at the same time                          |
+| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                           |
+| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                      |
+| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts                  |
+| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                             |
+| `issueLimit`            | `100`           | The most open issues to read, oldest first                                       |
+| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                     |
+| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`      |
+| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                        |
+| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                             |
+| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped             |
+| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                           |
+| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                               |
+| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                          |
+| `remote`                | `origin`        | The git remote for the repository and the branches                               |
+| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                  |
 
 ## Commands and options
 
-| Argument                  | Effect                                                                                         |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `start`                   | Start a run: claim issues, fix them and push them to the base branch                           |
-| `watch on\|off`           | Switch watching of the going run                                                               |
-| `hunt on\|off`            | Switch hunting of the going run                                                                |
-| `init`                    | Ask for the commands, write the config file with them and the defaults, and install the skills |
-| `stop`                    | Stop the going run after its current issues                                                    |
-| `status`                  | Show the versions, the going run and the waiting and running issues                            |
-| `logs`                    | Show the latest run log and follow it                                                          |
-| `get [key]`               | Print the value of a config key, such as `labels.ready`, or the whole config                   |
-| `set <key> <value>`       | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
-| `--watch on\|off`         | With `start`: read the open issues again after each pass. On by default                        |
-| `--hunt on\|off`          | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli claude\|pi\|codex` | With `start`: run this run with Claude Code, pi or Codex CLI, whatever the config says         |
-| `--scope user\|project`   | With `init`: install for the user (`~/.claude/skills/` and `~/.agents/skills/`) or the project |
-| `--help`                  | Show the option list                                                                           |
-| `--version`               | Show the next-issue version                                                                    |
+| Argument                       | Effect                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `start`                        | Start a run: claim issues, fix them and push them to the base branch                           |
+| `watch on\|off`                | Switch watching of the going run                                                               |
+| `hunt on\|off`                 | Switch hunting of the going run                                                                |
+| `init`                         | Ask for the commands, write the config file with them and the defaults, and install the skills |
+| `stop`                         | Stop the going run after its current issues                                                    |
+| `status`                       | Show the versions, the going run and the waiting and running issues                            |
+| `logs`                         | Show the latest run log and follow it                                                          |
+| `get [key]`                    | Print the value of a config key, such as `labels.ready`, or the whole config                   |
+| `set <key> <value>`            | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
+| `--watch on\|off`              | With `start`: read the open issues again after each pass. On by default                        |
+| `--hunt on\|off`               | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
+| `--cli claude\|pi\|codex\|omp` | With `start`: run this run with Claude Code, pi, Codex CLI or omp, whatever the config says    |
+| `--scope user\|project`        | With `init`: install for the user (`~/.claude/skills/` and `~/.agents/skills/`) or the project |
+| `--help`                       | Show the option list                                                                           |
+| `--version`                    | Show the next-issue version                                                                    |
 
 See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
 

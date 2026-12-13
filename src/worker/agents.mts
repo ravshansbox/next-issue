@@ -161,6 +161,8 @@ const PI_TOOLS: Record<string, string> = {
   Edit: 'edit',
 };
 
+const OMP_READ_ONLY_TOOLS = ['read', 'bash', 'grep', 'glob'];
+
 type CodexItem = {
   id: string;
   type: string;
@@ -209,6 +211,11 @@ const ENGINES: Record<Cli, Engine> = {
   pi: {
     command: 'pi',
     arguments: piArguments,
+    observe: (log, session, message, cwd) => observePi(log, session, message as PiEvent, cwd),
+  },
+  omp: {
+    command: 'omp',
+    arguments: ompArguments,
     observe: (log, session, message, cwd) => observePi(log, session, message as PiEvent, cwd),
   },
   codex: {
@@ -348,6 +355,17 @@ function piArguments(request: AgentRequest): string[] {
     'json',
     '--no-session',
     ...(excluded.length === 0 ? [] : ['--exclude-tools', excluded.join(',')]),
+    ...(request.model === undefined ? [] : ['--model', request.model]),
+  ];
+}
+
+function ompArguments(request: AgentRequest): string[] {
+  return [
+    '--mode',
+    'json',
+    '--no-session',
+    '--no-title',
+    ...(request.profile.readOnly ? ['--tools', OMP_READ_ONLY_TOOLS.join(',')] : []),
     ...(request.model === undefined ? [] : ['--model', request.model]),
   ];
 }

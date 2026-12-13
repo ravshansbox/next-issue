@@ -1,0 +1,37 @@
+# 10. Agent CLIs chosen by cli
+
+## Status
+
+Accepted. Replaces ADR 1.
+
+## Context
+
+ADR 1 chose Claude Code only. Users want to run the agents with the agent CLI they already have, so that they keep its model providers.
+
+## Options
+
+### A. Claude Code only
+
+- Pro: one engine to build and test.
+- Con: users of other agent CLIs must use Claude Code.
+
+### B. Several agent CLIs, chosen by `cli`
+
+- Pro: users keep their CLI.
+- Con: agent runs, tool names and failures differ per engine, so each needs its own parsing and tests.
+
+## Decision
+
+Option B. The worker runs its agents with the installed CLI chosen by `cli` in `.next-issue/config.json` (`pi` by default) or `start --cli` for one run, in its headless JSON mode. One `models` block applies to whichever CLI runs. [Behaviour](../behaviour.md#requirements) lists the supported CLIs.
+
+## Consequences
+
+- A user needs one of the supported CLIs, set up and logged in.
+- A pi, Codex or omp failure is an ordinary agent failure: none gives an account error code that the harness reads, so it gets no wait-and-retry.
+- `init` and `start` install the `create-issue` and `answer-hand-over` skills in `.agents/skills` as well as `.claude/skills`, so pi and Codex find them too; omp reads `.claude/skills`.
+- Every CLI runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach the agents; the prompts tell the agents not to use them.
+- The Codex implementer and fixer run with no sandbox and no approvals; the Codex reviewer and hunter run in the `read-only` sandbox, which also blocks the network, so a check that writes files fails for them and the Codex hunter cannot run `gh` to file issues.
+- omp cannot exclude tools, so its reviewer and hunter get the allowlist `--tools read,bash,grep,glob`; omp exits with an error when its settings switch one of these off.
+- omp writes the same JSON events as pi, so one parser reads both.
+- A going run keeps its CLI; `start --cli <other>` refuses.
+- Tests run the real pi and the real omp against a fake Anthropic API and the real Codex against a fake OpenAI Responses API; CI installs all three.
