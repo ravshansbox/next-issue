@@ -153,10 +153,15 @@ export function statusInWorker(root: string): Promise<string> {
   );
 }
 
-export function statusText(cliVersion: string, workerVersion: string, progress: Progress): string {
+export function statusText(
+  clientVersion: string,
+  workerVersion: string,
+  progress: Progress,
+): string {
   const hunting = onOffText(progress.hunting);
   const lines = [
-    `cli: ${cliVersion}`,
+    `client: ${clientVersion}`,
+    ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     `worker: ${workerVersion}`,
     `state: ${progress.status}`,
     `watching: ${onOffText(progress.watching)}`,

@@ -798,12 +798,12 @@ test('a user who runs stop with no worker or no run going sees that no run is go
   assert.equal(fake.calls.length, 0);
 });
 
-test('a user who runs status with a run going sees the cli version, the worker version, its state, watching, hunting and each running issue with its step on lines of their own, exit code 0 and the run unchanged', async (t) => {
+test('a user who runs status with a run going sees the client version, the agent CLI, the worker version, its state, watching, hunting and each running issue with its step on lines of their own, exit code 0 and the run unchanged', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const other = await connect(t, workerPaths(root).socketPath);
-  other.send({ type: 'start', root, args: ['--hunt', 'on'] });
+  other.send({ type: 'start', root, args: ['--hunt', 'on', '--cli', 'omp'] });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
   const controls = fake.controls();
   controls.onEvent!({ kind: 'issue.start', issue: 624 });
@@ -817,7 +817,8 @@ test('a user who runs status with a run going sees the cli version, the worker v
   assert.equal(
     status.stdout(),
     [
-      `cli: ${await packageVersion()}`,
+      `client: ${await packageVersion()}`,
+      'cli: omp',
       `worker: ${await packageVersion()}`,
       'state: running',
       'watching: on',
@@ -832,6 +833,27 @@ test('a user who runs status with a run going sees the cli version, the worker v
   assert.equal(controls.interrupts.afterIssue(), false);
   assert.equal(controls.hunting?.on(), true);
   assert.equal(controls.watching?.on(), true);
+  fake.finish();
+});
+
+test('a user who runs status before a run started without --cli reads its config sees no cli line, and the agent CLI of the config once the run reads it', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, other } = await goingRun(t, root);
+  const status = async (): Promise<string> => {
+    const shown = cliCommand(t, root, ['status']);
+    assert.equal(await shown.exited, 0, shown.stderr());
+    return shown.stdout().split('\n').slice(0, 3).join('\n');
+  };
+  const version = await packageVersion();
+  assert.equal(await status(), `client: ${version}\nworker: ${version}\nstate: running`);
+  fake.controls().onEvent!({
+    kind: 'run.start',
+    cli: 'claude',
+    log: join(root, 'run.jsonl'),
+    runId: 'r',
+  });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.cli === 'claude');
+  assert.equal(await status(), `client: ${version}\ncli: claude\nworker: ${version}`);
   fake.finish();
 });
 
@@ -854,7 +876,7 @@ test('a user who runs status while two issues wait for a person sees them on one
   assert.equal(
     status.stdout(),
     [
-      `cli: ${await packageVersion()}`,
+      `client: ${await packageVersion()}`,
       `worker: ${await packageVersion()}`,
       'state: running',
       'watching: on',
@@ -976,7 +998,7 @@ test('a user who runs status while the run stops for an upgrade sees the state s
   assert.equal(
     status.stdout(),
     [
-      `cli: ${await packageVersion()}`,
+      `client: ${await packageVersion()}`,
       'worker: 0.0.0-old',
       'state: stopping',
       'watching: on',
@@ -1064,7 +1086,7 @@ test('a user who runs start while an older worker has a watch run going sees the
     withoutSetupNotes(started.stderr()),
     [
       'a run is going already',
-      `cli: ${version}`,
+      `client: ${version}`,
       'worker: 0.0.0-old',
       'state: stopping',
       'watching: on',
@@ -1106,7 +1128,7 @@ async function statusLines(
 ): Promise<string> {
   return [
     'a run is going already',
-    `cli: ${await packageVersion()}`,
+    `client: ${await packageVersion()}`,
     `worker: ${worker}`,
     'state: running',
     `watching: ${watching}`,

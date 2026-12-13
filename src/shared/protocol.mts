@@ -1,3 +1,4 @@
+import type { Cli } from './config.mts';
 import type { RunSummary } from './summary.mts';
 
 export type RunStatus = 'running' | 'stopping' | 'finished' | 'stopped' | 'failed';
@@ -16,6 +17,7 @@ export type Progress = {
   hunting: boolean;
   hunt?: boolean;
   watching?: boolean;
+  cli?: Cli;
   waiting?: number[];
   upgrade?: Upgrade;
   error?: string;

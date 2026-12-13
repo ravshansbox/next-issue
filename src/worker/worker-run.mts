@@ -1,4 +1,4 @@
-import { type Cli, CLIS } from '../shared/config.mts';
+import type { Cli } from '../shared/config.mts';
 import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
 import { type Toggle, onOff } from './switch.mts';
@@ -26,7 +26,6 @@ export type Run = {
   watching: Toggle;
   hunting: Toggle;
   log?: { file: string; runId: string };
-  cli?: Cli;
 };
 
 export function newRun(progress: Progress): Run {
@@ -82,11 +81,12 @@ export function joinRun(
   if (run.stoppedByPerson === true) {
     return 'the run is stopping';
   }
-  if (given.cli !== undefined && run.cli === undefined) {
+  const { cli } = run.progress;
+  if (given.cli !== undefined && cli === undefined) {
     return 'the run has not read its CLI yet, try again soon';
   }
-  if (given.cli !== undefined && given.cli !== run.cli) {
-    return `the run uses the CLI ${run.cli}`;
+  if (given.cli !== undefined && given.cli !== cli) {
+    return `the run uses the CLI ${cli}`;
   }
   if (given.watch !== undefined) {
     setWatching(run, given.watch);
@@ -200,7 +200,6 @@ export function runControls(run: Run, update: (next: Progress) => void): RunCont
     onEvent: (record) => {
       if (record['kind'] === 'run.start') {
         run.log = { file: String(record['log']), runId: String(record['runId']) };
-        run.cli = CLIS.find((cli) => cli === record['cli']);
       }
       update(applyEvent(run.progress, record));
     },

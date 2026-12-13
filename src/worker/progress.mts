@@ -1,3 +1,4 @@
+import { CLIS } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import type { IssueStep, Progress, RunningIssue } from '../shared/protocol.mts';
 import type { Fields } from '../shared/render.mts';
@@ -17,6 +18,9 @@ export function startProgress(hunting = false): Progress {
 
 export function applyEvent(progress: Progress, record: Fields): Progress {
   const kind = record['kind'];
+  if (kind === 'run.start') {
+    return { ...progress, cli: CLIS.find((cli) => cli === record['cli']) };
+  }
   if (kind === 'issues.fail') {
     return { ...progress, error: String(record['error']) };
   }
