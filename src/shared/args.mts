@@ -75,7 +75,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
                     run the agents with pi, omp, Claude Code or Codex CLI for this run (default: cli in ${CONFIG_FILE}, else pi)
   watch on|off      switch watching of the going run; off also turns hunting off
   hunt on|off       switch hunting of the going run; on also turns watching on
-  init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills; run it again after an upgrade
+  init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills
     --scope user|project
                     user: in ~/.claude/skills; project: in .claude/skills of the main worktree (asks when not given)
   stop              stop the going run after its current issues

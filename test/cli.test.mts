@@ -849,6 +849,11 @@ test('a user who runs --help does not see the internal serve command', async () 
   assert.doesNotMatch(stdout, /serve/);
 });
 
+test('a user who runs --help is not told to run init again after an upgrade, since init replaces the cli, labels, remote and ignoredChecks they set with the defaults', async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
+  assert.doesNotMatch(stdout, /^ {2}init .*again after an upgrade/m);
+});
+
 function cliFails(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
