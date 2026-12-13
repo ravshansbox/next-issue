@@ -312,3 +312,151 @@ test('a user who runs init with their own worktree .worktrees/42 keeps it on bra
   assert.doesNotMatch(stdout, /removed old worktree|could not remove/);
   assert.ok(!stdout.includes(path));
 });
+
+async function packageRepository(fields: object, lockfiles: string[] = []): Promise<string> {
+  const root = await repository();
+  await writeFile(join(root, 'package.json'), JSON.stringify(fields));
+  for (const lockfile of lockfiles) {
+    await writeFile(join(root, lockfile), '');
+  }
+  return root;
+}
+
+const ALL_SCRIPTS = { format: 'x', typecheck: 'x', lint: 'x', test: 'x' };
+
+async function writtenCommands(root: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands;
+}
+
+async function assertFailsUnwritten(
+  root: string,
+  home: string,
+  input: string,
+  error: RegExp,
+): Promise<void> {
+  await assert.rejects(
+    init(root, home, ['--scope', 'user'], input),
+    (failure: { code: number; stderr: string }) => {
+      assert.equal(failure.code, 1);
+      assert.match(failure.stderr, error);
+      return true;
+    },
+  );
+  assert.deepEqual(await writtenCommands(root), COMMANDS);
+  assert.deepEqual(await readdir(home), []);
+}
+
+test('a user whose package.json names pnpm in packageManager and has the four scripts runs init, accepts every prefill with Enter and gets the pnpm commands in the config file', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({ packageManager: 'pnpm@9.1.0', scripts: ALL_SCRIPTS }, [
+    'package-lock.json',
+  ]);
+  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+  assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[pnpm\]/);
+  assert.match(stdout, /\(lint\) \[pnpm run lint\]/);
+  assert.deepEqual(await writtenCommands(root), {
+    setup: 'pnpm install',
+    format: 'pnpm run format',
+    typecheck: 'pnpm run typecheck',
+    lint: 'pnpm run lint',
+    test: 'pnpm run test',
+  });
+});
+
+test('a user with a single lockfile and no packageManager field runs init and sees the package manager of that lockfile as the prefill, which an empty answer picks', async () => {
+  for (const [lockfile, manager] of [
+    ['yarn.lock', 'yarn'],
+    ['bun.lock', 'bun'],
+    ['bun.lockb', 'bun'],
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['package-lock.json', 'npm'],
+  ] as const) {
+    const home = await tempDir();
+    const root = await packageRepository({ scripts: ALL_SCRIPTS }, [lockfile]);
+    const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+    assert.match(stdout, new RegExp(`\\(npm/pnpm/yarn/bun\\) \\[${manager}\\]`));
+    assert.deepEqual(await writtenCommands(root), {
+      setup: `${manager} install`,
+      format: `${manager} run format`,
+      typecheck: `${manager} run typecheck`,
+      lint: `${manager} run lint`,
+      test: `${manager} run test`,
+    });
+  }
+});
+
+test('a user with a package.json, no lockfile and no packageManager field runs init and sees npm as the package manager prefill', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({ scripts: ALL_SCRIPTS });
+  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+  assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[npm\]/);
+  assert.equal(((await writtenCommands(root)) as { setup: string }).setup, 'npm install');
+});
+
+test('a user with package-lock.json and yarn.lock and no packageManager field runs init, sees both lockfiles named, gets no prefill and on an empty answer exit code 1 and nothing written', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({ scripts: ALL_SCRIPTS }, [
+    'package-lock.json',
+    'yarn.lock',
+  ]);
+  await assert.rejects(
+    init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n'),
+    (failure: { code: number; stdout: string; stderr: string }) => {
+      assert.equal(failure.code, 1);
+      assert.match(failure.stdout, /several lockfiles: package-lock\.json, yarn\.lock/);
+      assert.doesNotMatch(failure.stdout, /\(npm\/pnpm\/yarn\/bun\) \[/);
+      assert.match(failure.stderr, /answer npm, pnpm, yarn or bun/);
+      return true;
+    },
+  );
+  assert.deepEqual(await writtenCommands(root), COMMANDS);
+  assert.deepEqual(await readdir(home), []);
+});
+
+test('a user who answers the package manager question with another name than npm, pnpm, yarn or bun gets exit code 1 and nothing written', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({ scripts: ALL_SCRIPTS });
+  await assertFailsUnwritten(root, home, 'deno\n\n\n\n\n\n', /answer npm, pnpm, yarn or bun/);
+});
+
+test('a user whose package.json has no typecheck script runs init and gets no typecheck prefill, so an empty answer fails with exit code 1, while the other questions keep their prefills', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    scripts: { format: 'x', lint: 'x', test: 'x' },
+  });
+  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n', /typecheck/);
+  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\ntsc --noEmit\n\n\n');
+  assert.match(stdout, /\(typecheck\): /);
+  assert.match(stdout, /\(format\) \[npm run format\]/);
+  assert.deepEqual(await writtenCommands(root), {
+    setup: 'npm install',
+    format: 'npm run format',
+    typecheck: 'tsc --noEmit',
+    lint: 'npm run lint',
+    test: 'npm run test',
+  });
+});
+
+test('a user who types an answer to a prefilled command question in init gets the typed answer in commands instead of the prefill', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    packageManager: 'yarn@4.0.0',
+    scripts: ALL_SCRIPTS,
+  });
+  await init(root, home, ['--scope', 'user'], '\nyarn install --immutable\n\n\n\nyarn vitest\n');
+  assert.deepEqual(await writtenCommands(root), {
+    setup: 'yarn install --immutable',
+    format: 'yarn run format',
+    typecheck: 'yarn run typecheck',
+    lint: 'yarn run lint',
+    test: 'yarn vitest',
+  });
+});
+
+test('a user with no root package.json runs init and is asked no package manager question and sees no prefill', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(root, home, ['--scope', 'user']);
+  assert.doesNotMatch(stdout, /npm\/pnpm\/yarn\/bun|\[/);
+  assert.deepEqual(await writtenCommands(root), ANSWERED);
+});

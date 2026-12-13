@@ -54,7 +54,7 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands, writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
+It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests answers from it and the scripts), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
 
 | Field                   | Default         | Effect                                                                      |
 | ----------------------- | --------------- | --------------------------------------------------------------------------- |

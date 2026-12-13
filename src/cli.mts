@@ -93,7 +93,7 @@ async function logs(root: string): Promise<number> {
 }
 
 async function init(root: string, args: Args): Promise<number> {
-  const { scope, commands } = await askInit(args.scope);
+  const { scope, commands } = await askInit(root, args.scope);
   const moved = await moveOldConfig(root);
   if (moved === undefined) {
     await write(process.stdout, `wrote ${await writeDefaultConfig(root, commands)}\n`);
