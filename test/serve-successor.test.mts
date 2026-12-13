@@ -91,11 +91,15 @@ test('a watching run that stops for a newer client comes back on the newer worke
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
-test('a person whose run started with --cli pi stops for a newer client sees it come back on the newer worker with the CLI pi, so that start --cli claude is refused', async (t) => {
+test('a person who switches a run on pi to claude while an issue runs sees the run stop for a newer client and come back on the newer worker with the CLI claude', async (t) => {
   const { root, fake, started, socketPath } = await oldWorker(t);
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root, args: ['--watch', 'on', '--cli', 'pi'] });
   await client.next((value) => runOf(root, value)?.watching === true);
+  fake.controls().onEvent!({ kind: 'issue.start', issue: 7 });
+  client.send({ type: 'start', root, args: ['--cli', 'claude'] });
+  const switched = await client.next((value) => runOf(root, value)?.nextCli === 'claude');
+  assert.equal(runOf(root, switched)?.cli, 'pi');
   client.send({
     type: 'hello',
     version: '2.1.0',
@@ -106,13 +110,12 @@ test('a person whose run started with --cli pi stops for a newer client sees it 
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  await fresh.next((value) => runOf(root, value)?.status === 'running');
-  fresh.send({ type: 'start', root, args: ['--cli', 'claude'] });
-  assert.deepEqual(await fresh.next((value) => value.type === 'error'), {
-    type: 'error',
+  const resumed = runOf(
     root,
-    message: 'the run uses the CLI pi',
-  });
+    await fresh.next((value) => runOf(root, value)?.status === 'running'),
+  );
+  assert.equal(resumed?.cli, 'claude');
+  assert.equal(resumed?.nextCli, undefined);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });

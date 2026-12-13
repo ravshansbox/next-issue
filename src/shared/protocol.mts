@@ -18,6 +18,7 @@ export type Progress = {
   hunt?: boolean;
   watching?: boolean;
   cli?: Cli;
+  nextCli?: Cli;
   waiting?: number[];
   upgrade?: Upgrade;
   error?: string;

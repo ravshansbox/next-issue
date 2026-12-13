@@ -21,12 +21,16 @@ function onOffText(on: boolean | undefined): string {
   return on === true ? 'on' : 'off';
 }
 
+export function cannotSwitch(what: string): Error {
+  return new Error(
+    `the worker of the going run is older than next-issue, so it cannot switch ${what}. Stop the run, then start it again`,
+  );
+}
+
 export function switchInWorker(root: string, name: SwitchName, on: boolean): Promise<string> {
   return inWorker(root, async (connection) => {
     if (isNewer(await packageVersion(), connection.version)) {
-      throw new Error(
-        `the worker of the going run is older than next-issue, so it cannot switch ${FIELDS[name]}. Stop the run, then start it again`,
-      );
+      throw cannotSwitch(FIELDS[name]);
     }
     const progress = await switched(connection, root, name, on);
     return `watching ${onOffText(progress.watching)}, hunting ${onOffText(progress.hunting)}\n`;
@@ -163,6 +167,7 @@ export function statusText(
     `client: ${clientVersion}`,
     `worker: ${workerVersion}`,
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
+    ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
     `state: ${progress.status}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,

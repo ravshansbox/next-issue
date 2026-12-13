@@ -462,12 +462,13 @@ function upgradedRun(run: Run): boolean {
 }
 
 function resumeArgs(run: Run): string[] {
+  const cli = run.progress.nextCli ?? run.progress.cli;
   return [
     '--watch',
     run.progress.watching === true ? 'on' : 'off',
     '--hunt',
     run.progress.hunting ? 'on' : 'off',
-    ...(run.progress.cli === undefined ? [] : ['--cli', run.progress.cli]),
+    ...(cli === undefined ? [] : ['--cli', cli]),
   ];
 }
 

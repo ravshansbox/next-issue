@@ -1,6 +1,6 @@
 import type { Args } from '../shared/args.mts';
 import { recordCommands } from './command-records.mts';
-import { type Config, loadConfig } from '../shared/config.mts';
+import { type Cli, type Config, loadConfig } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { withDefaultTimeout } from '../shared/exec.mts';
@@ -33,6 +33,7 @@ export type RunControls = {
   hunting?: Switch;
   watching: Switch;
   lookNow?: () => AbortSignal;
+  claimCli?: () => Cli | undefined;
   beforeClaim?: () => Promise<void>;
   beforeHunt?: () => Promise<void>;
   beforePass?: () => Promise<void>;
@@ -78,7 +79,7 @@ async function handle(
   controls: RunControls,
 ): Promise<number> {
   const { interrupts } = controls;
-  const context = await startRun(args, config, repo, recorder, interrupts);
+  const context = await startRun(config, repo, recorder, controls);
 
   const loop: Loop = {
     issues: () => pendingIssues(context),
@@ -151,16 +152,16 @@ function recordLoopEnd(
 }
 
 async function startRun(
-  args: Args,
   config: Config,
   repo: Repo,
   recorder: Recorder,
-  interrupts: Interrupts,
+  controls: RunControls,
 ): Promise<Context> {
+  const claimCli = (): Cli => controls.claimCli?.() ?? config.cli;
   const base = await defaultBranch(repo);
   recorder.event('run.start', {
     version: await packageVersion(),
-    cli: config.cli,
+    cli: claimCli(),
     repo: slug(repo),
     base,
     log: recorder.logFile,
@@ -173,8 +174,9 @@ async function startRun(
   return {
     repo,
     config,
+    claimCli,
     base,
-    stopAfterRound: interrupts.afterRound,
+    stopAfterRound: controls.interrupts.afterRound,
     halted: false,
     availableAgentCalls: 0,
     recorder,

@@ -613,6 +613,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   state.context = {
     repo,
     config,
+    claimCli: () => config.cli,
     base: 'main',
     stopAfterRound: () => pressed,
     halted: false,

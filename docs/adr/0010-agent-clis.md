@@ -33,5 +33,5 @@ Option B. The worker runs its agents with the installed CLI chosen by `cli` in `
 - The Codex implementer and fixer run with no sandbox and no approvals; the Codex reviewer and hunter run in the `read-only` sandbox, which also blocks the network, so a check that writes files fails for them and the Codex hunter cannot run `gh` to file issues.
 - omp cannot exclude tools, so its reviewer and hunter get the allowlist `--tools read,bash,grep,glob`; omp exits with an error when its settings switch one of these off.
 - omp writes the same JSON events as pi, so one parser reads both.
-- A going run keeps its CLI; `start --cli <other>` refuses.
+- `start --cli <other>` on a going run switches its CLI for the issues it claims and the hunts it starts after the switch; an issue or a hunt that is going at the switch keeps its CLI until it ends. The switch holds for that run only and does not change `cli` in the config.
 - Tests run the real pi and the real omp against a fake Anthropic API and the real Codex against a fake OpenAI Responses API; CI installs all three.

@@ -25,8 +25,11 @@ export type Run = {
   huntBusy?: () => boolean;
   watching: Toggle;
   hunting: Toggle;
+  oldCliWork?: OldCliWork;
   log?: { file: string; runId: string };
 };
+
+type OldCliWork = { cli: Cli; issue?: number }[];
 
 export function newRun(progress: Progress): Run {
   return {
@@ -81,12 +84,11 @@ export function joinRun(
   if (run.stoppedByPerson === true) {
     return 'the run is stopping';
   }
-  const { cli } = run.progress;
-  if (given.cli !== undefined && cli === undefined) {
+  if (given.cli !== undefined && run.progress.cli === undefined) {
     return 'the run has not read its CLI yet, try again soon';
   }
-  if (given.cli !== undefined && given.cli !== cli) {
-    return `the run uses the CLI ${cli}`;
+  if (given.cli !== undefined) {
+    switchCli(run, given.cli);
   }
   if (given.watch !== undefined) {
     setWatching(run, given.watch);
@@ -97,6 +99,46 @@ export function joinRun(
   run.lookNow.abort();
   run.lookNow = new AbortController();
   return undefined;
+}
+
+function switchCli(run: Run, cli: Cli): void {
+  const { nextCli, ...progress } = run.progress;
+  if (cli === (nextCli ?? progress.cli)) {
+    return;
+  }
+  if (cli === progress.cli) {
+    run.oldCliWork = undefined;
+    run.progress = progress;
+    return;
+  }
+  const old = run.oldCliWork ?? [];
+  const claimedCli = nextCli ?? progress.cli!;
+  const added: OldCliWork = progress.issues
+    .filter(({ issue }) => !old.some((work) => work.issue === issue))
+    .map(({ issue }) => ({ cli: claimedCli, issue }));
+  if (progress.hunt === true && !old.some((work) => work.issue === undefined)) {
+    added.push({ cli: claimedCli });
+  }
+  run.oldCliWork = [...old, ...added].filter((work) => work.cli !== cli);
+  run.progress = withSettledCli(run, { ...progress, nextCli: cli });
+}
+
+function withSettledCli(run: Run, progress: Progress): Progress {
+  const old = run.oldCliWork;
+  if (old === undefined) {
+    return progress;
+  }
+  const running = new Set(progress.issues.map(({ issue }) => issue));
+  const left = old.filter((work) =>
+    work.issue === undefined ? progress.hunt === true : running.has(work.issue),
+  );
+  const { nextCli, ...settled } = progress;
+  if (left.length > 0) {
+    run.oldCliWork = left;
+    return { ...settled, cli: left[0]!.cli, nextCli };
+  }
+  run.oldCliWork = undefined;
+  return { ...settled, cli: nextCli };
 }
 
 export function stopPoint(after: unknown): StopPoint | undefined {
@@ -197,11 +239,12 @@ export function runControls(run: Run, update: (next: Progress) => void): RunCont
     hunting: run.hunting,
     watching: run.watching,
     lookNow: () => run.lookNow.signal,
+    claimCli: () => run.progress.nextCli ?? run.progress.cli,
     onEvent: (record) => {
       if (record['kind'] === 'run.start') {
         run.log = { file: String(record['log']), runId: String(record['runId']) };
       }
-      update(applyEvent(run.progress, record));
+      update(withSettledCli(run, applyEvent(run.progress, record)));
     },
     onHunter: (busy) => {
       run.huntBusy = busy;

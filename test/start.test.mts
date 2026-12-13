@@ -1309,14 +1309,111 @@ test('a user who runs start with --cli and no value or another value sees an err
   }
 });
 
-test('a user who runs start --cli claude while a run with the CLI pi is going sees which CLI the run uses and exit code 1, and the run go on unchanged', async (t) => {
+test('a user who runs start --cli claude while a run with the CLI pi runs no issue sees exit code 0, cli: claude and no next cli line in the status, the next claims on claude and the config file unchanged', async (t) => {
   const root = await repository(ORIGIN);
+  const configPath = join(root, '.next-issue', 'config.json');
+  const config = await readFile(configPath, 'utf8');
   const { fake } = await goingRun(t, root, ['--cli', 'pi']);
   const started = startCommand(t, root, ['--cli', 'claude', '--watch', 'off']);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /the run uses the CLI pi/);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.doesNotMatch(started.stderr(), /the run uses the CLI/);
+  assert.match(started.stderr(), /^cli: claude\nstate: running\n/m);
+  assert.equal(fake.controls().claimCli?.(), 'claude');
+  assert.equal(fake.controls().watching.on(), false);
   assert.equal(fake.calls.length, 1);
-  assert.equal(fake.controls().watching.on(), true);
+  assert.equal(await readFile(configPath, 'utf8'), config);
+  fake.finish();
+});
+
+test('a user who runs start --cli claude while an issue and a hunt run with the CLI pi sees cli: pi and next cli: claude in the status until both end, then cli: claude while an issue claimed after the switch runs', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--cli', 'pi', '--hunt', 'on']);
+  const controls = fake.controls();
+  const status = async (): Promise<string> => {
+    const shown = cliCommand(t, root, ['status']);
+    assert.equal(await shown.exited, 0, shown.stderr());
+    return shown.stdout().split('\n').slice(2, 4).join('\n');
+  };
+  controls.onEvent!({ kind: 'issue.start', issue: 624 });
+  controls.onEvent!({ kind: 'hunt.start' });
+  const started = startCommand(t, root, ['--cli', 'claude']);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.match(started.stderr(), /^cli: pi\nnext cli: claude\nstate: running\n/m);
+  assert.equal(controls.claimCli?.(), 'claude');
+  controls.onEvent!({ kind: 'issue.start', issue: 625 });
+  controls.onEvent!({ kind: 'issue.end', issue: 624 });
+  assert.equal(await status(), 'cli: pi\nnext cli: claude');
+  controls.onEvent!({ kind: 'hunt.end' });
+  assert.equal(await status(), 'cli: claude\nstate: running');
+  fake.finish();
+});
+
+test('a user who runs start --cli codex while a switch to claude waits sees next cli: codex, and then start --cli pi cancels the switch with no next cli line', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--cli', 'pi']);
+  fake.controls().onEvent!({ kind: 'issue.start', issue: 624 });
+  for (const [cli, lines] of [
+    ['claude', 'cli: pi\nnext cli: claude'],
+    ['codex', 'cli: pi\nnext cli: codex'],
+    ['pi', 'cli: pi\nstate: running'],
+  ] as const) {
+    const started = startCommand(t, root, ['--cli', cli]);
+    assert.equal(await started.exited, 0, started.stderr());
+    assert.equal(withoutSetupNotes(started.stderr()).split('\n').slice(3, 5).join('\n'), lines);
+    assert.equal(fake.controls().claimCli?.(), cli);
+  }
+  fake.finish();
+});
+
+test('a user who runs start --cli codex while an issue on pi and an issue on claude run sees cli: pi, then cli: claude after the pi issue ends, with next cli: codex until the claude issue ends', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--cli', 'pi']);
+  const controls = fake.controls();
+  const status = async (): Promise<string> => {
+    const shown = cliCommand(t, root, ['status']);
+    assert.equal(await shown.exited, 0, shown.stderr());
+    return shown.stdout().split('\n').slice(2, 4).join('\n');
+  };
+  controls.onEvent!({ kind: 'issue.start', issue: 1 });
+  const toClaude = startCommand(t, root, ['--cli', 'claude']);
+  assert.equal(await toClaude.exited, 0, toClaude.stderr());
+  controls.onEvent!({ kind: 'issue.start', issue: 2 });
+  const toCodex = startCommand(t, root, ['--cli', 'codex']);
+  assert.equal(await toCodex.exited, 0, toCodex.stderr());
+  assert.equal(await status(), 'cli: pi\nnext cli: codex');
+  controls.onEvent!({ kind: 'issue.end', issue: 1 });
+  assert.equal(await status(), 'cli: claude\nnext cli: codex');
+  controls.onEvent!({ kind: 'issue.end', issue: 2 });
+  assert.equal(await status(), 'cli: codex\nstate: running');
+  fake.finish();
+});
+
+test('a user who runs start --cli claude after a stop of a run with the CLI pi sees the run is stopping and exit code 1, and the run keep pi', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, other } = await goingRun(t, root, ['--cli', 'pi']);
+  other.send({ type: 'stop', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
+  const started = startCommand(t, root, ['--cli', 'claude']);
+  assert.equal(await started.exited, 1);
+  assert.match(started.stderr(), /^the run is stopping$/m);
+  assert.equal(fake.controls().claimCli?.(), 'pi');
+  fake.finish();
+});
+
+test('a user who runs start --cli claude while an older worker has a run with the CLI pi going sees that the worker cannot switch the CLI and to stop the run and start it again, exit code 1, and the run keep pi', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root, args: ['--watch', 'off', '--cli', 'pi'] });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  const started = startCommand(t, root, ['--cli', 'claude']);
+  assert.equal(await started.exited, 1);
+  assert.match(
+    started.stderr(),
+    /the worker of the going run is older than next-issue, so it cannot switch the CLI\. Stop the run, then start it again/,
+  );
+  assert.equal(fake.controls().claimCli?.(), 'pi');
   fake.finish();
 });
 
@@ -1328,23 +1425,5 @@ test('a user who runs start --cli pi while a run started without --cli has not r
   assert.match(refused.stderr(), /the run has not read its CLI yet, try again soon/);
   assert.equal(fake.calls.length, 1);
   assert.equal(fake.controls().watching.on(), true);
-  fake.finish();
-});
-
-test('a user who runs start --cli pi while a run with the CLI claude of the config is going sees which CLI the run uses and exit code 1', async (t) => {
-  const root = await repository(ORIGIN);
-  const { fake } = await goingRun(t, root);
-  fake.controls().onEvent!({
-    kind: 'run.start',
-    cli: 'claude',
-    log: join(root, 'run.jsonl'),
-    runId: 'r',
-  });
-  const refused = startCommand(t, root, ['--cli', 'pi']);
-  assert.equal(await refused.exited, 1);
-  assert.match(refused.stderr(), /the run uses the CLI claude/);
-  const joined = startCommand(t, root, ['--cli', 'claude']);
-  assert.equal(await joined.exited, 0, joined.stderr());
-  assert.equal(fake.calls.length, 1);
   fake.finish();
 });

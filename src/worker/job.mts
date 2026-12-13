@@ -1,6 +1,6 @@
 import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
 import { failIssue } from '../shared/children.mts';
-import { type Config, managedLabels } from '../shared/config.mts';
+import { type Cli, type Config, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import type { Repo } from '../shared/git.mts';
@@ -16,6 +16,7 @@ import { paragraphs, withoutClosingReferences } from '../shared/text.mts';
 export type Context = {
   repo: Repo;
   config: Config;
+  claimCli: () => Cli;
   base: string;
   stopAfterRound: () => boolean;
   halted: boolean;
@@ -27,6 +28,7 @@ export type Context = {
 export type Run = {
   context: Context;
   issue: Issue;
+  cli: Cli;
   log: Recorder;
   state: IssueState;
   branch: string;
@@ -77,7 +79,7 @@ export async function runRole(
     cwd: job.worktree,
     prompt: await withNotes(context, prompt, writable),
     profile,
-    cli: config.cli,
+    cli: job.cli,
     model: config.models[role] ?? config.models.default,
     timeoutMs: minutesToMs(config.agentTimeoutMinutes),
   };

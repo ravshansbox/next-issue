@@ -73,6 +73,7 @@ export async function hunt(
     recorder.event('hunt.skip', { reason: 'base unchanged' });
     return false;
   }
+  const cli = context.claimCli();
   return recorder.step('hunt', {}, async () => {
     const { path: cwd } = await worktree;
     for (const label of [config.labels.ready, config.labels.hunt]) {
@@ -90,7 +91,7 @@ export async function hunt(
         false,
       ),
       profile: REVIEWING,
-      cli: config.cli,
+      cli,
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });

@@ -1,5 +1,6 @@
 import { untrustedEditors } from './editors.mts';
 import { enterReview, settleSquash } from './enter-review.mts';
+import type { Cli } from '../shared/config.mts';
 import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
@@ -53,6 +54,7 @@ async function processInScope(
   if (skip !== undefined) {
     return skip;
   }
+  const cli = context.claimCli();
   log.event('issue.start', { title: issue.title, createdAt: issue.createdAt });
 
   const state = startState(issue, saved, handedOver);
@@ -60,10 +62,11 @@ async function processInScope(
   let report: IssueReport;
   try {
     report = closing
-      ? await finishClosing(context, issue, log, state, started)
+      ? await finishClosing(context, issue, cli, log, state, started)
       : await work(
           context,
           issue,
+          cli,
           log,
           state,
           state.fresh === true,
@@ -107,6 +110,7 @@ function startState(issue: Issue, saved: IssueState | undefined, handedOver: boo
 async function work(
   context: Context,
   issue: Issue,
+  cli: Cli,
   log: Recorder,
   state: IssueState,
   start: boolean,
@@ -116,7 +120,7 @@ async function work(
 ): Promise<IssueReport> {
   const { job, setup } = await beforeBaseSettled(state, context.base, async () => {
     const opened = {
-      ...(await openJob(context, issue, log, state, start, handedOver, pending)),
+      ...(await openJob(context, issue, cli, log, state, start, handedOver, pending)),
       slot,
     };
     await settleReview(opened);

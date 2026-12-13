@@ -1,4 +1,5 @@
 import { runStopped } from '../shared/children.mts';
+import type { Cli } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
@@ -76,6 +77,7 @@ export async function finishDone(job: Run, note?: string): Promise<Finished> {
 export async function finishClosing(
   context: Context,
   issue: Issue,
+  cli: Cli,
   log: Recorder,
   state: IssueState,
   started: number,
@@ -83,6 +85,7 @@ export async function finishClosing(
   const job: Run = {
     context,
     issue,
+    cli,
     log,
     state,
     branch: state.branch,

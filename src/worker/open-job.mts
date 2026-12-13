@@ -1,3 +1,4 @@
+import type { Cli } from '../shared/config.mts';
 import type { Issue } from '../shared/github.mts';
 import { handOverReply, writerComments } from './hand-over-comments.mts';
 import { type Context, type Run, setStatus } from './job.mts';
@@ -10,6 +11,7 @@ type OpenedWorktree = { path: string; branchUpdated: boolean; remoteHead: string
 export async function openJob(
   context: Context,
   issue: Issue,
+  cli: Cli,
   log: Recorder,
   state: IssueState,
   start: boolean,
@@ -42,6 +44,7 @@ export async function openJob(
   return {
     context,
     issue,
+    cli,
     log,
     state,
     branch,

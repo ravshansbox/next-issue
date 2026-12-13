@@ -98,7 +98,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `set <key> <value>`            | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
 | `--watch on\|off`              | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`               | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli pi\|omp\|claude\|codex` | With `start`: run this run with pi, omp, Claude Code or Codex CLI, whatever the config says    |
+| `--cli pi\|omp\|claude\|codex` | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
 | `--scope user\|project`        | With `init`: install for the user (`~/.claude/skills/` and `~/.agents/skills/`) or the project |
 | `--help`                       | Show the option list                                                                           |
 | `--version`                    | Show the next-issue version                                                                    |

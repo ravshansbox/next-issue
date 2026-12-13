@@ -9,7 +9,7 @@ import {
   reachWorker,
   startedRun,
 } from '../shared/worker-client.mts';
-import { SILENT, statusText, switched } from './switch-run.mts';
+import { cannotSwitch, SILENT, statusText, switched } from './switch-run.mts';
 
 const REFUSED_GOING = [
   'a run is going in this repository already',
@@ -26,6 +26,15 @@ export async function startInWorker(root: string, argv: string[]): Promise<strin
   try {
     const progress = connection.runs[root];
     if (going(progress)) {
+      const claimCli = progress!.nextCli ?? progress!.cli;
+      if (
+        isNewer(version, connection.version) &&
+        claimCli !== undefined &&
+        given.cli !== undefined &&
+        given.cli !== claimCli
+      ) {
+        throw cannotSwitch('the CLI');
+      }
       const join = await joined(connection, root, argv, progress!);
       if (join.joined) {
         return `a run is going already\n${statusText(version, connection.version, join.progress)}`;
