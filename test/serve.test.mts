@@ -3,18 +3,19 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, statSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { createConnection, Server } from 'node:net';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { onStop } from '../src/shared/children.mts';
 import type { Clock } from '../src/shared/durations.mts';
+import { hasCode } from '../src/shared/errors.mts';
 import { run, type RunResult } from '../src/shared/exec.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
-import { lock, processStart } from '../src/shared/lock.mts';
+import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
@@ -32,10 +33,12 @@ import {
   fakeRuns,
   http,
   runsOf,
+  versionCheck,
   worker,
 } from './worker-harness.mts';
 
 const SERVE = new URL('../src/worker/serve.mts', import.meta.url).href;
+const SUCCESSOR = new URL('successor-worker.mts', import.meta.url).pathname;
 
 test('a client that connects gets the worker version and the runs', async (t) => {
   const fake = fakeRuns();
@@ -1708,6 +1711,169 @@ test('a person who turns watching off and then on for a run that stops for an up
     to: '2.1.0',
   });
   await started.closed;
+});
+
+async function loggedRun(t: TestContext) {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const runLog = join(dir, 'run.jsonl');
+  const fake = fakeRuns();
+  let log = '';
+  const started = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath: join(dir, 'w.lock'),
+    version: '2.0.0',
+    runRepo: fake.runRepo,
+    versionCheck: versionCheck(0),
+    log: (text) => (log += text),
+  });
+  assert.ok(started);
+  t.after(() => started.close());
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
+  await client.next(watchingIs(true));
+  fake.controls().onEvent!({
+    kind: 'run.start',
+    log: runLog,
+    runId: 'r',
+    ts: '2026-11-02T10:00:00.000Z',
+  });
+  const runKinds = async () =>
+    (await readFile(runLog, 'utf8').catch(() => ''))
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  return { fake, started, client, runKinds, workerLog: () => log };
+}
+
+test('a worker that meets a newer client during a watching run writes worker.upgrade with the old and new version to the run log and its own log', async (t) => {
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  const records = await runKinds();
+  assert.deepEqual(
+    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
+    [{ kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' }],
+  );
+  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n/m);
+  fake.finish();
+  await started.closed;
+});
+
+test('a person who turns watching off on a run that stops for an upgrade finds worker.upgrade-cancelled in the run log and the worker log', async (t) => {
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  client.send({ type: 'watch', root: '/repo', on: false });
+  await client.next(watchingIs(false));
+  assert.deepEqual(
+    (await runKinds()).map(({ kind }) => kind),
+    ['worker.upgrade', 'worker.upgrade-cancelled'],
+  );
+  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
+  fake.finish();
+  await started.closed;
+});
+
+test('a person who starts with --watch off while the run stops for an upgrade finds worker.upgrade-cancelled in the run log and the worker log', async (t) => {
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  client.send({ type: 'start', root: '/repo', args: ['--watch', 'off'] });
+  await client.next(watchingIs(false));
+  assert.deepEqual(
+    (await runKinds()).map(({ kind }) => kind),
+    ['worker.upgrade', 'worker.upgrade-cancelled'],
+  );
+  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
+  fake.finish();
+  await started.closed;
+});
+
+test('a person who stops a run that stops for an upgrade finds no worker.upgrade-cancelled in the run log or the worker log', async (t) => {
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  client.send({ type: 'stop', root: '/repo' });
+  await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
+  fake.finish();
+  await started.closed;
+  assert.deepEqual(
+    (await runKinds()).map(({ kind }) => kind),
+    ['worker.upgrade'],
+  );
+  assert.doesNotMatch(workerLog(), /worker\.upgrade-cancelled/);
+});
+
+test('a worker that hands its watching run over to a newer worker writes worker.upgrade with resumes and then worker.hand-over to the old run log and its own log, before the newer worker writes run.start', async (t) => {
+  const root = await realpath(await tempDir('/tmp'));
+  const { logPath: _logPath, ...paths } = workerPaths(root);
+  const runLog = join(root, 'run.jsonl');
+  const fake = fakeRuns();
+  let log = '';
+  const started = await startWorker({
+    root,
+    ...paths,
+    version: '2.0.0',
+    runRepo: fake.runRepo,
+    versionCheck: versionCheck(0),
+    log: (text) => (log += text),
+  });
+  assert.ok(started);
+  t.after(async () => {
+    await started.close();
+    const holder = await lockHolder(paths.lockPath);
+    if (holder !== undefined && holder !== process.pid) {
+      try {
+        process.kill(holder, 'SIGKILL');
+      } catch (error) {
+        if (!hasCode(error, 'ESRCH')) {
+          throw error;
+        }
+      }
+    }
+  });
+  const runOf = (value: WorkerMessage) => (value.type === 'runs' ? value.runs[root] : undefined);
+  const client = await connect(t, paths.socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(value)?.watching === true);
+  fake.controls().onEvent!({
+    kind: 'run.start',
+    log: runLog,
+    runId: 'r',
+    ts: '2026-11-02T10:00:00.000Z',
+  });
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.1.0', '0', '0', runLog] },
+  });
+  await client.next((value) => runOf(value)?.upgrade !== undefined);
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, paths.socketPath);
+  await fresh.next((value) => runOf(value)?.status === 'running');
+  const records = (await readFile(runLog, 'utf8'))
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  assert.deepEqual(
+    records.map(({ kind, to, version }) => ({ kind, to, version })),
+    [
+      { kind: 'worker.upgrade', to: '2.1.0', version: undefined },
+      { kind: 'worker.hand-over', to: '2.1.0', version: undefined },
+      { kind: 'run.start', to: undefined, version: '2.1.0' },
+    ],
+  );
+  assert.equal(records[0]!.resumes, true);
+  assert.match(
+    log,
+    /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0 resumes=true\n\d\d:\d\d:\d\d worker\.hand-over to=2\.1\.0\n\d\d:\d\d:\d\d worker\.exit reason=hand-over code=0\n$/,
+  );
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(value)?.status === 'stopped');
 });
 
 test('a person who turns watching or hunting on for a run they stopped gets an error with the id of the request and the run still stops', async (t) => {

@@ -116,15 +116,30 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const currentRuns = (id?: string): WorkerMessage => runsMessage(options.root, lastRun, id);
   const broadcast = (): void => sendAll(sockets, currentRuns(), maxBufferedBytes);
   const log = options.log ?? (() => undefined);
-  const exit = (fields: Record<string, unknown>, below = ''): void => {
+  const writeEvent = (
+    kind: string,
+    fields: Record<string, unknown>,
+    intoRunLog: boolean,
+    below = '',
+  ): void => {
     const time = new Date().toISOString();
-    log(`${render({ ts: time, kind: 'worker.exit', ...fields })}${below}`);
-    if (active(lastRun) && lastRun?.log !== undefined) {
-      const record = { ts: time, runId: lastRun.log.runId, kind: 'worker.exit', ...fields };
+    log(`${render({ ts: time, kind, ...fields })}${below}`);
+    if (intoRunLog && lastRun?.log !== undefined) {
+      const record = { ts: time, runId: lastRun.log.runId, kind, ...fields };
       try {
         appendFileSync(lastRun.log.file, `${JSON.stringify(record)}\n`);
       } catch {}
     }
+  };
+  const exit = (fields: Record<string, unknown>, below = ''): void =>
+    writeEvent('worker.exit', fields, active(lastRun), below);
+  const writeWhenUpgradeCancelled = <Result,>(run: Run, change: () => Result): Result => {
+    const upgrade = run.progress.upgrade;
+    const result = change();
+    if (upgrade !== undefined && run.progress.upgrade === undefined) {
+      writeEvent('worker.upgrade-cancelled', {}, true);
+    }
+    return result;
   };
 
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -134,6 +149,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       const listening = stopListening(server);
       removeOwned(owned);
       let failure: string | undefined;
+      writeEvent('worker.hand-over', { to: restart }, true);
       try {
         await resumeOnSuccessor(options.root, how, resumeArgs(run), options.successorClock);
       } catch (error) {
@@ -184,6 +200,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       ...(successor === undefined ? {} : { resumes: true }),
     };
     if (requestUpgrade(run, upgrade, everyRun)) {
+      writeEvent('worker.upgrade', upgrade, true);
       broadcast();
     }
   };
@@ -227,7 +244,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const joinGoing = (socket: Peer, refuse: Refuse, run: Run, argv: string[], id?: string): void => {
     let refusal: string | undefined;
     try {
-      refusal = joinRun(run, givenStartFlags(argv));
+      refusal = writeWhenUpgradeCancelled(run, () => joinRun(run, givenStartFlags(argv)));
     } catch (error) {
       refusal = message(error);
     }
@@ -356,7 +373,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       refuse(refusal);
       return;
     }
-    set(run!, on);
+    writeWhenUpgradeCancelled(run!, () => set(run!, on));
     broadcast();
     upgradeBetweenIssues(run!);
     send(socket, currentRuns(id));
