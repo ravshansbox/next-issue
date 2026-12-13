@@ -167,7 +167,7 @@ test('a user whose push to the base branch is refused while the base stays put g
   const report = await target.run();
   assert.equal(report.outcome, 'needs-human');
   assert.equal(report.reason, 'push failed');
-  assert.equal(target.checks.length, 4);
+  assert.equal(target.checks.length, 3);
   assert.equal(target.baseMerges, 1);
   assert.deepEqual(target.landed, []);
   assert.match(

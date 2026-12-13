@@ -99,6 +99,7 @@ export const PORTS = {
   revision,
   runAgent,
   runCheck,
+  runFormat: runCheck,
   runSetup,
   saveSetupOutput,
   setAside,

@@ -90,6 +90,7 @@ test('a user whose config file sets only the commands gets the defaults', async 
   assert.equal(config.diffMaxChars, 60000);
   assert.equal(config.notesMaxChars, 10000);
   assert.equal(config.checksTimeoutMinutes, 30);
+  assert.equal(config.formatTimeoutMinutes, 1);
   assert.deepEqual(config.ignoredChecks, []);
   assert.deepEqual(config.models, {});
   assert.equal(config.labels.hunt, 'source:hunt');
@@ -147,6 +148,10 @@ test('a user who sets a timeout above what a timer can hold gets an error that n
     /checkTimeoutMinutes must be a whole number from 1 to 35791/,
   );
   await assert.rejects(
+    parse({ formatTimeoutMinutes: 35792 }),
+    /formatTimeoutMinutes must be a whole number from 1 to 35791/,
+  );
+  await assert.rejects(
     parse({ checkIntervalSeconds: 2147484 }),
     /checkIntervalSeconds must be a whole number from 1 to 2147483/,
   );
@@ -186,6 +191,10 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   await assert.rejects(
     parse({ setupTimeoutMinutes: 0 }),
     /setupTimeoutMinutes must be a whole number from 1/,
+  );
+  await assert.rejects(
+    parse({ formatTimeoutMinutes: 0 }),
+    /formatTimeoutMinutes must be a whole number from 1/,
   );
   await assert.rejects(parse({ remote: '' }), /remote must be text that is not empty/);
   await assert.rejects(parse({ labels: 'none' }), /labels must be an object/);

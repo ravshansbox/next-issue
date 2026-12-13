@@ -36,7 +36,7 @@ Option A.
 
 These safeguards replace the human checks. The harness enforces the first one.
 
-- The local gate: the `format`, `typecheck`, `lint` and `test` commands of the config, which the harness requires and runs before each push (ADR 11).
+- The local gate: the `typecheck`, `lint` and `test` commands of the config, which the harness requires and runs before each push (ADR 11). The `format` command writes the formatting before each commit (ADR 13).
 - A different model for the reviewer than for the implementer and the fixer, in `models`.
 - The whole harness in a container (ADR 7).
 

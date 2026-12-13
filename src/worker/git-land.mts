@@ -13,18 +13,23 @@ import {
   revision,
   succeeds,
 } from '../shared/git.mts';
-import { commitEverything } from '../shared/git-commit.mts';
+import { commitEverything, type Format } from '../shared/git-commit.mts';
 
 export const PUSH_TRIES = 3;
 
-export async function squashOnto(cwd: string, target: string, message: string): Promise<boolean> {
+export async function squashOnto(
+  cwd: string,
+  target: string,
+  message: string,
+  format?: Format,
+): Promise<boolean> {
   if ((await succeeds(cwd, ['diff', '--quiet', target])) && !(await isDirty(cwd))) {
     return false;
   }
   const head = await revision(cwd);
   await git(cwd, ['reset', '--soft', target]);
   try {
-    await commitEverything(cwd, message);
+    await commitEverything(cwd, message, { format });
   } catch (error) {
     await evenWhenStopped(() => git(cwd, ['reset', '--soft', head]));
     throw error;

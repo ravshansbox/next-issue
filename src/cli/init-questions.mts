@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { Scope } from '../shared/args.mts';
-import { COMMAND_NAMES, type Commands } from '../shared/config.mts';
+import { CHECKS, COMMAND_NAMES, type Commands } from '../shared/config.mts';
 
 const SCOPE_QUESTION =
   'Install the skills for the user, in ~/.claude/skills and ~/.agents/skills, or for the project, in .claude/skills and .agents/skills of the main worktree? (user/project) ';
@@ -17,8 +17,7 @@ const SCOPES = new Map<string, Scope>([
 const COMMAND_QUESTIONS: Commands = {
   setup:
     'Shell command that installs the dependencies in a new worktree, or true when there is nothing to install (setup)',
-  format:
-    'Shell command that checks the formatting, writes no files and fails on a problem (format)',
+  format: 'Shell command that writes the formatting of the files (format)',
   typecheck: 'Shell command that checks the types and fails on a problem (typecheck)',
   lint: 'Shell command that runs the linter and fails on a problem (lint)',
   test: 'Shell command that runs the tests and fails on a problem (test)',
@@ -117,8 +116,8 @@ async function suggestCommands(ask: Ask, found: Package | undefined): Promise<Pa
   const manager = await askPackageManager(ask, suggestPackageManager(found));
   const scripts = found.packageJson.scripts ?? {};
   const suggestions: Partial<Commands> = { setup: `${manager} install` };
-  for (const name of COMMAND_NAMES) {
-    if (name !== 'setup' && Object.hasOwn(scripts, name)) {
+  for (const name of CHECKS) {
+    if (Object.hasOwn(scripts, name)) {
       suggestions[name] = `${manager} run ${name}`;
     }
   }

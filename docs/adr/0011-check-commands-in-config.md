@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Supersedes [ADR 9](0009-fixed-check-scripts.md).
+Accepted. Supersedes [ADR 9](0009-fixed-check-scripts.md). Amended by [ADR 13](0013-format-before-each-commit.md).
 
 ## Context
 

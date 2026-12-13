@@ -4,7 +4,7 @@ import { PORTS } from '../src/worker/ports.mts';
 import { harness, ISSUE, roles } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
-test('a user with commands in the config and no package.json gets the setup run in the new worktree, then setup, format, typecheck, lint and test run in that order as written before the push', async (t) => {
+test('a user with commands in the config and no package.json gets the setup run in the new worktree, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
   const commands = {
     setup: 'cargo fetch --locked',
     format: 'cargo fmt --check',
@@ -17,14 +17,13 @@ test('a user with commands in the config and no package.json gets the setup run 
   assert.equal(report.outcome, 'done');
   assert.deepEqual(target.setups, [commands.setup, commands.setup]);
   assert.deepEqual(target.checks, [
-    { command: commands.format, head: '2' },
     { command: commands.typecheck, head: '2' },
     { command: commands.lint, head: '2' },
     { command: commands.test, head: '2' },
   ]);
   assert.deepEqual(
     target.events.filter((record) => record.kind === 'check.end').map((record) => record.cmd),
-    [commands.format, commands.typecheck, commands.lint, commands.test],
+    [commands.typecheck, commands.lint, commands.test],
   );
   assert.deepEqual(target.landed, ['2']);
   assert.equal(report.ciFixes, 0);
@@ -32,7 +31,7 @@ test('a user with commands in the config and no package.json gets the setup run 
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
-    checkCodes: [0, 0, 0, 1],
+    checkCodes: [0, 0, 1],
     implementerText: ['Done.\ncommit: feat: add the flag'],
     fixerText: 'commit: fix: make the test pass',
   });
@@ -44,8 +43,8 @@ test('a user whose check fails gets the fixer with the command and its output, a
   assert.match(fix, /npm run test broke/);
   assert.deepEqual(
     target.checks.map((entry) => `${entry.command}@${entry.head}`),
-    ['format', 'typecheck', 'lint', 'test', 'format', 'typecheck', 'lint', 'test'].map(
-      (script, index) => `npm run ${script}@${index < 4 ? 2 : 4}`,
+    ['typecheck', 'lint', 'test', 'typecheck', 'lint', 'test'].map(
+      (script, index) => `npm run ${script}@${index < 3 ? 2 : 4}`,
     ),
   );
   assert.equal(target.baseMerges, 2);
@@ -58,7 +57,7 @@ test('a user whose check fails gets the fixer with the command and its output, a
 test('a user whose check keeps failing gets the issue handed over with the command named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 1 },
-    checkCodes: [0, 0, 0, 1, 0, 0, 0, 1],
+    checkCodes: [0, 0, 1, 0, 0, 1],
   });
   const report = await target.run();
   assert.equal(report.outcome, 'needs-human');
@@ -78,11 +77,11 @@ test('a user whose check does not finish in time gets the issue handed over with
   });
   const report = await target.run();
   assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'local checks failed: npm run format');
+  assert.equal(report.reason, 'local checks failed: npm run typecheck');
   assert.deepEqual(target.landed, []);
   assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.match(target.comments.at(-1)!, /`npm run format` did not finish in 7 minutes/);
-  assert.match(target.comments.at(-1)!, /npm run format hung/);
+  assert.match(target.comments.at(-1)!, /`npm run typecheck` did not finish in 7 minutes/);
+  assert.match(target.comments.at(-1)!, /npm run typecheck hung/);
 });
 
 test('a user whose fixer calls the failed check unrelated gets the issue handed over and nothing pushed', async (t) => {
@@ -94,7 +93,7 @@ test('a user whose fixer calls the failed check unrelated gets the issue handed 
   assert.equal(report.outcome, 'needs-human');
   assert.equal(report.reason, 'unrelated failure');
   assert.deepEqual(target.landed, []);
-  assert.match(target.comments.at(-1)!, /`npm run format`/);
+  assert.match(target.comments.at(-1)!, /`npm run typecheck`/);
 });
 
 test('a user who stops the run while a check runs gets nothing pushed, and the next run checks again before the push', async (t) => {
@@ -111,7 +110,7 @@ test('a user who stops the run while a check runs gets nothing pushed, and the n
   });
   assert.equal((await next.run()).outcome, 'done');
   assert.deepEqual(roles(next), []);
-  assert.equal(next.checks.length, 4);
+  assert.equal(next.checks.length, 3);
   assert.deepEqual(next.landed, [next.checks[0]!.head]);
 });
 

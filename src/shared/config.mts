@@ -14,9 +14,9 @@ import { message, parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
 import { allOf, oneOf } from './text.mts';
 
-export const CHECKS = ['format', 'typecheck', 'lint', 'test'] as const;
+export const CHECKS = ['typecheck', 'lint', 'test'] as const;
 
-export const COMMAND_NAMES = ['setup', ...CHECKS] as const;
+export const COMMAND_NAMES = ['setup', 'format', ...CHECKS] as const;
 
 export type Commands = Record<(typeof COMMAND_NAMES)[number], string>;
 
@@ -45,6 +45,7 @@ export type Config = {
   keepRunDays: number;
   commands: Commands;
   checksTimeoutMinutes: number;
+  formatTimeoutMinutes: number;
   ignoredChecks: string[];
   models: {
     default?: string;
@@ -86,6 +87,7 @@ const DEFAULTS: Defaults = {
   notesMaxChars: 10000,
   keepRunDays: 7,
   checksTimeoutMinutes: 30,
+  formatTimeoutMinutes: 1,
   ignoredChecks: [],
   models: {},
   labels: {
@@ -131,6 +133,7 @@ const WHOLE_FIELDS: Array<[keyof Defaults, number, number?]> = [
   ['notesMaxChars', 1],
   ['keepRunDays', 0],
   ['checksTimeoutMinutes', 1, MAX_MINUTES],
+  ['formatTimeoutMinutes', 1, MAX_MINUTES],
 ];
 
 const MODEL_ROLES = ['default', 'implementer', 'reviewer', 'fixer', 'hunter'] as const;

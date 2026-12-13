@@ -346,17 +346,18 @@ async function assertFailsUnwritten(
   assert.deepEqual(await readdir(home), []);
 }
 
-test('a user whose package.json names pnpm in packageManager and has the four scripts runs init, accepts every prefill with Enter and gets the pnpm commands in the config file', async () => {
+test('a user whose package.json names pnpm in packageManager and has the four scripts runs init, accepts every prefill with Enter, types the format command and gets the pnpm commands in the config file', async () => {
   const home = await tempDir();
   const root = await packageRepository({ packageManager: 'pnpm@9.1.0', scripts: ALL_SCRIPTS }, [
     'package-lock.json',
   ]);
-  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\nprettier --write .\n\n\n\n');
   assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[pnpm\]/);
   assert.match(stdout, /\(lint\) \[pnpm run lint\]/);
+  assert.match(stdout, /\(format\): /);
   assert.deepEqual(await writtenCommands(root), {
     setup: 'pnpm install',
-    format: 'pnpm run format',
+    format: 'prettier --write .',
     typecheck: 'pnpm run typecheck',
     lint: 'pnpm run lint',
     test: 'pnpm run test',
@@ -373,11 +374,16 @@ test('a user with a single lockfile and no packageManager field runs init and se
   ] as const) {
     const home = await tempDir();
     const root = await packageRepository({ scripts: ALL_SCRIPTS }, [lockfile]);
-    const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+    const { stdout } = await init(
+      root,
+      home,
+      ['--scope', 'user'],
+      '\n\nprettier --write .\n\n\n\n',
+    );
     assert.match(stdout, new RegExp(`\\(npm/pnpm/yarn/bun\\) \\[${manager}\\]`));
     assert.deepEqual(await writtenCommands(root), {
       setup: `${manager} install`,
-      format: `${manager} run format`,
+      format: 'prettier --write .',
       typecheck: `${manager} run typecheck`,
       lint: `${manager} run lint`,
       test: `${manager} run test`,
@@ -388,7 +394,7 @@ test('a user with a single lockfile and no packageManager field runs init and se
 test('a user with a package.json, no lockfile and no packageManager field runs init and sees npm as the package manager prefill', async () => {
   const home = await tempDir();
   const root = await packageRepository({ scripts: ALL_SCRIPTS });
-  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\n\n\n\n');
+  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\nprettier --write .\n\n\n\n');
   assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[npm\]/);
   assert.equal(((await writtenCommands(root)) as { setup: string }).setup, 'npm install');
 });
@@ -424,13 +430,18 @@ test('a user whose package.json has no typecheck script runs init and gets no ty
   const root = await packageRepository({
     scripts: { format: 'x', lint: 'x', test: 'x' },
   });
-  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n', /typecheck/);
-  const { stdout } = await init(root, home, ['--scope', 'user'], '\n\n\ntsc --noEmit\n\n\n');
+  await assertFailsUnwritten(root, home, '\n\nprettier --write .\n\n\n\n', /typecheck/);
+  const { stdout } = await init(
+    root,
+    home,
+    ['--scope', 'user'],
+    '\n\nprettier --write .\ntsc --noEmit\n\n\n',
+  );
   assert.match(stdout, /\(typecheck\): /);
-  assert.match(stdout, /\(format\) \[npm run format\]/);
+  assert.match(stdout, /\(lint\) \[npm run lint\]/);
   assert.deepEqual(await writtenCommands(root), {
     setup: 'npm install',
-    format: 'npm run format',
+    format: 'prettier --write .',
     typecheck: 'tsc --noEmit',
     lint: 'npm run lint',
     test: 'npm run test',
@@ -443,10 +454,15 @@ test('a user who types an answer to a prefilled command question in init gets th
     packageManager: 'yarn@4.0.0',
     scripts: ALL_SCRIPTS,
   });
-  await init(root, home, ['--scope', 'user'], '\nyarn install --immutable\n\n\n\nyarn vitest\n');
+  await init(
+    root,
+    home,
+    ['--scope', 'user'],
+    '\nyarn install --immutable\nyarn prettier --write .\n\n\nyarn vitest\n',
+  );
   assert.deepEqual(await writtenCommands(root), {
     setup: 'yarn install --immutable',
-    format: 'yarn run format',
+    format: 'yarn prettier --write .',
     typecheck: 'yarn run typecheck',
     lint: 'yarn run lint',
     test: 'yarn vitest',

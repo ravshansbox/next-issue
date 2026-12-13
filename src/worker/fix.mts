@@ -4,7 +4,9 @@ import { type BudgetUse, budgetUse, refundIfCut } from './budget.mts';
 import { runStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { commitLink } from '../shared/gh.mts';
-import { HookError } from '../shared/git-commit.mts';
+import { minutesToMs } from '../shared/durations.mts';
+import { succeeded } from '../shared/exec.mts';
+import { type Format, FormatError, HookError } from '../shared/git-commit.mts';
 import { escalateAndFinish } from './handover.mts';
 import {
   commitMessage,
@@ -14,7 +16,7 @@ import {
   runRole,
   withoutIssueSuffix,
 } from './job.mts';
-import { type FixKind, fixPrompt, hookPrompt } from './prompts.mts';
+import { type FixKind, fixPrompt, formatPrompt, hookPrompt } from './prompts.mts';
 import { writeState } from '../shared/state.mts';
 import {
   agentHeading,
@@ -42,7 +44,7 @@ type CommitRole = 'implementer' | 'fixer';
 export type ChangeNote = { agent: string; outcome: string; reply: string };
 
 type CommitOptions = {
-  commit?: (worktree: string, message: string) => Promise<boolean>;
+  commit?: (worktree: string, message: string, format: Format) => Promise<boolean>;
   note?: ChangeNote;
 };
 
@@ -187,12 +189,15 @@ export async function commitWork(
 ): Promise<boolean> {
   const { context, issue, log, state, worktree } = job;
   const { ports } = context;
-  const commitChanges = options.commit ?? ports.commitAll;
+  const commitChanges =
+    options.commit ??
+    ((cwd: string, message: string, format: Format) => ports.commitAll(cwd, message, { format }));
+  const format = (): Promise<void> => formatWork(job);
   const notes = options.note === undefined ? [] : [options.note];
   for (;;) {
     subject = withoutClosingReferences(withoutIssueSuffix(subject), fallbackTitle(issue));
     try {
-      const committed = await commitChanges(worktree, commitMessage(subject, issue));
+      const committed = await commitChanges(worktree, commitMessage(subject, issue), format);
       if (committed) {
         log.event('commit', { subject });
       }
@@ -203,7 +208,7 @@ export async function commitWork(
     } catch (error) {
       const fix = await hookFix(job, error, subject, role);
       subject = fix.subject;
-      notes.push({ agent: 'Fixer', outcome: 'fixed commit hook', reply: fix.reply });
+      notes.push({ agent: 'Fixer', outcome: fix.outcome, reply: fix.reply });
       continue;
     }
     await pushBranch(job);
@@ -211,6 +216,32 @@ export async function commitWork(
       await commentChange(job, note);
     }
     return true;
+  }
+}
+
+async function formatWork(job: Run): Promise<void> {
+  const { context, log, worktree } = job;
+  const { config, ports } = context;
+  const command = config.commands.format;
+  const result = await log.step('format', { cmd: command }, () =>
+    ports.runFormat(
+      command,
+      worktree,
+      minutesToMs(config.formatTimeoutMinutes),
+      config.logMaxChars,
+    ),
+  );
+  if (result.timedOut) {
+    throw new FormatError(
+      `the format command \`${command}\` did not finish in ${config.formatTimeoutMinutes} ${config.formatTimeoutMinutes === 1 ? 'minute' : 'minutes'}.`,
+      result.output,
+    );
+  }
+  if (!succeeded(result)) {
+    throw new FormatError(
+      `the format command \`${command}\` failed with code ${result.code}.`,
+      result.output,
+    );
   }
 }
 
@@ -256,7 +287,7 @@ async function hookFix(
   error: unknown,
   subject: string,
   role: CommitRole,
-): Promise<{ subject: string; reply: string }> {
+): Promise<{ subject: string; reply: string; outcome: string }> {
   const { context, issue, log, state, comments } = job;
   const { repo, config } = context;
   const used = state.commitFixes ?? 0;
@@ -265,12 +296,23 @@ async function hookFix(
   }
   state.commitFixes = used + 1;
   await writeState(repo, state);
-  const output = keepTail(message(error), config.logMaxChars);
+  const output = keepTail(
+    error instanceof FormatError ? error.output : message(error),
+    config.logMaxChars,
+  );
   log.event('commit.fail', { role, output });
+  const prompt =
+    error instanceof FormatError
+      ? formatPrompt(issue, comments, role, error.failure, output, job.reply)
+      : hookPrompt(issue, comments, role, output, job.reply);
   const fix = await refundIfCut(job, 'commitFixes', () =>
     log.step('commit-fix', { role, round: state.commitFixes, limit: config.maxCommitFixes }, () =>
-      runRole(job, role, hookPrompt(issue, comments, role, output, job.reply), CODING),
+      runRole(job, role, prompt, CODING),
     ),
   );
-  return { subject: parseCommitSubject(fix.text, subject), reply: fix.text };
+  return {
+    subject: parseCommitSubject(fix.text, subject),
+    reply: fix.text,
+    outcome: error instanceof FormatError ? 'fixed format' : 'fixed commit hook',
+  };
 }

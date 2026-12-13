@@ -3,10 +3,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
 import { git, isDirty } from './git.mts';
+import { outputBlock } from './text.mts';
 
 export class HookError extends Error {}
 
-type CommitOptions = { hooks?: boolean };
+export class FormatError extends HookError {
+  readonly failure: string;
+  readonly output: string;
+
+  constructor(failure: string, output: string) {
+    super(`${failure}${outputBlock(output)}`);
+    this.failure = failure;
+    this.output = output;
+  }
+}
+
+export type Format = () => Promise<void>;
+
+type CommitOptions = { hooks?: boolean; format?: Format };
 
 export async function commitAll(
   cwd: string,
@@ -27,8 +41,9 @@ export async function saveSetupOutput(cwd: string): Promise<void> {
 export async function commitEverything(
   cwd: string,
   commitMessage: string,
-  { hooks = true }: CommitOptions = {},
+  { hooks = true, format }: CommitOptions = {},
 ): Promise<void> {
+  await format?.();
   await git(cwd, ['add', '-A']);
   if (!hooks) {
     await git(cwd, ['commit', '--no-verify', '-m', commitMessage]);

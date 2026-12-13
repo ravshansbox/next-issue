@@ -130,6 +130,7 @@ export type Plan = {
   hangDuring?: string;
   stopNowDuringSetup?: boolean;
   checkCodes?: Array<number | 'timeout'>;
+  formatCodes?: Array<number | 'timeout'>;
   stopNowDuringCheck?: boolean;
   stopNowOnLabel?: string;
   disputes?: string[];
@@ -160,6 +161,7 @@ export type Harness = {
   discards: number;
   setups: string[];
   checks: Array<{ command: string; head: string }>;
+  formats: string[];
   baseMerges: number;
   mergeAborts: string[];
   deleted: string[];
@@ -205,6 +207,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   const commits = [...(plan.commits ?? [])];
   const merges = [...(plan.merges ?? [])];
   const checkCodes = [...(plan.checkCodes ?? [])];
+  const formatCodes = [...(plan.formatCodes ?? [])];
   let rejects = plan.pushRejects ?? 0;
   const fixerTexts = Array.isArray(plan.fixerText) ? [...plan.fixerText] : [];
   const implementerTexts = [...(plan.implementerText ?? [])];
@@ -242,6 +245,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     discards: 0,
     setups: [],
     checks: [],
+    formats: [],
     baseMerges: 0,
     mergeAborts: [],
     deleted: [],
@@ -316,6 +320,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         head += state.saves;
         return true;
       }
+      await options?.format?.();
       state.messages.push(commitMessage);
       const committed = commits.shift() ?? true;
       if (typeof committed === 'string') {
@@ -368,7 +373,8 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.baseMerges += 1;
       return { target: `${remote}/${base}`, files: merges.shift(), unmarked: [] };
     },
-    squashOnto: async (_worktree, _target, commitMessage) => {
+    squashOnto: async (_worktree, _target, commitMessage, format) => {
+      await format?.();
       state.messages.push(commitMessage);
       head += 1;
       return true;
@@ -423,7 +429,8 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       head += 2;
       return 'pushed';
     },
-    commitMerge: async (_worktree, _merge, commitMessage) => {
+    commitMerge: async (_worktree, _merge, commitMessage, format) => {
+      await format?.();
       state.messages.push(commitMessage);
       if (plan.mergeHook !== undefined && state.messages.length === 2) {
         throw new HookError(plan.mergeHook);
@@ -525,6 +532,18 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         return { code: 143, output: `${command} hung`, timedOut: true };
       }
       return { code, output: code === 0 ? 'ok' : `${command} broke`, timedOut: false };
+    },
+    runFormat: async (command) => {
+      state.formats.push(command);
+      const code = formatCodes.shift() ?? 0;
+      if (code === 'timeout') {
+        return { code: 143, output: `${command} hung`, timedOut: true };
+      }
+      return {
+        code,
+        output: code === 0 ? '' : `${command}: syntax error in src/a.ts`,
+        timedOut: false,
+      };
     },
     saveSetupOutput: async () => {},
     setAside: async (_worktree, target, aside) => {

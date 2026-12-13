@@ -118,6 +118,25 @@ export function hookPrompt(
   ]);
 }
 
+export function formatPrompt(
+  issue: Issue,
+  comments: string[],
+  role: string,
+  failure: string,
+  output: string,
+  reply: string[] = [],
+): string {
+  return paragraphs([
+    `You are the ${role}. The harness could not commit your work for the issue below, because ${failure}`,
+    issueBlock(issue, comments),
+    `## Format output\n${untrusted(output)}`,
+    replyBlock(reply),
+    '## Rules',
+    'Fix what the format command reports and keep the rest of the work in this worktree. The harness runs the format command again before it commits. Do not change the format command.',
+    COMMIT_RULES,
+  ]);
+}
+
 export function notesBlock(
   path: string,
   notes: string | undefined,

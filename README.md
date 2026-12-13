@@ -32,7 +32,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), and the checks `format`, `typecheck`, `lint` and `test`, each of which fails on a problem; `format` checks the formatting and does not write files. The harness runs them before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
@@ -54,7 +54,7 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests answers from it and the scripts), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
+It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests answers from it and the scripts, except for `format`), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
 
 | Field                   | Default         | Effect                                                                      |
 | ----------------------- | --------------- | --------------------------------------------------------------------------- |
@@ -68,6 +68,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                     |
 | `concurrency`           | `1`             | The most issues that an agent works on at the same time                     |
 | `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                      |
+| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                 |
 | `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts             |
 | `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                        |
 | `issueLimit`            | `100`           | The most open issues to read, oldest first                                  |
@@ -75,7 +76,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"` |
 | `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                   |
 | `maxCiFixes`            | `5`             | The budget for check fixes per issue                                        |
-| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook stopped, per issue         |
+| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped        |
 | `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                      |
 | `models`                | `null` per role | The model ID per agent role, for the CLI that runs                          |
 | `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                     |

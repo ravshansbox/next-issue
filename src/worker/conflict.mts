@@ -1,5 +1,6 @@
 import { parseCommitSubject } from './agent-reply.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
+import type { Format } from '../shared/git-commit.mts';
 import type { Merge } from './git-merge.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
@@ -34,7 +35,7 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
   }
   const merged = await ports.revision(worktree);
   const squashed = await commitWork(job, merged, title, 'fixer', {
-    commit: (cwd, message) => squash(job, cwd, target, message),
+    commit: (cwd, message, format) => squash(job, cwd, target, message, format),
   });
   if (!squashed) {
     return escalateAndFinish(
@@ -46,12 +47,18 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
   return undefined;
 }
 
-async function squash(job: Run, cwd: string, target: string, message: string): Promise<boolean> {
+async function squash(
+  job: Run,
+  cwd: string,
+  target: string,
+  message: string,
+  format: Format,
+): Promise<boolean> {
   const { context, state } = job;
   state.squashing = await context.ports.revision(cwd);
   await writeState(context.repo, state);
   try {
-    return await context.ports.squashOnto(cwd, target, message);
+    return await context.ports.squashOnto(cwd, target, message, format);
   } finally {
     state.squashing = undefined;
   }
@@ -98,7 +105,7 @@ async function resolve(job: Run, merge: Merge): Promise<boolean> {
       const text = files.length > 0 ? await fixConflict(job, files) : '';
       const subject = parseCommitSubject(text, `chore: merge ${config.remote}/${context.base}`);
       return commitWork(job, before, subject, 'fixer', {
-        commit: (cwd, message) => ports.commitMerge(cwd, merge, message),
+        commit: (cwd, message, format) => ports.commitMerge(cwd, merge, message, format),
         ...(files.length > 0 ? { note: fixNote('conflict', text) } : {}),
       });
     };
