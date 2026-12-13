@@ -12,7 +12,6 @@ import {
 import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
-import { isRecord } from './records.mts';
 import { oneOf } from './text.mts';
 
 export const CLIS = ['claude', 'pi', 'codex'] as const;
@@ -192,47 +191,6 @@ export async function loadConfig(
     await sortConfigFile(root, file as Record<string, unknown>);
   }
   return config;
-}
-
-export async function removeUnknownFields(root: string): Promise<string[]> {
-  const path = configFile(root);
-  const raw = await readTextIfPresent(path);
-  const file = raw === undefined ? undefined : parsedOrUndefined(raw);
-  if (!isObject(file)) {
-    return [];
-  }
-  const removed = [
-    ...removeUnknown(file, FIELDS, ''),
-    ...removeUnknown(file.models, MODEL_ROLES, 'models.'),
-    ...removeUnknown(file.labels, LABEL_NAMES, 'labels.'),
-  ];
-  if (removed.length > 0) {
-    await replaceJson(path, file);
-  }
-  return removed;
-}
-
-function parsedOrUndefined(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && !Array.isArray(value);
-}
-
-function removeUnknown(value: unknown, known: readonly string[], prefix: string): string[] {
-  if (!isObject(value)) {
-    return [];
-  }
-  const unknown = Object.keys(value).filter((key) => !known.includes(key));
-  for (const key of unknown) {
-    delete value[key];
-  }
-  return unknown.map((key) => `${prefix}${key}`);
 }
 
 async function sortConfigFile(root: string, file: Record<string, unknown>): Promise<void> {

@@ -183,21 +183,17 @@ test('a user who runs init with a root next-issue.config.json and a .next-issue/
   );
 });
 
-const OLD_CONFIG = {
-  checks: ['npm test'],
-  draftPullRequest: true,
-  labels: { blocked: 'x', done: 'shipped' },
-  maxCiFixes: 3,
-  models: { implementor: 'm', fixer: 'f' },
-};
-
 const CLEAN_CONFIG = {
   labels: { done: 'shipped' },
   maxCiFixes: 3,
   models: { fixer: 'f' },
 };
 
-const REMOVED = ['checks', 'draftPullRequest', 'labels.blocked', 'models.implementor'];
+const UNKNOWN_ENTRIES = [
+  { config: { foo: 1 }, error: 'field: foo' },
+  { config: { labels: { blocked: 'x' } }, error: 'label name: blocked' },
+  { config: { models: { implementor: 'm' } }, error: 'model role: implementor' },
+];
 
 async function writeConfig(root: string, value: unknown): Promise<string> {
   const path = join(root, '.next-issue/config.json');
@@ -206,28 +202,28 @@ async function writeConfig(root: string, value: unknown): Promise<string> {
   return path;
 }
 
-function assertRemoved(output: string): void {
-  for (const entry of REMOVED) {
-    assert.match(output, new RegExp(`^removed ${entry} from \\.next-issue/config\\.json$`, 'm'));
-  }
-}
-
-test('a user who runs init with unknown fields in a root next-issue.config.json sees the file moved, each field removed from it and named in the output', async () => {
+test('a user who runs init with an unknown field in a root next-issue.config.json sees the file moved unchanged, an error that names the field, exit code 1, no info/exclude entry and no skill installed', async () => {
   const root = await repository();
-  await writeFile(join(root, 'next-issue.config.json'), JSON.stringify(OLD_CONFIG));
-  const { stdout } = await initCommand(root);
-  const path = join(root, '.next-issue/config.json');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), CLEAN_CONFIG);
-  assertRemoved(stdout);
+  const home = await tempDir();
+  const before = JSON.stringify({ ...CLEAN_CONFIG, foo: 1 });
+  await writeFile(join(root, 'next-issue.config.json'), before);
+  const error = await cliFails(['init', '--scope', 'user'], {
+    cwd: root,
+    env: { ...process.env, HOME: home },
+  });
+  assert.equal(error?.code, 1);
+  assert.match(error?.stderr ?? '', /\.next-issue\/config\.json holds an unknown field: foo/);
+  assert.equal(await readFile(join(root, '.next-issue/config.json'), 'utf8'), before);
+  assert.doesNotMatch(await readFile(join(root, '.git/info/exclude'), 'utf8'), /\.next-issue\//);
+  assert.deepEqual(await readdir(home), []);
 });
 
-test('a user who runs init with only known fields in a root next-issue.config.json sees the file moved unchanged and no removal named', async () => {
+test('a user who runs init with only known fields in a root next-issue.config.json sees the file moved unchanged', async () => {
   const root = await repository();
   const before = JSON.stringify(CLEAN_CONFIG);
   await writeFile(join(root, 'next-issue.config.json'), before);
-  const { stdout } = await initCommand(root);
+  await initCommand(root);
   assert.equal(await readFile(join(root, '.next-issue/config.json'), 'utf8'), before);
-  assert.doesNotMatch(stdout, /from \.next-issue\/config\.json/);
 });
 
 test('a user who runs another command with a root next-issue.config.json gets an error that the config moved and says to run npx -y next-issue@latest init', async () => {
@@ -403,22 +399,24 @@ test('a user who serves the repository with their own worktree .worktrees/42 kee
   assert.doesNotMatch(stderr(), /removed old worktree|could not remove/);
 });
 
-test('a user who starts a run with unknown fields in the config file sees each removed from the file and named, and the run going', async (t) => {
-  const root = await repository();
-  const path = await writeConfig(root, OLD_CONFIG);
-  const stderr = await watchingRun(t, root);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), CLEAN_CONFIG);
-  assertRemoved(stderr);
-});
-
-test('a user who serves the repository with unknown fields in the config file sees each removed from the file and named', async (t) => {
-  const root = await repository();
-  const path = await writeConfig(root, OLD_CONFIG);
-  const { child, stderr } = await serveWorker(root);
-  t.after(() => child.kill('SIGKILL'));
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), CLEAN_CONFIG);
-  assertRemoved(stderr());
-});
+for (const { config, error: named } of UNKNOWN_ENTRIES) {
+  for (const command of ['start', 'serve']) {
+    test(`a user who runs ${command} with the unknown ${named} in the config file sees an error that names it, exit code 1, the file unchanged and no issue read`, async (t) => {
+      const root = await repository();
+      const path = await writeConfig(root, config);
+      const before = await readFile(path, 'utf8');
+      const called = await markingGh(t);
+      const error = await cliFails([command], { cwd: root, timeout: 10_000 });
+      assert.equal(error?.code, 1);
+      assert.match(
+        error?.stderr ?? '',
+        new RegExp(`\\.next-issue/config\\.json holds an unknown ${named}`),
+      );
+      assert.equal(await readFile(path, 'utf8'), before);
+      assert.equal(await exists(called), false);
+    });
+  }
+}
 
 test('a user who runs next-issue start while another run of start is going in the repository sees the status of that run, exit code 0 and no issue read', async (t) => {
   const root = await repository();
@@ -817,7 +815,10 @@ test('a user who runs --help does not see the internal serve command', async () 
   assert.doesNotMatch(stdout, /serve/);
 });
 
-function cliFails(args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
+function cliFails(
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
+) {
   return promisify(execFile)(process.execPath, [CLI, ...args], options).then(
     () => undefined,
     (failure: { code: number; stdout: string; stderr: string }) => failure,

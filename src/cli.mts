@@ -4,10 +4,9 @@ import {
   loadConfig,
   moveOldConfig,
   rejectOldConfig,
-  removeUnknownFields,
   writeDefaultConfig,
 } from './shared/config.mts';
-import { CONFIG_FILE, OLD_CONFIG_FILE } from './shared/config-fields.mts';
+import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
 import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
 import { type BasePackage, basePackage, requireScripts } from './shared/setup.mts';
@@ -68,10 +67,10 @@ async function main(): Promise<number> {
   if (args.command === 'logs') {
     return logs(root);
   }
-  await removeUnknownConfig(root, process.stderr);
+  const { remote } = await loadConfig(root);
   await excludeStateDirectories(root, process.stderr);
   if (args.command === 'start') {
-    requireScripts(await rootBasePackage(root));
+    requireScripts(await configuredBasePackage(root, remote));
   }
   if (args.command === 'serve') {
     return serve(root);
@@ -101,12 +100,11 @@ async function init(root: string, args: Args): Promise<number> {
   } else {
     await write(process.stdout, `moved ${OLD_CONFIG_FILE} to ${moved}\n`);
   }
-  await removeUnknownConfig(root, process.stdout);
+  const { remote } = await loadConfig(root);
   await excludeStateDirectories(root, process.stdout);
   for (const note of await installSkills(scope)) {
     await write(process.stdout, `${note}\n`);
   }
-  const { remote } = await loadConfig(root);
   const base = await configuredBasePackage(root, remote).catch((error: unknown) => {
     const reason = message(error);
     return write(process.stderr, `could not check the scripts on the base branch: ${reason}\n`);
@@ -117,19 +115,8 @@ async function init(root: string, args: Args): Promise<number> {
   return 0;
 }
 
-async function rootBasePackage(root: string): Promise<BasePackage> {
-  const { remote } = await loadConfig(root);
-  return configuredBasePackage(root, remote);
-}
-
 async function configuredBasePackage(root: string, remote: string): Promise<BasePackage> {
   return basePackage(await detectRepo(root, remote), remote);
-}
-
-async function removeUnknownConfig(root: string, stream: NodeJS.WriteStream): Promise<void> {
-  for (const entry of await removeUnknownFields(root)) {
-    await write(stream, `removed ${entry} from ${CONFIG_FILE}\n`);
-  }
 }
 
 async function excludeStateDirectories(root: string, stream: NodeJS.WriteStream): Promise<void> {
