@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
+import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
 import type { Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import type { Recorder } from './observe.mts';
@@ -251,7 +251,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
   const end = (): void => {
     ended = true;
     if (child !== undefined) {
-      killTree(child);
+      endTree(child);
     }
   };
   const timer = deadline(request.timeoutMs, end);
@@ -280,7 +280,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
       });
       exited.then(unwatch, unwatch);
       if (ended) {
-        killTree(child);
+        endTree(child);
       }
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(request.prompt);

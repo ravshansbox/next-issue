@@ -199,3 +199,20 @@ test('a user without codex on PATH gets an agent error that says codex was not f
     message: 'The coder agent could not start: codex was not found on PATH.',
   });
 });
+
+test('a user whose codex agent times out while its command runs gets that command killed too', async (t) => {
+  const { recorder, request } = await codex(t, [
+    command('echo $$ > command.pid; exec sleep 600'),
+    text('done'),
+  ]);
+  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 4_000 }), {
+    message: 'The coder agent did not finish in 4000 ms.',
+  });
+  const pid = Number(await readFile(join(request.cwd, 'command.pid'), 'utf8'));
+  t.after(() => {
+    if (alive(pid)) {
+      process.kill(pid, 'SIGKILL');
+    }
+  });
+  await until(() => !alive(pid), 'the command of the timed-out codex agent to end');
+});

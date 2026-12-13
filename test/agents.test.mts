@@ -6,6 +6,7 @@ import { REVIEWING, runAgent, toolFields } from '../src/worker/agents.mts';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import { addSkill, fakeClaude, type Step, text, toolUse } from './fake-claude.mts';
+import { until } from './helpers.mts';
 import { logRecords } from './log-records.mts';
 
 async function claude(t: TestContext, steps: Step[] = []) {
@@ -327,4 +328,30 @@ test('a user whose claude prints a result without modelUsage gets the shape erro
     message: 'Cannot convert undefined or null to object',
   });
   await assertNeverWrites(marker);
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('a user whose claude agent times out while its command runs gets that command killed too', async (t) => {
+  const { recorder, request } = await claude(t, [
+    toolUse('Bash', { command: 'echo $$ > command.pid; exec sleep 600' }),
+    text('done'),
+  ]);
+  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 6_000 }), {
+    message: 'The coder agent did not finish in 6000 ms.',
+  });
+  const pid = Number(await readFile(join(request.cwd, 'command.pid'), 'utf8'));
+  t.after(() => {
+    if (alive(pid)) {
+      process.kill(pid, 'SIGKILL');
+    }
+  });
+  await until(() => !alive(pid), 'the command of the timed-out claude agent to end');
 });

@@ -1116,6 +1116,49 @@ test('a worker that leaves a promise rejection unhandled while a command runs ki
   assert.match(result.output, /worker boom/);
 });
 
+const AGENTS = new URL('../src/worker/agents.mts', import.meta.url).href;
+
+const OBSERVE = new URL('../src/worker/observe.mts', import.meta.url).href;
+
+test('a worker that crashes while an agent that ignores SIGTERM runs kills the agent at once and exits with code 1', async (t) => {
+  const root = await tempDir();
+  const bin = join(root, 'bin');
+  const pidFile = join(root, 'agent.pid');
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'claude'),
+    `#!/bin/sh\ntrap '' TERM\necho $$ > ${pidFile}\nwhile :; do sleep 0.2; done\n`,
+    { mode: 0o755 },
+  );
+  const request = {
+    name: 'coder',
+    cwd: root,
+    prompt: 'hi',
+    model: 'opus',
+    runtime: { env: { PATH: `${bin}:${process.env.PATH}` } },
+  };
+  const { child, exited } = await spawnWorker(
+    t,
+    `import { serve } from ${JSON.stringify(SERVE)}; import { REVIEWING, runAgent } from ${JSON.stringify(AGENTS)}; import { Recorder } from ${JSON.stringify(OBSERVE)}; import { runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); process.on('SIGUSR2', () => { throw new Error('worker boom'); }); const recorder = await Recorder.create(${JSON.stringify(root)}); void withRunChildren(runChildren(), () => runAgent(recorder, { ...${JSON.stringify(request)}, profile: REVIEWING })).catch(() => undefined); await serving;`,
+  );
+  let pid = 0;
+  while (pid === 0) {
+    pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
+  }
+  t.after(() => {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {}
+  });
+  child.kill('SIGUSR2');
+  assert.equal(await exited, 1);
+  const deadline = Date.now() + 2000;
+  while (alive(pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(alive(pid), false);
+});
+
 test('a worker whose server emits an error after it listens writes worker.error with the error to its log, keeps its command running and still takes connections', async (t) => {
   const { root, child, pid, output } = await stubbornWorker(
     t,

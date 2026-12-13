@@ -168,3 +168,35 @@ test('a user whose pi exits with an error code and no failed message gets an age
   });
   assert.equal(sent().length, 0);
 });
+
+const SAVE_COMMAND_PID = toolUse('bash', { command: 'echo $$ > command.pid; exec sleep 600' });
+
+async function commandPid(t: TestContext, cwd: string): Promise<number> {
+  await until(() => existsSync(join(cwd, 'command.pid')), 'pi to run its command');
+  const pid = Number(await readFile(join(cwd, 'command.pid'), 'utf8'));
+  t.after(() => {
+    if (alive(pid)) {
+      process.kill(pid, 'SIGKILL');
+    }
+  });
+  return pid;
+}
+
+test('a user whose pi agent times out while its command runs gets that command killed too', async (t) => {
+  const { recorder, request } = await pi(t, [SAVE_COMMAND_PID, text('done')]);
+  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 4_000 }), {
+    message: 'The coder agent did not finish in 4000 ms.',
+  });
+  const pid = await commandPid(t, request.cwd);
+  await until(() => !alive(pid), 'the command of the timed-out pi agent to end');
+});
+
+test('a user who stops a run now while a pi agent runs a command gets that command killed too', async (t) => {
+  const { recorder, request } = await pi(t, [SAVE_COMMAND_PID, text('done')]);
+  const children = runChildren();
+  const running = withRunChildren(children, () => runAgent(recorder, request));
+  const pid = await commandPid(t, request.cwd);
+  stopRunChildren(children);
+  await assert.rejects(running, { message: 'The run stopped.' });
+  await until(() => !alive(pid), 'the command of the stopped pi agent to end');
+});

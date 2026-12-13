@@ -15,6 +15,8 @@ const runs = new Set<RunChildren>();
 
 const issueScopes = new AsyncLocalStorage<{ failure?: Error }>();
 
+const endingGroups = new Set<number>();
+
 const STOP_GRACE_MS = 10_000;
 
 export function runChildren(): RunChildren {
@@ -38,6 +40,9 @@ function stopAll(children: Pick<RunChildren, 'groups' | 'stoppers'>, signal: Nod
   }
   children.stoppers.clear();
   for (const pid of children.groups) {
+    if (signal !== 'SIGKILL' && endingGroups.has(pid)) {
+      continue;
+    }
     try {
       process.kill(-pid, signal);
     } catch {}
@@ -245,13 +250,36 @@ function unwatch(pid: number): void {
 }
 
 export function killTree(child: ChildProcess): void {
+  signalTree(child, 'SIGKILL');
+}
+
+export function endTree(child: ChildProcess): void {
+  const pid = child.pid;
+  if (
+    pid === undefined ||
+    endingGroups.has(pid) ||
+    child.exitCode !== null ||
+    child.signalCode !== null
+  ) {
+    return;
+  }
+  endingGroups.add(pid);
+  const timer = setTimeout(() => killTree(child), STOP_GRACE_MS);
+  child.once('exit', () => {
+    clearTimeout(timer);
+    endingGroups.delete(pid);
+  });
+  signalTree(child, 'SIGTERM');
+}
+
+function signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) {
-    child.kill('SIGKILL');
+    child.kill(signal);
     return;
   }
   try {
-    process.kill(-child.pid, 'SIGKILL');
+    process.kill(-child.pid, signal);
   } catch {
-    child.kill('SIGKILL');
+    child.kill(signal);
   }
 }
