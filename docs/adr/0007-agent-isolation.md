@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-The implementer and the fixer must edit files and run any command a project needs. The reviewer and the hunter must not change anything, but need a shell to run tests and read git history. Every agent runs with the rights of the user.
+The implementer and the fixer must edit files and run any command a project needs. The hunter must write and run a test that reproduces each bug it files. The reviewer must not change anything, but needs a shell to run tests and read git history. Every agent runs with the rights of the user.
 
 ## Options
 
@@ -31,8 +31,8 @@ The implementer and the fixer must edit files and run any command a project need
 
 Option C.
 
-- The implementer and the fixer have every tool, with permission checks off.
-- The reviewer and the hunter cannot write or edit files, but keep a full shell. Their prompts tell them to change nothing.
+- The implementer, the fixer and the hunter have every tool, with permission checks off. The hunter works in its own worktree, which the harness resets and cleans before each hunt.
+- The reviewer cannot write or edit files, but keeps a full shell. Its prompt tells it to change nothing.
 - After each review, the harness resets the worktree to the commit from before the review.
 - The docs state the limits and advise running the whole harness in a container, which covers every agent at once.
 

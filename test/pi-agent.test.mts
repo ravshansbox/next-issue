@@ -56,7 +56,7 @@ test('the worker runs a pi agent with no model set on the default model of the p
   assert.equal(sent()[0]?.model, PI_DEFAULT_MODEL);
 });
 
-test('the worker runs a pi reviewer or hunter with its write and edit tools excluded', async (t) => {
+test('the worker runs a pi reviewer with its write and edit tools excluded', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const tools = sent()[0]?.tools.map((tool) => tool.name);

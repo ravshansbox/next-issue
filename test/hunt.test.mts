@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REVIEWING } from '../src/worker/agents.mts';
+import { CODING } from '../src/worker/agents.mts';
 import { parseRemote, revision } from '../src/shared/git.mts';
 import { hunt, hunter, huntWorktree } from '../src/worker/hunt.mts';
 import { ISSUE_SECTIONS } from '../src/worker/issue-format.mts';
@@ -13,7 +13,18 @@ import { installGh } from './fake-gh.mts';
 import { type Harness, harness, ISSUE, type Plan, roles, runLoop } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
-test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under Instructions in the hunt worktree with read-only tools', async (t) => {
+function assertToldToReproduce(prompt: string): void {
+  assert.match(
+    prompt,
+    /Before you file a bug, write a test that reproduces it, run that test and see it fail\. File nothing that you cannot reproduce with a failing test\./,
+  );
+  assert.match(
+    prompt,
+    /In `## Context and findings`, give the path and the code of the test that reproduces the bug, and the failure output you saw\. In `## Acceptance criteria`, require that this test fails before the fix and passes after it\./,
+  );
+}
+
+test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under Instructions in the hunt worktree with the tools of the implementer, told to reproduce each bug with a failing test', async (t) => {
   const target = await harness(t);
   await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });
   await writeFile(
@@ -22,12 +33,11 @@ test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under 
   );
   await hunt(target.context, 1);
   assert.deepEqual(target.hunts, ['main']);
-  assert.deepEqual(target.profiles, [
-    { role: 'hunter', disallowedTools: REVIEWING.disallowedTools },
-  ]);
+  assert.deepEqual(target.profiles, [{ role: 'hunter', profile: CODING }]);
   const prompt = target.prompts[0]!.prompt;
   assert.match(prompt, /## Instructions\nLook only at the parser\./);
   assert.doesNotMatch(prompt, /File only a finding that a user hits in normal use\./);
+  assertToldToReproduce(prompt);
 });
 
 test('a user who hunts with the old hunt file only in the repository root sees the hunter ignore it and get the built-in instructions', async (t) => {
@@ -58,7 +68,7 @@ test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file 
   assert.match(prompt, /propose to remove or simplify that code instead of adding another guard/);
 });
 
-test('a user who hunts with one free place sees the hunter told to file at most one issue with the ready and source labels, in the issue format after a search for duplicates, with no test run and no change', async (t) => {
+test('a user who hunts with one free place sees the hunter told to file at most one issue with the ready and source labels, in the issue format after a search for duplicates, with each bug reproduced by a failing test and no commit or push', async (t) => {
   const target = await harness(t);
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
@@ -70,8 +80,9 @@ test('a user who hunts with one free place sees the hunter told to file at most 
     /gh issue create --repo acme\/tool --label "status:todo" --label "source:hunt" --title/,
   );
   assert.match(prompt, /duplicate/);
-  assert.match(prompt, /Run no test suite/);
-  assert.match(prompt, /Change no file/);
+  assertToldToReproduce(prompt);
+  assert.match(prompt, /Do not commit or push\./);
+  assert.doesNotMatch(prompt, /Run no test suite|Change no file|Prove each finding from the code/);
   for (const section of ISSUE_SECTIONS) {
     assert.match(prompt, new RegExp(`## ${section}`));
   }

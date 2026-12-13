@@ -62,7 +62,7 @@ test('the worker runs a codex agent with no model set on the default model of th
   assert.equal(sent()[0]?.model, CODEX_DEFAULT_MODEL);
 });
 
-test('the worker runs a codex implementer or fixer with no sandbox and no approvals', async (t) => {
+test('the worker runs a codex implementer, fixer or hunter with no sandbox and no approvals', async (t) => {
   const { recorder, request, sent } = await codex(t, [text('done')]);
   await runAgent(recorder, request);
   const permissions = texts(sent()[0]).join('\n');
@@ -70,7 +70,7 @@ test('the worker runs a codex implementer or fixer with no sandbox and no approv
   assert.match(permissions, /Approval policy is currently never/);
 });
 
-test('the worker runs a codex reviewer or hunter in the read-only sandbox with no approvals', async (t) => {
+test('the worker runs a codex reviewer in the read-only sandbox with no approvals', async (t) => {
   const { recorder, request, sent } = await codex(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const permissions = texts(sent()[0]).join('\n');

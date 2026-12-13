@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AgentRequest, AgentResult } from '../src/worker/agents.mts';
+import type { AgentRequest, AgentResult, Profile } from '../src/worker/agents.mts';
 import type { CheckState } from '../src/worker/check-poll.mts';
 import {
   refuseWhenStopped,
@@ -150,7 +150,7 @@ export type Plan = {
 
 export type Harness = {
   context: Context;
-  profiles: Array<{ role: string; disallowedTools: string[] }>;
+  profiles: Array<{ role: string; profile: Profile }>;
   labels: Array<{ number: number; label: string }>;
   removable: string[][];
   prompts: Array<{ role: string; prompt: string }>;
@@ -480,10 +480,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (failure !== undefined) {
         throw failure;
       }
-      state.profiles.push({
-        role: request.name,
-        disallowedTools: request.profile.disallowedTools,
-      });
+      state.profiles.push({ role: request.name, profile: request.profile });
       if (request.name === 'reviewer') {
         if (plan.reviewerCommits === true) {
           head += 1;

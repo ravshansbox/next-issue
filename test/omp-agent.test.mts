@@ -53,14 +53,14 @@ test('the worker runs an omp agent with the model, the prompt and no saved omp s
   assert.equal(existsSync(join(agentDir, 'sessions')), false);
 });
 
-test('the worker runs an omp reviewer or hunter with only the read, bash, grep and glob tools', async (t) => {
+test('the worker runs an omp reviewer with only the read, bash, grep and glob tools', async (t) => {
   const { recorder, request, sent } = await omp(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const tools = sent()[0]?.tools.map((tool) => tool.name);
   assert.deepEqual(tools?.toSorted(), ['bash', 'glob', 'grep', 'read']);
 });
 
-test('the worker runs an omp implementer with the write and edit tools of omp', async (t) => {
+test('the worker runs an omp implementer or hunter with the write and edit tools of omp', async (t) => {
   const { recorder, request, sent } = await omp(t, [text('done')]);
   await runAgent(recorder, request);
   const tools = sent()[0]?.tools.map((tool) => tool.name);

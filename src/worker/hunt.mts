@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { REVIEWING } from './agents.mts';
+import { CODING } from './agents.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, repoArg, slug } from '../shared/gh.mts';
@@ -90,7 +90,7 @@ export async function hunt(
         huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repoArg(repo)),
         false,
       ),
-      profile: REVIEWING,
+      profile: CODING,
       cli,
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
