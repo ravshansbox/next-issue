@@ -288,3 +288,43 @@ test('a user whose claude exits with an error code and no reported failure gets 
     message: 'The coder agent failed: claude exited with code 3.',
   });
 });
+
+async function claudeThatPrints(t: TestContext, line: string) {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  const marker = join(request.cwd, 'marker');
+  await mkdir(bin);
+  await writeFile(join(bin, 'claude'), `#!/bin/sh\necho '${line}'\nsleep 1\ntouch '${marker}'\n`, {
+    mode: 0o755,
+  });
+  const runtime = {
+    env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` },
+  };
+  return { recorder, request: { ...request, runtime }, marker };
+}
+
+async function assertNeverWrites(marker: string) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  await assert.rejects(access(marker), { code: 'ENOENT' });
+}
+
+test('a user whose claude prints a line that is not JSON gets the parse error and the agent is killed', async (t) => {
+  const { recorder, request, marker } = await claudeThatPrints(t, 'not json');
+  await assert.rejects(runAgent(recorder, request), {
+    name: 'SyntaxError',
+    message: `Unexpected token 'o', "not json" is not valid JSON`,
+  });
+  await assertNeverWrites(marker);
+});
+
+test('a user whose claude prints a result without modelUsage gets the shape error and the agent is killed', async (t) => {
+  const { recorder, request, marker } = await claudeThatPrints(
+    t,
+    '{"type":"result","subtype":"success","is_error":false,"result":"done"}',
+  );
+  await assert.rejects(runAgent(recorder, request), {
+    name: 'TypeError',
+    message: 'Cannot convert undefined or null to object',
+  });
+  await assertNeverWrites(marker);
+});

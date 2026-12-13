@@ -278,10 +278,15 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
       }
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(request.prompt);
-      for await (const line of createInterface({ input: child.stdout! })) {
-        if (line.trim() !== '') {
-          engine.observe(log, session, JSON.parse(line), request.cwd);
+      try {
+        for await (const line of createInterface({ input: child.stdout! })) {
+          if (line.trim() !== '') {
+            engine.observe(log, session, JSON.parse(line), request.cwd);
+          }
         }
+      } catch (error) {
+        killTree(child);
+        throw error;
       }
       const code = await exited.catch((error: unknown) => {
         throw isNotFound(error)
