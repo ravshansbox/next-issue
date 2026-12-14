@@ -290,6 +290,44 @@ test('a user whose claude exits with an error code and no reported failure gets 
   });
 });
 
+test('a user whose claude exits with an error code and a stderr message gets that message in the agent error', async (t) => {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'claude'),
+    '#!/bin/sh\necho "login failed: session expired" >&2\nexit 3\n',
+    {
+      mode: 0o755,
+    },
+  );
+  const runtime = { env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` } };
+  await assert.rejects(runAgent(recorder, { ...request, runtime }), {
+    message: 'The coder agent failed: claude exited with code 3: login failed: session expired.',
+  });
+});
+
+test('a user whose claude writes a long stderr gets only the bounded tail in the agent error', async (t) => {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'claude'),
+    "#!/usr/bin/env node\nprocess.stderr.write('START' + 'x'.repeat(10000) + 'END');\nprocess.exit(3);\n",
+    { mode: 0o755 },
+  );
+  const runtime = { env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` } };
+  let message = '';
+  await assert.rejects(runAgent(recorder, { ...request, runtime }), (error: Error) => {
+    message = error.message;
+    return true;
+  });
+  assert.match(message, /^The coder agent failed: claude exited with code 3: /);
+  assert.ok(message.includes('END'));
+  assert.ok(!message.includes('START'));
+  assert.ok(message.length < 2500);
+});
+
 async function claudeThatPrints(t: TestContext, line: string) {
   const { recorder, request } = await claude(t);
   const bin = join(request.cwd, 'bin');

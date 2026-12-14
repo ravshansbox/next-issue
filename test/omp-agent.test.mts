@@ -165,10 +165,10 @@ test('a user without omp on PATH gets an agent error that says omp was not found
   });
 });
 
-test('a user whose omp exits with an error code and no failed message gets an agent error with that code', async (t) => {
+test('a user whose omp exits with an error code and a stderr message gets that message in the agent error', async (t) => {
   const { recorder, request, sent } = await omp(t);
   await assert.rejects(runAgent(recorder, { ...request, model: 'unknown/model' }), {
-    message: /^The coder agent failed: omp exited with code \d+\.$/,
+    message: /^The coder agent failed: omp exited with code \d+: Model "unknown\/model" not found/,
   });
   assert.equal(sent().length, 0);
 });

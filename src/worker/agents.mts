@@ -9,6 +9,7 @@ import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
+import { keepTail } from '../shared/text.mts';
 
 export type Profile = {
   disallowedTools: string[];
@@ -116,6 +117,8 @@ const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
 ]);
 
 const PASSING_ERRORS: ReadonlySet<AssistantError> = new Set(['rate_limit', 'overloaded']);
+
+const AGENT_STDERR_TAIL = 2000;
 
 export class AccountError extends Error {
   readonly role: string;
@@ -247,6 +250,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
   const started = Date.now();
   log.event('agent.start', { model: request.model, timeoutMs: request.timeoutMs });
   let ended = false;
+  let stderr = '';
   let child: ChildProcess | undefined;
   const end = (): void => {
     ended = true;
@@ -271,7 +275,11 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
         cwd: request.cwd,
         env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
         detached: true,
-        stdio: ['pipe', 'pipe', 'ignore'],
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk: string) => {
+        stderr = keepTail(stderr + chunk, AGENT_STDERR_TAIL);
       });
       const unwatch = watch(child.pid);
       const exited = new Promise<number | null>((resolve, reject) => {
@@ -302,8 +310,11 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
           : error;
       });
       if (code !== 0) {
+        const tail = stderr.trim();
+        const detail = tail === '' ? '' : `: ${tail}`;
+        const ending = tail === '' || !/[.!?]$/.test(tail) ? '.' : '';
         throw new Error(
-          `The ${request.name} agent failed: ${engine.command} exited with code ${code}.`,
+          `The ${request.name} agent failed: ${engine.command} exited with code ${code}${detail}${ending}`,
         );
       }
     } catch (error) {

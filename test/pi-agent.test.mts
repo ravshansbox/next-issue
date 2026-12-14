@@ -161,10 +161,11 @@ test('a user without pi on PATH gets an agent error that says pi was not found',
   });
 });
 
-test('a user whose pi exits with an error code and no failed message gets an agent error with that code', async (t) => {
+test('a user whose pi exits with an error code and a stderr message gets that message in the agent error', async (t) => {
   const { recorder, request, sent } = await pi(t);
   await assert.rejects(runAgent(recorder, { ...request, model: 'unknown/model' }), {
-    message: 'The coder agent failed: pi exited with code 1.',
+    message:
+      /^The coder agent failed: pi exited with code 1: Error: Model "unknown\/model" not found\./,
   });
   assert.equal(sent().length, 0);
 });
