@@ -61,8 +61,11 @@ export async function openJob(
 }
 
 function leaseHead(state: IssueState, worktree: OpenedWorktree): string {
+  if (worktree.remoteHead === '') {
+    return '';
+  }
   const resets = state.reviewing ?? state.squashing ?? state.reverting;
-  const holdsRemote = worktree.branchUpdated && worktree.remoteHead !== '' && resets === undefined;
+  const holdsRemote = worktree.branchUpdated && resets === undefined;
   return holdsRemote ? worktree.remoteHead : (state.branchHead ?? worktree.remoteHead);
 }
 

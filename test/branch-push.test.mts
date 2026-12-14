@@ -23,7 +23,7 @@ test('the worker leases each branch push against the commit it last pushed, save
   assert.equal((await first.run()).outcome, 'stopped');
   assert.deepEqual(first.pushed, [{ branch: '7', head: '1', expected: '' }]);
   assert.equal((await first.state())?.branchHead, '1');
-  const resumed = await harness(t, { saved: await first.state() });
+  const resumed = await harness(t, { saved: await first.state(), remoteHead: '1' });
   assert.equal((await resumed.run()).outcome, 'done');
   assert.deepEqual(
     resumed.pushed.map((push) => push.expected),

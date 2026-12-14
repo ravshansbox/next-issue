@@ -100,6 +100,7 @@ export type Plan = {
   freshFails?: boolean;
   baseUpdated?: boolean;
   branchUpdated?: boolean;
+  remoteHead?: string;
   landedBaseUpdated?: boolean;
   landedFetchFails?: boolean;
   blockers?: string[];
@@ -290,7 +291,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         path: join(root, 'worktree'),
         baseUpdated: plan.baseUpdated ?? true,
         branchUpdated: plan.branchUpdated ?? true,
-        remoteHead: '',
+        remoteHead: plan.remoteHead ?? '',
       };
     },
     fastForwardBase: async () => {
