@@ -8,6 +8,7 @@ import { escalateAndFinish, finishDone, stop } from './handover.mts';
 import type { Finished, Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
+import { message } from '../shared/errors.mts';
 import { commitLink } from '../shared/gh.mts';
 import { agentHeading, outputBlock } from '../shared/text.mts';
 import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './unsettled.mts';
@@ -96,8 +97,11 @@ async function uncheckedIssues(job: Run): Promise<number[]> {
     if (issue === job.issue.number) {
       continue;
     }
-    const state = await readState(repo, issue).catch(() => undefined);
-    if (state !== undefined && blocksLanding(state, base)) {
+    const state = await readState(repo, issue).catch((error: unknown) => {
+      job.log.scope({ issue }).event('state.unreadable', { error: message(error) });
+      return 'unreadable' as const;
+    });
+    if (state === 'unreadable' || (state !== undefined && blocksLanding(state, base))) {
       unchecked.push(issue);
     }
   }

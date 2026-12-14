@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
-import { readState, writeState } from '../src/shared/state.mts';
+import { readState, stateDir, writeState } from '../src/shared/state.mts';
 import { APPROVE, changes, harness, ISSUE, runLoop, SAVED } from './harness.mts';
 
 const IN_REVIEW = { ...ISSUE, labels: ['status:in-review'] };
@@ -550,4 +552,41 @@ test('a user whose revert push on main fails and whose fetch of main fails too g
   const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
   assert.equal((await second.run()).reason, 'base unchecked');
   assert.deepEqual(second.landed, []);
+});
+
+test('a user whose other issue has a state file that cannot be read gets the landing held as base unchecked and the change not pushed', async (t) => {
+  const target = await harness(t);
+  const folder = stateDir(target.context.repo.root);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, '8.json'), '{ "issue": 8');
+  const report = await target.run();
+  assert.equal(report.outcome, 'stopped');
+  assert.equal(report.reason, 'base unchecked');
+  assert.equal(report.halt, true);
+  assert.deepEqual(target.landed, []);
+  assert.ok(
+    target.events.some(
+      (record) => record['kind'] === 'land.blocked' && String(record['issues']) === '8',
+    ),
+  );
+  const unreadable = target.events.find((record) => record['kind'] === 'state.unreadable');
+  assert.ok(unreadable);
+  assert.equal(unreadable['issue'], 8);
+  assert.match(String(unreadable['error']), /8\.json is not valid JSON/);
+});
+
+test('a user whose landing issue has a state file that cannot be read still gets the change landed', async (t) => {
+  const target = await harness(t, { saved: { ...SAVED, phase: 'approved' } });
+  const folder = stateDir(target.context.repo.root);
+  const discardChanges = target.context.ports.discardChanges;
+  target.context.ports.discardChanges = async (...args) => {
+    const moved = await discardChanges(...args);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, '7.json'), '{ "issue": 7');
+    return moved;
+  };
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.equal(target.landed.length, 1);
+  assert.ok(!target.events.some((record) => record['kind'] === 'land.blocked'));
 });
