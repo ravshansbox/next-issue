@@ -35,6 +35,7 @@ import {
   openBlockers,
   openIssues,
   repositorySlug,
+  setIssueStatus,
   threadComments,
   viewIssue,
 } from '../shared/github.mts';
@@ -103,6 +104,7 @@ export const PORTS = {
   runSetup,
   saveSetupOutput,
   setAside,
+  setIssueStatus,
   setLabel,
   squashOnto,
   startMerge,

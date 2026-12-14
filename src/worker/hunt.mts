@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { CODING } from './agents.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
-import { hostOf, repoArg, slug } from '../shared/gh.mts';
+import { hostOf, slug } from '../shared/gh.mts';
 import { git, gitFetch, remoteRef, type Repo, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
@@ -87,7 +87,7 @@ export async function hunt(
       cwd,
       prompt: await withNotes(
         context,
-        huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repoArg(repo)),
+        huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repo),
         false,
       ),
       profile: CODING,

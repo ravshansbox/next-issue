@@ -152,6 +152,7 @@ export type Harness = {
   context: Context;
   profiles: Array<{ role: string; profile: Profile }>;
   labels: Array<{ number: number; label: string }>;
+  statuses: Array<{ number: number; status: string }>;
   removable: string[][];
   prompts: Array<{ role: string; prompt: string }>;
   messages: string[];
@@ -236,6 +237,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     context: undefined as unknown as Context,
     profiles: [],
     labels: [],
+    statuses: [],
     removable: [],
     prompts: [],
     messages: [],
@@ -554,6 +556,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         stopRunChildren(children);
         refuseWhenStopped();
       }
+    },
+    setIssueStatus: async (_repo, number, status) => {
+      refuseWhenStopped();
+      state.statuses.push({ number, status });
     },
     labeler: async () => plan.skipLabeler ?? MAINTAINER,
     issueEditors: async () => {

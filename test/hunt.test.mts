@@ -218,6 +218,17 @@ test('a user who hunts sees the hunter told to search and file issues in the rep
   assert.match(prompt, /gh issue create --repo acme\/tool --label "status:todo"/);
 });
 
+test('a user who hunts sees the hunter told to set the native status of each issue it files to Todo with gh api, and to go on when that call fails', async (t) => {
+  const target = await harness(t);
+  await hunt(target.context, 1);
+  const prompt = target.prompts[0]!.prompt;
+  assert.match(
+    prompt,
+    /After each `gh issue create`, run `gh api -X PATCH repos\/acme\/tool\/issues\/<n> -f status=Todo`/,
+  );
+  assert.match(prompt, /A failed status call does not stop you/);
+});
+
 test('a user whose remote points to a fork sees the hunter told to search and file issues in the fork', async (t) => {
   const target = await harness(t);
   target.context.repo.owner = 'me';
@@ -239,6 +250,10 @@ test('a user whose remote is on a GitHub Enterprise host sees the hunter told to
   const prompt = target.prompts[0]!.prompt;
   assert.match(prompt, /gh issue list --repo github\.example\.com\/acme\/tool /);
   assert.match(prompt, /gh issue create --repo github\.example\.com\/acme\/tool /);
+  assert.match(
+    prompt,
+    /`gh api --hostname github\.example\.com -X PATCH repos\/acme\/tool\/issues\/<n> -f status=Todo`/,
+  );
   const urls = target.events
     .filter((record) => record.kind === 'hunt.issue')
     .map((record) => record.url);

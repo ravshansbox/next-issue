@@ -1,10 +1,11 @@
 import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
-import { failIssue } from '../shared/children.mts';
+import { failIssue, runStopped } from '../shared/children.mts';
 import { type Cli, type Config, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
+import { message } from '../shared/errors.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import type { Repo } from '../shared/git.mts';
-import type { Issue } from '../shared/github.mts';
+import type { Issue, IssueStatus } from '../shared/github.mts';
 import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
 import { notesBlock } from './prompts.mts';
@@ -128,4 +129,20 @@ export async function setStatus(
   const { repo, config, ports } = context;
   const remove = managedLabels(config).filter((name) => !keep.includes(name));
   await ports.setLabel(repo, issue, label, remove);
+}
+
+export async function setNativeStatus(
+  context: Context,
+  log: Recorder,
+  issue: number,
+  status: IssueStatus,
+): Promise<void> {
+  try {
+    await context.ports.setIssueStatus(context.repo, issue, status);
+  } catch (error) {
+    if (runStopped()) {
+      throw error;
+    }
+    log.event('issue-status.fail', { status, error: message(error) });
+  }
 }

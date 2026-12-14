@@ -261,6 +261,25 @@ export async function closeIssue(repo: Repo, issue: number): Promise<void> {
   await gh(repo, ['issue', 'close', String(issue), '--reason', 'completed']);
 }
 
+export type IssueStatus = 'In progress' | 'In review';
+
+export async function setIssueStatus(
+  repo: Repo,
+  issue: number,
+  status: IssueStatus,
+): Promise<void> {
+  await repeatable(repo, [
+    'api',
+    ...hostname(repo),
+    '-X',
+    'PATCH',
+    `repos/${slug(repo)}/issues/${issue}`,
+    '-f',
+    `status=${status}`,
+    '--silent',
+  ]);
+}
+
 export async function commentOnIssue(repo: Repo, issue: number, body: string): Promise<void> {
   await ghOnce(repo, ['issue', 'comment', String(issue), '--body-file', '-'], body);
 }

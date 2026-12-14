@@ -4,7 +4,14 @@ import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
-import { ROUND_CONTINUE, type Round, type Run, runRole, setStatus } from './job.mts';
+import {
+  ROUND_CONTINUE,
+  type Round,
+  type Run,
+  runRole,
+  setNativeStatus,
+  setStatus,
+} from './job.mts';
 import { landApproved } from './land.mts';
 import { capDiff, history, reviewPrompt } from './prompts.mts';
 import { writeState } from '../shared/state.mts';
@@ -35,6 +42,7 @@ export async function reviewRound(job: Run): Promise<Round> {
   const earlier = history(state.reviewLog);
   const open = await refundIfCut(job, 'reviewRounds', async () => {
     await setStatus(context, issue.number, config.labels.inReview);
+    await setNativeStatus(context, job.log, issue.number, 'In review');
     const verdict = parseVerdict(await runReviewer(job, earlier));
     if (verdict === undefined) {
       return undefined;

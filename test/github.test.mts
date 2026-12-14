@@ -14,6 +14,7 @@ import {
   openBlockers,
   repositorySlug,
   openIssues,
+  setIssueStatus,
   threadComments,
   viewIssue,
 } from '../src/shared/github.mts';
@@ -107,10 +108,12 @@ esac
   assert.equal(await defaultBranch(repo), 'trunk');
   assert.equal(await repositorySlug(repo), 'acme/tool');
   await closeIssue(repo, 4);
+  await setIssueStatus(repo, 4, 'In progress');
   assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'), [
     'repo view github.example.com/acme/tool --json defaultBranchRef',
     'api --hostname github.example.com repos/acme/tool --jq .full_name',
     'issue close 4 --reason completed --repo github.example.com/acme/tool',
+    'api --hostname github.example.com -X PATCH repos/acme/tool/issues/4 -f status=In progress --silent',
   ]);
 });
 

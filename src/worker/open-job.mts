@@ -1,7 +1,7 @@
 import type { Cli } from '../shared/config.mts';
 import type { Issue } from '../shared/github.mts';
 import { handOverReply, writerComments } from './hand-over-comments.mts';
-import { type Context, type Run, setStatus } from './job.mts';
+import { type Context, type Run, setNativeStatus, setStatus } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
@@ -29,6 +29,7 @@ export async function openJob(
       await writeState(repo, state);
     }
   });
+  await setNativeStatus(context, log, issue.number, 'In progress');
 
   const comments = await log.step('comments', {}, () => writerComments(context, log, issue.number));
   const reply = handedOver
