@@ -113,28 +113,6 @@ test('a fixer whose code is not formatted gets its commit formatted by the forma
   assert.equal(reviewed[2], 'FIXER');
 });
 
-test('a user whose base moves with a file that is not formatted gets the merge commit of the base formatted by the format command', async (t) => {
-  const { target, other } = await formatted(t, UPPERCASE);
-  const { ports } = target.context;
-  const agent = ports.runAgent;
-  const squash = ports.squashOnto;
-  const merged: string[] = [];
-  Object.assign(ports, {
-    runAgent: async (recorder: Recorder, request: AgentRequest) => {
-      if (request.name === 'reviewer') {
-        await pushBase(other, { 'b.txt': 'base\n' });
-      }
-      return agent(recorder, request);
-    },
-    squashOnto: async (...args: Parameters<typeof squash>) => {
-      merged.push(await git(args[0], 'show', 'HEAD:b.txt'));
-      return squash(...args);
-    },
-  });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(merged, ['BASE']);
-});
-
 test('a user whose change lands gets the squashed commit formatted by the format command', async (t) => {
   const { target, other } = await formatted(t, STAMP_HEAD);
   const { ports } = target.context;

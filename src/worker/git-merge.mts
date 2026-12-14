@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { failedWith, run, succeeded } from '../shared/exec.mts';
 import { readTextOrEmpty } from '../shared/files.mts';
-import { commitEverything, type Format } from '../shared/git-commit.mts';
+import { commitEverything } from '../shared/git-commit.mts';
 import { fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
 
 type MergeStart = { target: string; files: string[] | undefined; unmarked: string[] };
@@ -64,12 +64,7 @@ async function markerSize(cwd: string, file: string, source: string[] = []): Pro
 
 export type Merge = { before: string; target: string; files: string[] };
 
-export async function commitMerge(
-  cwd: string,
-  merge: Merge,
-  message: string,
-  format?: Format,
-): Promise<boolean> {
+export async function commitMerge(cwd: string, merge: Merge, message: string): Promise<boolean> {
   if (!(await merging(cwd))) {
     await refuseUnmerged(cwd, merge);
     return false;
@@ -77,7 +72,7 @@ export async function commitMerge(
   if (await hasConflictMarkers(cwd, merge.files, merge.before)) {
     return false;
   }
-  await commitEverything(cwd, message, { format });
+  await commitEverything(cwd, message);
   return true;
 }
 

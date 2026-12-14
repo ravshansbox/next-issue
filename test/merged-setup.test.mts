@@ -119,25 +119,30 @@ test('a user whose base already holds the change and whose setup writes a tracke
   assert.equal(await remoteMain(other), before);
 });
 
-for (const [timedOut, reason, note] of [
-  [false, 'setup failed', /setup command failed in the worktree before the local checks/],
-  [true, 'setup timeout', /setup command did not finish in 15 minutes before the local checks/],
+for (const [failing, when] of [
+  [2, 'after the merge of main'],
+  [3, 'before the local checks'],
 ] as const) {
-  test(`a user whose setup before the local checks ends in ${reason} gets the issue handed over and nothing pushed`, async (t) => {
-    const target = await harness(t);
-    let setups = 0;
-    target.context.ports.runSetup = async () => {
-      setups += 1;
-      return setups === 1 ? { code: 0, stderr: '' } : { code: 1, stderr: '', timedOut };
-    };
-    const report = await target.run();
-    assert.equal(report.outcome, 'needs-human');
-    assert.equal(report.reason, reason);
-    assert.equal(setups, 2);
-    assert.deepEqual(target.mergeAborts, []);
-    assert.deepEqual(target.checks, []);
-    assert.deepEqual(target.landed, []);
-    assert.match(target.comments.at(-1) ?? '', note);
-    assert.ok(roles(target).includes('implementer'));
-  });
+  for (const [timedOut, reason, note] of [
+    [false, 'setup failed', 'The setup command failed in the worktree'],
+    [true, 'setup timeout', 'The setup command did not finish in 15 minutes'],
+  ] as const) {
+    test(`a user whose setup ${when} ends in ${reason} gets the issue handed over with a note naming that setup and nothing pushed`, async (t) => {
+      const target = await harness(t);
+      let setups = 0;
+      target.context.ports.runSetup = async () => {
+        setups += 1;
+        return setups < failing ? { code: 0, stderr: '' } : { code: 1, stderr: '', timedOut };
+      };
+      const report = await target.run();
+      assert.equal(report.outcome, 'needs-human');
+      assert.equal(report.reason, reason);
+      assert.equal(setups, failing);
+      assert.deepEqual(target.mergeAborts, []);
+      assert.deepEqual(target.checks, []);
+      assert.deepEqual(target.landed, []);
+      assert.ok((target.comments.at(-1) ?? '').includes(`${note} ${when}.`));
+      assert.ok(roles(target).includes('implementer'));
+    });
+  }
 }

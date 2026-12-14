@@ -15,12 +15,12 @@ export async function setUp(job: Run): Promise<Round> {
   return setupFailed(job, setup, unsettledBase(job));
 }
 
-export async function setUpBeforeChecks(job: Run): Promise<Finished | undefined> {
+export async function setUpMergedBase(job: Run, when: string): Promise<Finished | undefined> {
   const setup = await runSetup(job);
   if (succeeded(setup)) {
     return undefined;
   }
-  return setupFailed(job, setup, '', ' before the local checks');
+  return setupFailed(job, setup, '', ` ${when}`);
 }
 
 async function runSetup(job: Run): Promise<SetupResult> {

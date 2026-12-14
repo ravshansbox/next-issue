@@ -4,7 +4,7 @@ import { PORTS } from '../src/worker/ports.mts';
 import { harness, ISSUE, roles } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
-test('a user with commands in the config and no package.json gets the setup run in the new worktree, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
+test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
   const commands = {
     setup: 'cargo fetch --locked',
     format: 'cargo fmt --check',
@@ -15,7 +15,7 @@ test('a user with commands in the config and no package.json gets the setup run 
   const target = await harness(t, { config: { commands } });
   const report = await target.run();
   assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.setups, [commands.setup, commands.setup]);
+  assert.deepEqual(target.setups, [commands.setup, commands.setup, commands.setup]);
   assert.deepEqual(target.checks, [
     { command: commands.typecheck, head: '2' },
     { command: commands.lint, head: '2' },

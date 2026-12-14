@@ -8,13 +8,13 @@ import type { CheckResult } from './ports.mts';
 import { writeState } from '../shared/state.mts';
 import { CHECKS } from '../shared/config.mts';
 import { outputBlock } from '../shared/text.mts';
-import { setUpBeforeChecks } from './worktree-setup.mts';
+import { setUpMergedBase } from './worktree-setup.mts';
 
 export async function localChecks(job: Run): Promise<Finished | boolean> {
   const { context, state, worktree } = job;
   const { ports, repo } = context;
   const change = await ports.revision(worktree);
-  const setup = await setUpBeforeChecks(job);
+  const setup = await setUpMergedBase(job, 'before the local checks');
   if (setup !== undefined) {
     return setup;
   }

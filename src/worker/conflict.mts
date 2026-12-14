@@ -6,6 +6,7 @@ import { commitWork, fixNote, runFixer } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import { fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
+import { setUpMergedBase } from './worktree-setup.mts';
 
 export async function rebase(job: Run): Promise<Finished | undefined> {
   const { context, issue, log, state, worktree } = job;
@@ -34,6 +35,11 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
     state.title = title;
   }
   const merged = await ports.revision(worktree);
+  const setup = await setUpMergedBase(job, `after the merge of ${base}`);
+  if (setup !== undefined) {
+    return setup;
+  }
+  await ports.discardChanges(worktree, merged);
   const squashed = await commitWork(job, merged, title, 'fixer', {
     commit: (cwd, message, format) => squash(job, cwd, target, message, format),
   });
@@ -105,7 +111,7 @@ async function resolve(job: Run, merge: Merge): Promise<boolean> {
       const text = files.length > 0 ? await fixConflict(job, files) : '';
       const subject = parseCommitSubject(text, `chore: merge ${config.remote}/${context.base}`);
       return commitWork(job, before, subject, 'fixer', {
-        commit: (cwd, message, format) => ports.commitMerge(cwd, merge, message, format),
+        commit: (cwd, message) => ports.commitMerge(cwd, merge, message),
         ...(files.length > 0 ? { note: fixNote('conflict', text) } : {}),
       });
     };

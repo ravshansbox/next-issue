@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HARNESS_COMMANDS, harness, ISSUE, roles, SAVED } from './harness.mts';
 
-test('the worker runs commands.setup of the config in the new worktree and again before the local checks', async (t) => {
+test('the worker runs commands.setup of the config in the new worktree, again after the merge of the base and again before the local checks', async (t) => {
   const target = await harness(t, {
     config: { commands: { ...HARNESS_COMMANDS, setup: 'make deps' } },
   });
   assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.setups, ['make deps', 'make deps']);
+  assert.deepEqual(target.setups, ['make deps', 'make deps', 'make deps']);
 });
 
 test('the worker hands the issue to a person when the setup command fails', async (t) => {
