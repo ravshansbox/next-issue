@@ -120,6 +120,8 @@ const PASSING_ERRORS: ReadonlySet<AssistantError> = new Set(['rate_limit', 'over
 
 const AGENT_STDERR_TAIL = 2000;
 
+const AGENT_DRAIN_MS = 200;
+
 export class AccountError extends Error {
   readonly role: string;
   readonly error: AssistantError;
@@ -283,8 +285,25 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
       });
       const unwatch = watch(child.pid);
       const exited = new Promise<number | null>((resolve, reject) => {
+        let drain: NodeJS.Timeout | undefined;
+        const settle = (code: number | null): void => {
+          clearTimeout(drain);
+          resolve(code);
+        };
         child?.once('error', reject);
-        child?.once('close', resolve);
+        child?.once('close', settle);
+        child?.once('exit', (code) => {
+          if (child !== undefined) {
+            killTree(child);
+          }
+          drain = setTimeout(() => {
+            setImmediate(() => {
+              child?.stdout?.destroy();
+              child?.stderr?.destroy();
+              settle(code);
+            });
+          }, AGENT_DRAIN_MS);
+        });
       });
       exited.then(unwatch, unwatch);
       if (ended) {

@@ -255,20 +255,25 @@ export function killTree(child: ChildProcess): void {
 
 export function endTree(child: ChildProcess): void {
   const pid = child.pid;
-  if (
-    pid === undefined ||
-    endingGroups.has(pid) ||
-    child.exitCode !== null ||
-    child.signalCode !== null
-  ) {
+  if (pid === undefined || endingGroups.has(pid)) {
     return;
   }
   endingGroups.add(pid);
-  const timer = setTimeout(() => killTree(child), STOP_GRACE_MS);
-  child.once('exit', () => {
-    clearTimeout(timer);
-    endingGroups.delete(pid);
-  });
+  const exited = child.exitCode !== null || child.signalCode !== null;
+  const timer = setTimeout(() => {
+    killTree(child);
+    if (exited) {
+      endingGroups.delete(pid);
+    }
+  }, STOP_GRACE_MS);
+  if (exited) {
+    timer.unref();
+  } else {
+    child.once('exit', () => {
+      clearTimeout(timer);
+      endingGroups.delete(pid);
+    });
+  }
   signalTree(child, 'SIGTERM');
 }
 

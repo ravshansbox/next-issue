@@ -393,3 +393,99 @@ test('a user whose claude agent times out while its command runs gets that comma
   });
   await until(() => !alive(pid), 'the command of the timed-out claude agent to end');
 });
+
+async function settlesWithin<T>(pending: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`still running after ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function claudeLeavingBackground(
+  t: TestContext,
+  hold: 'stdout' | 'stderr',
+  body: string,
+  code: number,
+) {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  const pidFile = join(request.cwd, 'background.pid');
+  const stdio =
+    hold === 'stderr' ? "['ignore', 'ignore', 'inherit']" : "['ignore', 'inherit', 'ignore']";
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'claude'),
+    `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const background = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+  stdio: ${stdio},
+});
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(background.pid));
+${body}
+process.exit(${code});
+`,
+    { mode: 0o755 },
+  );
+  t.after(async () => {
+    const pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
+    if (pid > 0 && alive(pid)) {
+      process.kill(pid, 'SIGKILL');
+    }
+  });
+  const runtime = { env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` } };
+  return { recorder, request: { ...request, runtime }, pidFile };
+}
+
+const BACKGROUND_RESULT = `process.stdout.write(JSON.stringify({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  result: 'done',
+  modelUsage: {},
+}) + '\\n');`;
+
+test('a user whose claude exits while a background process holds stderr open gets the agent result and the background process killed', async (t) => {
+  const { recorder, request, pidFile } = await claudeLeavingBackground(
+    t,
+    'stderr',
+    BACKGROUND_RESULT,
+    0,
+  );
+  const result = await settlesWithin(runAgent(recorder, request), 1000);
+  assert.equal(result.text, 'done');
+  const pid = Number(await readFile(pidFile, 'utf8'));
+  await until(() => !alive(pid), 'the background process of the exited claude agent to end');
+});
+
+test('a user whose claude exits while a background process holds stdout open gets the agent result and the background process killed', async (t) => {
+  const { recorder, request, pidFile } = await claudeLeavingBackground(
+    t,
+    'stdout',
+    BACKGROUND_RESULT,
+    0,
+  );
+  const result = await settlesWithin(runAgent(recorder, request), 1000);
+  assert.equal(result.text, 'done');
+  const pid = Number(await readFile(pidFile, 'utf8'));
+  await until(() => !alive(pid), 'the background process of the exited claude agent to end');
+});
+
+test('a user whose failed claude exits while a background process holds stderr open gets the stderr message in the agent error', async (t) => {
+  const { recorder, request } = await claudeLeavingBackground(
+    t,
+    'stderr',
+    `process.stderr.write('login failed: session expired');`,
+    3,
+  );
+  await assert.rejects(settlesWithin(runAgent(recorder, request), 1000), {
+    message: 'The coder agent failed: claude exited with code 3: login failed: session expired.',
+  });
+});
