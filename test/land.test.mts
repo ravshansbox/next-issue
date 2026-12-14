@@ -286,6 +286,26 @@ test('a user whose fixer calls a failure in a test file that the change added un
   assert.deepEqual(target.reverts, []);
 });
 
+test('a user whose fixer calls a failure unrelated when the failed logs name a changed file whose path starts with a space gets the claim refused and another fix round', async (t) => {
+  const target = await harness(t, {
+    baseChecks: ['fail', 'pass'],
+    baseLogs: 'not ok 3 - /home/runner/work/tool/tool/ spaced.test.mts:12:5',
+    changedFiles: [' spaced.test.mts'],
+    fixerText: [
+      'unrelated: spaced.test.mts is flaky',
+      'Done.\ncommit: fix: repair the spaced test',
+    ],
+  });
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.equal(report.ciFixes, 2);
+  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'fixer']);
+  assert.match(
+    target.prompts[3]!.prompt,
+    /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\n spaced\.test\.mts\n```/,
+  );
+});
+
 test('a user whose fixer calls a failure unrelated when the failed logs name a tail of a changed file with no folder before it gets the claim refused and another fix round', async (t) => {
   const target = await harness(t, {
     baseChecks: ['fail', 'pass'],

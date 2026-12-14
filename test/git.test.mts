@@ -311,3 +311,16 @@ test('the worker lists the files that landed commits added or changed and leaves
   assert.deepEqual(await changedFiles(path, [added, dropped]), ['b.txt']);
   assert.deepEqual(await changedFiles(path, []), []);
 });
+
+test('the worker keeps the exact names of changed files whose paths start or end with a space', async () => {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  const names = [' lead.txt', 'trail.txt ', '   '];
+  for (const name of names) {
+    await writeFile(join(path, name), `${name}\n`);
+  }
+  await git(path, 'add', '--', ...names);
+  await git(path, 'commit', '-q', '-m', 'spaces');
+  const added = await git(path, 'rev-parse', 'HEAD');
+  assert.deepEqual((await changedFiles(path, [added])).sort(), [...names].sort());
+});

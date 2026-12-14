@@ -1,4 +1,4 @@
-import { must, run, succeeded } from './exec.mts';
+import { failedWith, must, run, succeeded } from './exec.mts';
 import { oneAtATime } from './lock.mts';
 import { lines } from './text.mts';
 
@@ -79,11 +79,23 @@ export async function diff(cwd: string, base: string, remote: string): Promise<s
   return git(cwd, ['diff', `${remoteRef(remote, base)}...HEAD`]);
 }
 
+async function gitRaw(cwd: string, args: string[]): Promise<string> {
+  const result = await run('git', args, { cwd });
+  const commandLine = `git ${args.join(' ')}`;
+  if (result.timedOut) {
+    throw new Error(`${commandLine} did not finish in time.`);
+  }
+  if (!succeeded(result)) {
+    throw new Error(failedWith(commandLine, result));
+  }
+  return result.stdout;
+}
+
 export async function changedFiles(cwd: string, shas: string[]): Promise<string[]> {
   if (shas.length === 0) {
     return [];
   }
-  const output = await git(cwd, [
+  const output = await gitRaw(cwd, [
     'show',
     '--no-renames',
     '--diff-filter=d',
@@ -92,14 +104,7 @@ export async function changedFiles(cwd: string, shas: string[]): Promise<string[
     '--format=',
     ...shas,
   ]);
-  return [
-    ...new Set(
-      output
-        .split('\0')
-        .map((path) => path.trim())
-        .filter(Boolean),
-    ),
-  ];
+  return [...new Set(output.split('\0').filter(Boolean))];
 }
 
 export async function discardChanges(
