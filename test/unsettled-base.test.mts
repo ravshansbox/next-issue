@@ -346,7 +346,7 @@ for (const concurrency of [1, 2]) {
   });
 }
 
-test('a user whose halted issue is resumed, reverted and later handed over with a new commit kept on main gets the next run to land another issue', async (t) => {
+test('a user whose halted issue is resumed, reverted and later handed over with a new commit kept on main gets the halt saved and no other issue landed by the next run', async (t) => {
   const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
   first.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
@@ -374,14 +374,14 @@ test('a user whose halted issue is resumed, reverted and later handed over with 
   assert.equal((await kept.run()).reason, 'unrelated failure');
   const state = await kept.state();
   assert.equal(state?.landed?.length, 1);
-  assert.equal(state?.halted, undefined);
+  assert.equal(state?.halted, true);
   const other = await harness(t, { root, issue: OTHER });
-  assert.equal((await other.run()).outcome, 'done');
-  assert.equal(other.landed.length, 1);
-  assert.ok(!other.events.some((record) => record['kind'] === 'land.blocked'));
+  assert.equal((await other.run()).reason, 'base unchecked');
+  assert.deepEqual(other.landed, []);
+  assert.ok(other.events.some((record) => record['kind'] === 'land.blocked'));
 });
 
-test('a user whose halted issue is resumed and has its landed commit checked gets the saved halt cleared', async (t) => {
+test('a user whose halted issue is resumed and whose revert of its landed commit fails gets the saved halt kept', async (t) => {
   const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
   first.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
@@ -397,7 +397,7 @@ test('a user whose halted issue is resumed and has its landed commit checked get
   assert.equal((await kept.run()).reason, 'unrelated failure');
   const state = await kept.state();
   assert.ok((state?.landed ?? []).includes('2'));
-  assert.equal(state?.halted, undefined);
+  assert.equal(state?.halted, true);
 });
 
 test('a user whose halted issue is resumed with a push that never reached main gets the saved halt cleared', async (t) => {

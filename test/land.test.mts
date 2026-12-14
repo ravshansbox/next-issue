@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { processIssue } from '../src/worker/pipeline.mts';
-import { readState, type IssueState } from '../src/shared/state.mts';
+import { readState, type IssueState, writeState } from '../src/shared/state.mts';
 import { APPROVE, commentFails, harness, ISSUE, PUSH_REJECTED, roles } from './harness.mts';
 
 test('a user whose change is approved gets it pushed to the base branch as one commit, the issue closed and done', async (t) => {
@@ -928,7 +928,7 @@ test('a user with several issues gets the others implemented and reviewed while 
   );
 });
 
-test('a user with concurrency 2 whose issue halts the run gets the other approved issue stopped before it lands, and landed without a new review by the next run', async (t) => {
+test('a user with concurrency 2 whose issue halts the run gets the other approved issue stopped before it lands, and kept blocked while the failed revert keeps the halt', async (t) => {
   const target = await harness(t, {
     verdicts: [APPROVE, APPROVE],
     config: { maxCiFixes: 0, maxReviewRounds: 1 },
@@ -991,9 +991,19 @@ test('a user with concurrency 2 whose issue halts the run gets the other approve
     ),
   );
   target.context.halted = false;
+  const blocked = await processIssue(target.context, { ...ISSUE, number: 8 });
+  assert.equal(blocked.outcome, 'stopped');
+  assert.equal(blocked.reason, 'base unchecked');
+  assert.equal(target.landed.length, 1);
+  const state7 = await readState(target.context.repo, 7);
+  assert.ok(state7);
+  delete state7.landed;
+  delete state7.halted;
+  await writeState(target.context.repo, state7);
   const resumed = await processIssue(target.context, { ...ISSUE, number: 8 });
   assert.equal(resumed.outcome, 'done');
   assert.equal(target.landed.length, 2);
+  assert.equal(reviews, 2);
 });
 
 test('a user whose change lands sees the local base at the landed commit while its checks are pending', async (t) => {

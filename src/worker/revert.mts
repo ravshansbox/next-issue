@@ -14,18 +14,7 @@ export async function revertFailedFix(job: Run): Promise<string> {
 }
 
 export async function revertFailedChecks(job: Run): Promise<string> {
-  const reverted = await revertOrReport(job);
-  const { context, state } = job;
-  if (
-    state.halted === true &&
-    state.pushing === undefined &&
-    state.reverting === undefined &&
-    !runStopped()
-  ) {
-    delete state.halted;
-    await writeState(context.repo, state);
-  }
-  return reverted;
+  return revertOrReport(job);
 }
 
 export async function revertOrReport(job: Run): Promise<string> {
