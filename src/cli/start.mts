@@ -29,7 +29,6 @@ export async function startInWorker(root: string, argv: string[]): Promise<strin
       const claimCli = progress!.nextCli ?? progress!.cli;
       if (
         isNewer(version, connection.version) &&
-        claimCli !== undefined &&
         given.cli !== undefined &&
         given.cli !== claimCli
       ) {
