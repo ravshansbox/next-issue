@@ -25,10 +25,6 @@ export async function openJob(
   await log.step('claim', { label: config.labels.inProgress }, async () => {
     await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
     await setStatus(context, issue.number, config.labels.inProgress);
-    if (handedOver) {
-      state.pendingHandOver = earlierPending(pending);
-      await writeState(repo, state);
-    }
   });
   await setNativeStatus(context, log, issue.number, 'In progress');
 
@@ -36,6 +32,10 @@ export async function openJob(
   const reply = handedOver
     ? await log.step('reply', {}, () => handOverReply(context, issue.number, pending))
     : [];
+  if (handedOver) {
+    state.pendingHandOver = earlierPending(pending);
+    await writeState(repo, state);
+  }
   const worktree = await openWorktree(context, issue, log, branch, start);
   const branchHead = leaseHead(state, worktree);
   if (state.fresh === true || state.branchHead !== branchHead) {

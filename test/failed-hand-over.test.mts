@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { IssueState } from '../src/shared/state.mts';
 import { APPROVE, changes, commentFails, harness, ISSUE, roles, SAVED } from './harness.mts';
 
 const IN_REVIEW = { ...ISSUE, labels: ['status:in-review'] };
@@ -472,4 +473,77 @@ test('a writer who answers a hand-over whose thread read and comment failed whil
   assert.ok(fixer !== undefined);
   assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
   assert.equal((await next.state())?.ciFixes ?? 0, 0);
+});
+
+function stopAfterClaimBeforeReply(target: Target) {
+  const { ports } = target.context;
+  const { setIssueStatus, threadComments } = ports;
+  let claimed = false;
+  ports.setIssueStatus = async (repo, number, status) => {
+    await setIssueStatus(repo, number, status);
+    claimed = true;
+  };
+  ports.threadComments = async (repo, number) => {
+    if (claimed) {
+      target.stopNow();
+      throw new Error('The run stopped.');
+    }
+    return threadComments(repo, number);
+  };
+}
+
+async function assertAnswerAfterClaimStop(
+  t: test.TestContext,
+  saved: IssueState,
+  thread: Array<{ author: string; body: string; createdAt?: string }>,
+) {
+  const first = await harness(t, {
+    issue: { ...ISSUE, labels: [] },
+    saved,
+    thread,
+    writers: ['owner', 'bot'],
+  });
+  stopAfterClaimBeforeReply(first);
+  assert.equal((await first.run()).outcome, 'stopped');
+  const next = await harness(t, {
+    issue: { ...ISSUE, labels: [] },
+    saved: (await first.state())!,
+    thread,
+    writers: ['owner', 'bot'],
+    config: { maxReviewRounds: 2 },
+    verdicts: [changes('The count is wrong.'), APPROVE],
+  });
+  await next.run();
+  const implementer = next.prompts.find((entry) => entry.role === 'implementer')!.prompt;
+  const fixer = next.prompts.find((entry) => entry.role === 'fixer')!.prompt;
+  for (const prompt of [implementer, fixer]) {
+    assert.match(
+      prompt,
+      /## Answer of a person to the hand-over\n\n[^]*Use the fixture in test\/data\./,
+    );
+  }
+}
+
+test('a person whose handed-over claim stops after the claim status update sees the next run pass their answer to the implementer and fixer', async (t) => {
+  await assertAnswerAfterClaimStop(
+    t,
+    { ...BEFORE, phase: 'claimed', handedOver: true },
+    OLD_THREAD,
+  );
+});
+
+test('a writer whose answered failed hand-over stops after the claim status update sees the next run pass their answer to the implementer and fixer', async (t) => {
+  await assertAnswerAfterClaimStop(
+    t,
+    {
+      ...BEFORE,
+      phase: 'claimed',
+      pendingHandOver: {
+        reason: 'The limit of 1 check fixes was reached.',
+        since: '2026-01-02T00:00:00Z',
+        labelled: true,
+      },
+    },
+    OLD_THREAD,
+  );
 });
