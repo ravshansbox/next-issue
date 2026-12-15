@@ -35,7 +35,7 @@ test('the worker squashes the change into one commit on top of the base and land
   await git(other, 'push', '-q', 'origin', 'main');
   const before = await git(path, 'rev-parse', 'HEAD');
   assert.deepEqual((await startMerge(path, 'main', 'origin')).files, []);
-  const merge = { before, target: 'origin/main', files: [] };
+  const merge = { before, target: 'origin/main', files: [], branch: '3' };
   assert.equal(await commitMerge(path, merge, 'chore: merge'), true);
   assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
   assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(path, 'rev-parse', 'origin/main'));

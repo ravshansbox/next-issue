@@ -9,7 +9,7 @@ import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 
 function merge(before: string, files: string[], target = 'origin/main'): Merge {
-  return { before, target, files };
+  return { before, target, files, branch: '3' };
 }
 
 async function diverged(): Promise<{ path: string; base: string }> {

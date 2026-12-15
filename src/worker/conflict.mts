@@ -28,7 +28,7 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
         'merge conflict',
       );
     }
-    const merged = await mergeBase(job, { before, target, files });
+    const merged = await mergeBase(job, { before, target, files, branch: job.branch });
     if (merged !== undefined) {
       return merged;
     }
@@ -39,7 +39,7 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
   if (setup !== undefined) {
     return setup;
   }
-  await ports.discardChanges(worktree, merged);
+  await ports.discardChanges(worktree, merged, job.branch);
   const squashed = await commitWork(job, merged, title, 'fixer', {
     commit: (cwd, message, format) => squash(job, cwd, target, message, format),
   });

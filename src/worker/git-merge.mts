@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { failedWith, run, succeeded } from '../shared/exec.mts';
 import { readTextOrEmpty } from '../shared/files.mts';
 import { commitEverything } from '../shared/git-commit.mts';
-import { fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
+import { currentBranch, fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
 
 type MergeStart = { target: string; files: string[] | undefined; unmarked: string[] };
 
@@ -62,9 +62,12 @@ async function markerSize(cwd: string, file: string, source: string[] = []): Pro
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_MARKER_SIZE;
 }
 
-export type Merge = { before: string; target: string; files: string[] };
+export type Merge = { before: string; target: string; files: string[]; branch: string };
 
 export async function commitMerge(cwd: string, merge: Merge, message: string): Promise<boolean> {
+  if ((await currentBranch(cwd)) !== merge.branch) {
+    await git(cwd, ['checkout', '--force', merge.branch]);
+  }
   if (!(await merging(cwd))) {
     await refuseUnmerged(cwd, merge);
     return false;

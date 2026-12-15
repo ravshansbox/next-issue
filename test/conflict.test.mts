@@ -8,6 +8,7 @@ import { commitAll, HookError } from '../src/shared/git-commit.mts';
 import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
 import { abortMerge, commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
+  currentBranch,
   diff,
   discardChanges,
   isDirty,
@@ -344,6 +345,69 @@ const MARKERLESS: Array<[string, Conflict, string]> = [
 ];
 
 const ISSUE_BRANCH = String(ISSUE.number);
+
+test('a user whose fixer commits the merge and checks out another branch that holds the base gets the resolution kept on the issue branch', async (t) => {
+  let otherHead = '';
+  const { target } = await realMerge(t, async (worktree) => {
+    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
+    await git(worktree, 'commit', '-qam', 'merge');
+    const targetCommit = await git(worktree, 'rev-parse', 'origin/main');
+    await git(worktree, 'checkout', '-q', '-b', 'other', targetCommit);
+    await writeFile(join(worktree, 'other.txt'), 'other\n');
+    await git(worktree, 'add', 'other.txt');
+    await git(worktree, 'commit', '-q', '-m', 'other');
+    otherHead = await git(worktree, 'rev-parse', 'HEAD');
+  });
+  const branchDuringOperation: Array<string | undefined> = [];
+  const { ports } = target.context;
+  const discardChanges = ports.discardChanges;
+  ports.discardChanges = async (cwd, sha, branch) => {
+    branchDuringOperation.push(await currentBranch(cwd));
+    return discardChanges(cwd, sha, branch);
+  };
+  const squashOnto = ports.squashOnto;
+  ports.squashOnto = async (cwd, sha, message, format) => {
+    branchDuringOperation.push(await currentBranch(cwd));
+    return squashOnto(cwd, sha, message, format);
+  };
+  const report = await target.run();
+  assert.ok(report.outcome === 'done' || report.outcome === 'needs-human');
+  assert.deepEqual(
+    branchDuringOperation.filter((branch) => branch !== ISSUE_BRANCH),
+    [],
+  );
+  assert.equal(await git(target.context.repo.root, 'rev-parse', 'other'), otherHead);
+});
+
+test('a user whose fixer commits the merge and checks out another branch that holds the base gets the worktree back on the issue branch', async (t) => {
+  let otherHead = '';
+  const { target } = await realMerge(t, async (worktree) => {
+    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
+    await git(worktree, 'commit', '-qam', 'merge');
+    const targetCommit = await git(worktree, 'rev-parse', 'origin/main');
+    await git(worktree, 'branch', 'other', targetCommit);
+    await git(worktree, 'checkout', '-q', 'other');
+    otherHead = await git(worktree, 'rev-parse', 'HEAD');
+  });
+  const { repo, ports } = target.context;
+  const runSetup = ports.runSetup;
+  const observed: Array<{ branch: string | undefined; found: string | undefined }> = [];
+  ports.runSetup = async (command, cwd, timeoutMs) => {
+    observed.push({
+      branch: await currentBranch(cwd),
+      found: await findWorktree(repo, ISSUE.number, ISSUE_BRANCH),
+    });
+    return runSetup(command, cwd, timeoutMs);
+  };
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.ok(observed.length > 1);
+  for (const { branch, found } of observed) {
+    assert.equal(branch, ISSUE_BRANCH);
+    assert.notEqual(found, undefined);
+  }
+  assert.equal(await git(repo.root, 'rev-parse', 'other'), otherHead);
+});
 
 for (const [who, conflict, file] of MARKERLESS) {
   test(`a user ${who} gets the merge undone, the issue handed over with no fixer run and nothing pushed`, async (t) => {
