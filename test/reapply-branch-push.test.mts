@@ -7,6 +7,8 @@ import { landedNames, useGit } from './real-git.mts';
 
 test('a person who adds a commit to branch 7 after a revert hand-over sees it land when the issue resumes', async (t) => {
   const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
   const first = await harness(t, {
     root: repo.root,
     config: { maxCiFixes: 0 },
