@@ -803,7 +803,7 @@ test('a user who runs status with a run going sees the client version, the worke
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const other = await connect(t, workerPaths(root).socketPath);
-  other.send({ type: 'start', root, args: ['--hunt', 'on', '--cli', 'omp'] });
+  other.send({ type: 'start', root, args: ['--hunt', 'on', '--cli', 'pi'] });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
   const controls = fake.controls();
   controls.onEvent!({ kind: 'issue.start', issue: 624 });
@@ -819,7 +819,7 @@ test('a user who runs status with a run going sees the client version, the worke
     [
       `client: ${await packageVersion()}`,
       `worker: ${await packageVersion()}`,
-      'cli: omp',
+      'cli: pi',
       'state: running',
       'watching: on',
       'hunting: on',
@@ -1305,7 +1305,7 @@ test('a user who runs start with --cli and no value or another value sees an err
   for (const args of [['--cli'], ['--cli', 'gemini']]) {
     const started = startCommand(t, root, args);
     assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /`--cli` takes `pi`, `omp`, `claude` or `codex`/);
+    assert.match(started.stderr(), /`--cli` takes `pi`, `claude` or `codex`/);
   }
 });
 

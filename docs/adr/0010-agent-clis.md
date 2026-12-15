@@ -27,11 +27,9 @@ Option B. The worker runs its agents with the installed CLI chosen by `cli` in `
 ## Consequences
 
 - A user needs one of the supported CLIs, set up and logged in.
-- A pi, Codex or omp failure is an ordinary agent failure: none gives an account error code that the harness reads, so it gets no wait-and-retry.
-- `init` and `start` install the `create-issue` and `answer-hand-over` skills in `.agents/skills` as well as `.claude/skills`, so pi and Codex find them too; omp reads `.claude/skills`.
+- A pi or Codex failure is an ordinary agent failure: neither gives an account error code that the harness reads, so it gets no wait-and-retry.
+- `init` and `start` install the `create-issue` and `answer-hand-over` skills in `.agents/skills` as well as `.claude/skills`, so pi and Codex find them too.
 - Every CLI runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach the agents; the prompts tell the agents not to use them.
 - The Codex implementer, fixer and hunter run with no sandbox and no approvals; the Codex reviewer runs in the `read-only` sandbox, which also blocks the network, so a check that writes files fails for it.
-- omp cannot exclude tools, so its reviewer gets the allowlist `--tools read,bash,grep,glob`; omp exits with an error when its settings switch one of these off. The omp implementer, fixer and hunter get the default tools of the omp settings.
-- omp writes the same JSON events as pi, so one parser reads both.
 - `start --cli <other>` on a going run switches its CLI for the issues it claims and the hunts it starts after the switch; an issue or a hunt that is going at the switch keeps its CLI until it ends. The switch holds for that run only and does not change `cli` in the config.
-- Tests run the real pi and the real omp against a fake Anthropic API and the real Codex against a fake OpenAI Responses API; CI installs all three.
+- Tests run the real pi against a fake Anthropic API and the real Codex against a fake OpenAI Responses API; CI installs both.
