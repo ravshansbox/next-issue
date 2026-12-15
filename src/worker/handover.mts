@@ -60,11 +60,13 @@ export async function finishDone(job: Run, note?: string): Promise<Finished> {
     }
     await writeState(context.repo, state);
     if (state.doneNote !== undefined) {
-      await context.ports.commentOnIssue(
-        context.repo,
-        issue.number,
-        fitComment(state.doneNote, COMMENT_CUT),
+      const body = fitComment(state.doneNote, COMMENT_CUT);
+      const posted = (await context.ports.threadComments(context.repo, issue.number)).some(
+        (comment) => comment.body === body,
       );
+      if (!posted) {
+        await context.ports.commentOnIssue(context.repo, issue.number, body);
+      }
       state.donePosted = true;
       delete state.doneNote;
       await writeState(context.repo, state);

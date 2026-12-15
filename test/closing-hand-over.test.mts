@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readState, writeState } from '../src/shared/state.mts';
-import { APPROVE, harness, ISSUE, roles } from './harness.mts';
+import { APPROVE, harness, ISSUE, roles, SAVED } from './harness.mts';
 
 type Target = Awaited<ReturnType<typeof harness>>;
 
@@ -155,4 +155,16 @@ test('a user who stops a run between the hand-over state writes of a closing iss
   assert.deepEqual(roles(next), ['fixer']);
   assert.deepEqual(next.closed, []);
   assert.ok(!next.labels.some((entry) => entry.label === 'status:done'));
+});
+
+test('a user whose closing comment was accepted before the worker crashed gets the next run to close the issue without a second closing comment', async (t) => {
+  const body = '### next-issue · Worker: landed\n\n- [`2`](https://github.com/acme/tool/commit/2)';
+  const target = await harness(t, {
+    saved: { ...SAVED, phase: 'approved', closing: true, doneNote: body },
+    thread: [{ author: 'github-actions', body }],
+  });
+  assert.equal((await target.run()).outcome, 'done');
+  assert.deepEqual(target.closed, [7]);
+  assert.deepEqual(target.issueNotes, []);
+  assert.ok(target.labels.some((entry) => entry.label === 'status:done'));
 });
