@@ -49,17 +49,10 @@ export async function implement(job: Run): Promise<Round> {
 }
 
 async function askQuestions(job: Run, before: string, questions: string[]): Promise<Round> {
-  const { context, issue, log, state, worktree, branch } = job;
-  const { repo, ports } = context;
-  await ports.discardChanges(worktree, before, branch);
+  const { context, log, state, worktree, branch } = job;
+  await context.ports.discardChanges(worktree, before, branch);
   try {
-    const fresh = await ports.issueEditors(repo, issue.number);
-    if (await ports.canWrite(repo, fresh.editors.body)) {
-      await ports.editIssueBody(repo, issue.number, withOpenQuestions(fresh.body, questions));
-    } else {
-      log.event('questions.body-untrusted', { editor: fresh.editors.body });
-      state.unpostedQuestions = questions;
-    }
+    await addQuestions(job, questions);
   } catch (error) {
     log.event('questions.body-failed', { error: message(error) });
     state.unpostedQuestions = questions;
@@ -69,6 +62,27 @@ async function askQuestions(job: Run, before: string, questions: string[]): Prom
     `The implementer has questions about the issue.\n\n${numbered(questions)}`,
     'questions',
   );
+}
+
+async function addQuestions(job: Run, questions: string[]): Promise<void> {
+  const { context, issue, log, state } = job;
+  const { repo, ports } = context;
+  let fresh = await ports.issueEditors(repo, issue.number);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (!(await ports.canWrite(repo, fresh.editors.body))) {
+      log.event('questions.body-untrusted', { editor: fresh.editors.body });
+      state.unpostedQuestions = questions;
+      return;
+    }
+    const latest = await ports.issueEditors(repo, issue.number);
+    if (latest.body !== fresh.body || latest.editors.body !== fresh.editors.body) {
+      fresh = latest;
+      continue;
+    }
+    await ports.editIssueBody(repo, issue.number, withOpenQuestions(latest.body, questions));
+    return;
+  }
+  throw new Error('The issue body kept changing while adding questions.');
 }
 
 async function useEarlierCommit(job: Run): Promise<Round | undefined> {

@@ -195,6 +195,34 @@ test('a user whose implementer asks questions finds them under a new Open questi
   ]);
 });
 
+test('a writer who edits the issue body while the worker checks permission sees the edit kept and the implementer questions added to the latest body', async (t) => {
+  const target = await harness(t, {
+    implementerText: [QUESTIONS],
+    fresh: ISSUE,
+  });
+  const issueEditors = target.context.ports.issueEditors;
+  const canWrite = target.context.ports.canWrite;
+  let reads = 0;
+  let body = ISSUE.body;
+  target.context.ports.issueEditors = async (repo, number) => {
+    reads += 1;
+    const read = await issueEditors(repo, number);
+    return { ...read, body };
+  };
+  target.context.ports.canWrite = async (repo, login) => {
+    const allowed = await canWrite(repo, login);
+    if (reads === 2) {
+      body = 'Please add it.\n\nEdited during the run.';
+    }
+    return allowed;
+  };
+  await target.run();
+  assert.equal(
+    target.bodies[0]!.body,
+    `Please add it.\n\nEdited during the run.\n\n## Open questions\n\n${ASKED}`,
+  );
+});
+
 test('a user whose issue already has open questions keeps them and finds the new questions after them', async (t) => {
   const body = [
     '## Problem',
