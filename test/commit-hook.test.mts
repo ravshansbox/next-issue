@@ -15,6 +15,18 @@ test('an implementer whose commit fails in a hook gets the hook output and commi
   assert.equal(report.ciFixes, 0);
 });
 
+test('an implementer whose prepare-commit-msg hook rejects its commit gets the hook output and commits again with the subject from the fix', async (t) => {
+  const target = await harness(t, {
+    commits: ['prepare-commit-msg: add a scope to the subject', true],
+    implementerText: ['commit: Bad subject', 'commit: fix: count the issues'],
+  });
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.match(target.prompts[1]!.prompt, /prepare-commit-msg: add a scope to the subject/);
+  assert.match(target.messages[0]!, /^Bad subject \(#7\)$/);
+  assert.match(target.messages[1]!, /^fix: count the issues \(#7\)$/);
+});
+
 test('an implementer whose subject a commit-msg hook rejects commits again with the subject from the fix', async (t) => {
   const target = await harness(t, {
     commits: ['commitlint: subject may not be empty', true],

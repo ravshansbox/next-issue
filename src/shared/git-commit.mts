@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
@@ -45,17 +45,23 @@ export async function commitEverything(
 ): Promise<void> {
   await format?.();
   await git(cwd, ['add', '-A']);
-  if (!hooks) {
-    await git(cwd, ['commit', '--no-verify', '-m', commitMessage]);
-    return;
-  }
   const folder = await mkdtemp(join(tmpdir(), 'next-issue-message-'));
-  const file = join(folder, 'COMMIT_EDITMSG');
+  const emptyHooks = join(folder, 'hooks');
+  await mkdir(emptyHooks);
+  const commit = (args: string[]) =>
+    git(cwd, ['-c', `core.hooksPath=${emptyHooks}`, 'commit', '--no-verify', ...args]);
   try {
+    if (!hooks) {
+      await commit(['-m', commitMessage]);
+      return;
+    }
+    const file = join(folder, 'COMMIT_EDITMSG');
     await writeFile(file, `${commitMessage}\n`);
     await runHook(cwd, 'pre-commit');
+    await runHook(cwd, 'prepare-commit-msg', file, 'message');
     await runHook(cwd, 'commit-msg', file);
-    await git(cwd, ['commit', '--no-verify', '-F', file]);
+    await commit(['-F', file]);
+    await git(cwd, ['hook', 'run', '--ignore-missing', 'post-commit']).catch(() => undefined);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
