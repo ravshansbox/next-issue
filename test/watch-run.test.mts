@@ -308,6 +308,34 @@ test('a worker whose npm check before a hunt stops the run sees that run check n
   assert.equal(run.hunts(), 0);
 });
 
+test('a worker client who turns hunting off during the npm check before a hunt sees that run start no hunt', async (t) => {
+  const hunting = onOff(true);
+  let checks = 0;
+  let answerNpm = (): void => undefined;
+  const npmAnswered = new Promise<void>((resolve) => {
+    answerNpm = resolve;
+  });
+  const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']), {
+    hunting,
+    controls: {
+      beforeHunt: async () => {
+        checks += 1;
+        await npmAnswered;
+      },
+    },
+  });
+  await until(() => checks === 1, 'the npm check before the hunt');
+  hunting.set(false);
+  answerNpm();
+  await delay(50);
+  assert.equal(run.hunts(), 0);
+  assert.equal(
+    run.target.events.some((record) => record.kind === 'hunt.start'),
+    false,
+  );
+  await run.end();
+});
+
 const WATCHING = parseArgs(['start', '--watch', 'on']);
 
 const UNAVAILABLE = /^The implementer agent failed with the account error rate_limit: /;

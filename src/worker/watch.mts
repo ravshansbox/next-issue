@@ -101,6 +101,9 @@ async function huntIssues(
       if (stopped()) {
         return;
       }
+      if (!hunting.on()) {
+        continue;
+      }
       if (await hunter.hunt(hunter.cap - waiting)) {
         step = 0;
         await issues().catch(() => undefined);
