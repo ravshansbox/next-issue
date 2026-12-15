@@ -1,4 +1,5 @@
 import { runStopped } from '../shared/children.mts';
+import { pushBranch } from './branch-push.mts';
 import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
 import { updateLocalBase } from './local-base.mts';
@@ -80,9 +81,11 @@ export async function revert(job: Run): Promise<string> {
   if (reverted === 'already reverted') {
     state.reverting = undefined;
     releaseSettled(state);
+    await pushBranch(job);
     await writeState(repo, state);
     return ` The change is already reverted on ${base}, so the harness pushed no revert.`;
   }
+  await pushBranch(job);
   const updated = await updateLocalBase(job);
   if (!updated) {
     state.halted = true;
