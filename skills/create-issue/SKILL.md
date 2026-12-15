@@ -12,7 +12,7 @@ When the user asks for a change to the code of a repository that has `.next-issu
 Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it from the `PATH`, a global install or a local build.
 
 1. Understand the problem. Restate it in your own words.
-2. Find the main worktree, `<root>`: run `git worktree list --porcelain` and take the path of its first `worktree` line. The config file is `<root>/.next-issue/config.json`, also when you work in a linked worktree, such as `.worktrees/<name>`. Find the repository, `<repo>`, that the worker reads. `<remote>` is the value of `remote` in `<root>/.next-issue/config.json`. When there is no config file or no `remote` field, `<remote>` is `origin`. Run `git remote get-url <remote>` and take `<owner>/<name>` from the url, without `.git`. That is `<repo>`. When the host of the url is not `github.com`, `<repo>` is `<host>/<owner>/<name>`, so gh acts on that host. For an ssh url, such as `git@<host>:<owner>/<name>.git`, run `ssh -G <host>` and take the host from its `hostname` line, since `<host>` may be an alias from the ssh config. The host `ssh.github.com` means `github.com` (GitHub's ssh over port 443), so `<repo>` is then `<owner>/<name>`. Pass `--repo <repo>` to every `gh` command, since gh otherwise may pick another remote, such as `upstream`.
+2. Find the main worktree, `<root>`: run `git worktree list --porcelain` and take the path of its first `worktree` line. The config file is `<root>/.next-issue/config.json`, also when you work in a linked worktree, such as `.worktrees/<name>`. Find the repository, `<repo>`, that the worker reads. `<remote>` is the value of `remote` in `<root>/.next-issue/config.json`. When there is no config file or no `remote` field, `<remote>` is `origin`. Run `git remote get-url <remote>` and take `<owner>/<name>` from the url, without `.git`. That is `<repo>`. When the host of the url is not `github.com`, `<repo>` is `<host>/<owner>/<name>`, so gh acts on that host. For an ssh url, such as `git@<host>:<owner>/<name>.git`, run `ssh -G <host>` and take the host from its `hostname` line, since `<host>` may be an alias from the ssh config. The host `ssh.github.com` means `github.com` (GitHub's ssh over port 443), so `<repo>` is then `<owner>/<name>`. Pass `--repo <repo>` to every `gh` command but `gh api`, which gets the host instead, since gh otherwise may pick another remote, such as `upstream`.
 
    Investigate the code when the problem touches it. Read the relevant files and note what you find, with file paths. Run `gh issue list --repo <repo>` and note each open issue that must be done first, including the issues you create in the same session.
 
@@ -38,6 +38,20 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
    ```
 
    `<blockers>` is the comma-separated list of the numbers of the issues it depends on. Leave out `--blocked-by <blockers>` when the issue has no blocker. When gh does not know `--blocked-by` (it needs GitHub CLI 2.94.0 or later), do not create the issue: ask the user to upgrade gh.
+
+   Then set the native issue status of the new issue to `Todo`, for each created issue including every issue of a split. Take `<owner>/<name>` from `<repo>` without the host:
+
+   ```bash
+   gh api -X PATCH repos/<owner>/<name>/issues/<n> -f status=Todo
+   ```
+
+   When the host is not `github.com`, pass `--hostname <host>` so the call acts on that host:
+
+   ```bash
+   gh api --hostname <host> -X PATCH repos/<owner>/<name>/issues/<n> -f status=Todo
+   ```
+
+   A failed status call does not stop the skill: go on to add the ready label and run `start`.
 
 8. Only once the issue exists with every blocker linked, add the ready label, unless `labels.ready` is empty. Add no label other than `<ready>`:
 
