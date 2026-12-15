@@ -1,6 +1,7 @@
 import { escalateAndFinish } from './handover.mts';
 import { ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { landApproved, resumeLanding } from './land.mts';
+import { pushBranch } from './branch-push.mts';
 import { reapplyMessage, restoreChange } from './revert.mts';
 import { writeState } from '../shared/state.mts';
 import { beforeBaseSettled, releaseSettled } from './unsettled.mts';
@@ -82,6 +83,7 @@ async function settleRevert(job: Run): Promise<boolean> {
       reapply: reapplyMessage(job),
     });
     restoreChange(state);
+    await pushBranch(job);
   }
   state.reverting = undefined;
   releaseSettled(state);
