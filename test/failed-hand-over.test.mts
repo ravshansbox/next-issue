@@ -318,3 +318,69 @@ test('a writer who answers a hand-over whose comment, retried label edit and ret
   assert.doesNotMatch(answer, /Use the fixture in test\/data\./);
   assert.equal((await next.state())?.ciFixes ?? 0, 0);
 });
+
+test('a user whose failed hand-over is resumed and fails later with a new reason sees the first reason in the hand-over comment and in the saved state before the comment', async (t) => {
+  const first = await labelledWithoutComment(t);
+  const saved = (await first.state())!;
+  assert.equal(saved.pendingHandOver?.reason, 'The limit of 1 review rounds was reached.');
+  const next = await harness(t, {
+    issue: { ...ISSUE, labels: [] },
+    saved,
+    config: { maxReviewRounds: 2, maxCiFixes: 0 },
+    baseChecks: ['fail'],
+    verdicts: [APPROVE],
+  });
+  let atLabel: unknown;
+  let atComment: unknown;
+  const { commentOnIssue, setLabel } = next.context.ports;
+  next.context.ports.setLabel = async (repo, number, label, remove) => {
+    if (label === 'status:needs-human') {
+      atLabel = await next.state();
+    }
+    return setLabel(repo, number, label, remove);
+  };
+  next.context.ports.commentOnIssue = async (repo, issue, body) => {
+    if (body.includes('needs help')) {
+      atComment = await next.state();
+    }
+    return commentOnIssue(repo, issue, body);
+  };
+  assert.equal((await next.run()).outcome, 'needs-human');
+  assert.equal(
+    (atLabel as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
+    'The limit of 1 review rounds was reached.',
+  );
+  assert.equal(
+    (atComment as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
+    'The limit of 1 review rounds was reached.',
+  );
+  const handOvers = next.comments.filter((comment) => comment.includes('needs help'));
+  assert.equal(handOvers.length, 1);
+  assert.match(handOvers[0]!, /The limit of 1 review rounds was reached\./);
+  assert.doesNotMatch(handOvers[0]!, /check fixes/);
+});
+
+test('a user who stops a run after saving a pending hand-over and resumes it sees the first reason kept before the later hand-over label step', async (t) => {
+  const first = await harness(t, {
+    issue: IN_REVIEW,
+    saved: BEFORE,
+    config: { maxReviewRounds: 1 },
+    stopNowOnLabel: 'status:needs-human',
+  });
+  assert.equal((await first.run()).outcome, 'stopped');
+  const saved = (await first.state())!;
+  assert.equal(saved.pendingHandOver?.reason, 'The limit of 1 review rounds was reached.');
+  const next = await harness(t, {
+    issue: IN_REVIEW,
+    saved,
+    config: { maxReviewRounds: 2, maxCiFixes: 0 },
+    baseChecks: ['fail'],
+    verdicts: [APPROVE],
+    stopNowOnLabel: 'status:needs-human',
+  });
+  assert.equal((await next.run()).outcome, 'stopped');
+  assert.equal(
+    (await next.state())?.pendingHandOver?.reason,
+    'The limit of 1 review rounds was reached.',
+  );
+});

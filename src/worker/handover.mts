@@ -24,6 +24,7 @@ export async function escalateAndFinish(job: Run, note: string, reason: string):
       job.issue.number,
       job.state,
       `${note}${savedIn(job.asides)}${reverted}`,
+      job.earlierHandOver,
     );
   } catch (error) {
     if (!job.mainBroken || runStopped()) {
@@ -243,13 +244,15 @@ async function handOver(
   earlier?: PendingHandOver,
 ): Promise<void> {
   const { repo, ports, config } = context;
-  log.event('hand-over', { reason });
+  const first = earlier ?? state.pendingHandOver;
+  const keptReason = first?.reason ?? reason;
+  log.event('hand-over', { reason: keptReason });
   const { pendingHandOver: _pending, ...rest } = state;
   const { closing: _closing, ...taken } = rest;
-  let pending: PendingHandOver | undefined = earlier;
+  let pending: PendingHandOver | undefined = first;
   try {
-    const since = earlier?.since ?? (await threadEnd(context, issue));
-    pending = { ...earlier, reason, ...(since === undefined ? {} : { since }) };
+    const since = first?.since ?? (await threadEnd(context, issue));
+    pending = { ...first, reason: keptReason, ...(since === undefined ? {} : { since }) };
     await writeState(repo, { ...rest, pendingHandOver: pending });
     if (config.labels.ready.length > 0) {
       await ports.setLabel(repo, issue, config.labels.ready, []);
@@ -257,9 +260,9 @@ async function handOver(
     await setStatus(context, issue, config.labels.needsHuman, [config.labels.ready]);
     pending = { ...pending, labelled: true };
     await writeState(repo, { ...taken, pendingHandOver: pending });
-    await ports.commentOnIssue(repo, issue, handOverComment(reason));
+    await ports.commentOnIssue(repo, issue, handOverComment(keptReason));
   } catch (error) {
-    throw new HandOverFailed(reason, error, pending);
+    throw new HandOverFailed(keptReason, error, pending);
   }
   await writeState(repo, { ...taken, handedOver: true });
 }
@@ -294,6 +297,7 @@ export async function claimedError(
   state: IssueState,
   error: unknown,
   started: number,
+  earlier?: PendingHandOver,
 ): Promise<IssueReport> {
   const reason = message(error);
   if (error instanceof UnsettledBase) {
@@ -301,8 +305,8 @@ export async function claimedError(
   }
   let handedOver = false;
   try {
-    const earlier = error instanceof HandOverFailed ? error.pending : undefined;
-    await handOver(context, log, issue.number, state, handOverReason(error, reason), earlier);
+    const kept = error instanceof HandOverFailed ? error.pending : earlier;
+    await handOver(context, log, issue.number, state, handOverReason(error, reason), kept);
     handedOver = true;
   } catch (failure) {
     log.event('hand-over.error', { error: message(failure) });

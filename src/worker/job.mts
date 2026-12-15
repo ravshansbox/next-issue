@@ -10,7 +10,7 @@ import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
 import { notesBlock } from './prompts.mts';
 import type { Slot } from './slots.mts';
-import { type IssueState, notesPath } from '../shared/state.mts';
+import { type IssueState, notesPath, type PendingHandOver } from '../shared/state.mts';
 import type { IssueReport } from '../shared/summary.mts';
 import { paragraphs, withoutClosingReferences } from '../shared/text.mts';
 
@@ -40,6 +40,7 @@ export type Run = {
   mainBroken: boolean;
   repairing: boolean;
   handedOver: boolean;
+  earlierHandOver?: PendingHandOver;
   asides: string[];
   slot?: Slot;
 };

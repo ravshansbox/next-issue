@@ -26,6 +26,7 @@ export async function openJob(
     await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
     await setStatus(context, issue.number, config.labels.inProgress);
     if (handedOver) {
+      state.pendingHandOver = earlierPending(pending);
       await writeState(repo, state);
     }
   });
@@ -56,6 +57,7 @@ export async function openJob(
     mainBroken: false,
     repairing: false,
     handedOver,
+    earlierHandOver: state.pendingHandOver,
     asides: [],
   };
 }
@@ -71,6 +73,14 @@ function leaseHead(state: IssueState, worktree: OpenedWorktree): string {
 
 function handOverMark(pending: PendingHandOver | undefined): Partial<IssueState> {
   return pending === undefined ? { handedOver: true } : { pendingHandOver: pending };
+}
+
+function earlierPending(pending: PendingHandOver | undefined): PendingHandOver | undefined {
+  if (pending === undefined) {
+    return undefined;
+  }
+  const { labelled: _labelled, ...earlier } = pending;
+  return earlier;
 }
 
 async function openWorktree(

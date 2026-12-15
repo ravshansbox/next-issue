@@ -76,7 +76,7 @@ async function processInScope(
         );
   } catch (error) {
     if (!runStopped()) {
-      return claimedError(context, log, issue, state, error, started);
+      return claimedError(context, log, issue, state, error, started, saved?.pendingHandOver);
     }
     report = stopNow(log, issue, state, started, issueFailure()?.message);
   }
@@ -103,8 +103,7 @@ function startState(issue: Issue, saved: IssueState | undefined, handedOver: boo
   if (saved === undefined) {
     return { ...newState(issue.number, branchName(issue.number)), fresh: true };
   }
-  const { pendingHandOver: _pending, ...rest } = saved;
-  return handedOver ? resetState(saved) : rest;
+  return handedOver ? resetState(saved) : { ...saved };
 }
 
 async function work(
