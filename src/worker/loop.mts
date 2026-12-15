@@ -128,6 +128,9 @@ async function claimIssues(
     if (loop.stop()) {
       return { claiming: false, unclaimed: false };
     }
+    if (!pool.slots.open()) {
+      return { claiming: true, unclaimed: true };
+    }
     seen.add(issue.number);
     const slot = pool.slots.claim();
     pool.running.set(
