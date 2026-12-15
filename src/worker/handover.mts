@@ -247,13 +247,12 @@ async function handOver(
   const first = earlier ?? state.pendingHandOver;
   const keptReason = first?.reason ?? reason;
   log.event('hand-over', { reason: keptReason });
-  const { pendingHandOver: _pending, ...rest } = state;
-  const { closing: _closing, ...taken } = rest;
+  const { pendingHandOver: _pending, closing: _closing, ...taken } = state;
   let pending: PendingHandOver | undefined = first;
   try {
     const since = first?.since ?? (await threadEnd(context, issue));
     pending = { ...first, reason: keptReason, ...(since === undefined ? {} : { since }) };
-    await writeState(repo, { ...rest, pendingHandOver: pending });
+    await writeState(repo, { ...taken, pendingHandOver: pending });
     if (config.labels.ready.length > 0) {
       await ports.setLabel(repo, issue, config.labels.ready, []);
     }

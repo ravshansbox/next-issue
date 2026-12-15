@@ -109,3 +109,50 @@ test('a user whose closing issue is handed over, answered and halted on resume w
   assert.equal(blocked.reason, 'base unchecked');
   assert.deepEqual(other.landed, []);
 });
+
+test('a user whose closing issue fails to set its done label and whose hand-over needs-human label edit fails gets the next run to resume the issue instead of closing it as done', async (t) => {
+  const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
+  const setLabel = first.context.ports.setLabel;
+  first.context.ports.setLabel = async (repo, number, label, remove) => {
+    if (label === 'status:done' || label === 'status:needs-human') {
+      throw new Error('gh: HTTP 502');
+    }
+    return setLabel(repo, number, label, remove);
+  };
+  assert.equal((await first.run()).outcome, 'error');
+  assert.equal((await first.state())?.closing, undefined);
+  assert.deepEqual(first.closed, []);
+  assert.ok(!first.labels.some((entry) => entry.label === 'status:done'));
+  const next = await harness(t, {
+    root: first.context.repo.root,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    baseChecks: ['fail'],
+    rerunDone: ['2'],
+    stopNowDuring: 'fixer',
+  });
+  assert.equal((await next.run()).outcome, 'stopped');
+  assert.deepEqual(roles(next), ['fixer']);
+  assert.deepEqual(next.closed, []);
+  assert.ok(!next.labels.some((entry) => entry.label === 'status:done'));
+});
+
+test('a user who stops a run between the hand-over state writes of a closing issue gets the next run to resume the issue instead of closing it as done', async (t) => {
+  const first = await harness(t, {
+    verdicts: [APPROVE, APPROVE],
+    stopNowOnLabel: 'status:needs-human',
+  });
+  doneLabelFails(first);
+  assert.equal((await first.run()).outcome, 'error');
+  assert.equal((await first.state())?.closing, undefined);
+  const next = await harness(t, {
+    root: first.context.repo.root,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    baseChecks: ['fail'],
+    rerunDone: ['2'],
+    stopNowDuring: 'fixer',
+  });
+  assert.equal((await next.run()).outcome, 'stopped');
+  assert.deepEqual(roles(next), ['fixer']);
+  assert.deepEqual(next.closed, []);
+  assert.ok(!next.labels.some((entry) => entry.label === 'status:done'));
+});
