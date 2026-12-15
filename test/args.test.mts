@@ -122,6 +122,13 @@ test('a user who passes --help with or without start asks for the usage', () => 
   assert.equal(args.command, 'start');
 });
 
+test('a user who passes --version with or without start asks for the version', () => {
+  assert.equal(parseArgs(['--version']).version, true);
+  const args = parseArgs(['--version', 'start']);
+  assert.equal(args.version, true);
+  assert.equal(args.command, 'start');
+});
+
 test('a user who passes a run flag to another command gets an error that names the flag and says it belongs to start', () => {
   for (const command of ['init', 'stop', 'logs', 'watch', 'hunt']) {
     for (const flag of ['--watch', '--hunt']) {

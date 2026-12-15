@@ -921,6 +921,13 @@ test('a user who runs --version outside a repository sees the package version an
   assert.equal(stdout, `${await packageVersion()}\n`);
 });
 
+test('a user who runs --version start sees the package version and exit code 0', async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--version', 'start'], {
+    cwd: await tempDir(),
+  });
+  assert.equal(stdout, `${await packageVersion()}\n`);
+});
+
 test('a user who runs --help sees the --version flag', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
   assert.match(stdout, /^ {2}--version {9}show the next-issue version$/m);

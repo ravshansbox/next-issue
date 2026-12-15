@@ -157,7 +157,8 @@ function readArgs(passed: string[]): {
   changes: ConfigChange[];
   given: RunFlags;
 } {
-  const argv = passed[0] === '--help' ? [...passed.slice(1), '--help'] : passed;
+  const leadingSwitch = passed[0] === '--help' || passed[0] === '--version' ? passed[0] : undefined;
+  const argv = leadingSwitch === undefined ? passed : [...passed.slice(1), leadingSwitch];
   const args: Args = {
     help: false,
     version: false,
