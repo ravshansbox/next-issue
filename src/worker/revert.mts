@@ -71,17 +71,26 @@ export async function revert(job: Run): Promise<string> {
       },
     }),
   );
-  state.reverting = undefined;
   if (reverted === 'failed') {
+    state.reverting = undefined;
     await writeState(repo, state);
     return ` The revert of the change on ${base} failed, so the landed commits stay on ${base}.`;
   }
   restoreChange(state);
-  releaseSettled(state);
-  await writeState(repo, state);
   if (reverted === 'already reverted') {
+    state.reverting = undefined;
+    releaseSettled(state);
+    await writeState(repo, state);
     return ` The change is already reverted on ${base}, so the harness pushed no revert.`;
   }
-  await updateLocalBase(job);
+  const updated = await updateLocalBase(job);
+  if (!updated) {
+    state.halted = true;
+    await writeState(repo, state);
+    return ` The harness reverted the change on ${base}. The revert may be on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`;
+  }
+  state.reverting = undefined;
+  releaseSettled(state);
+  await writeState(repo, state);
   return ` The harness reverted the change on ${base}.`;
 }

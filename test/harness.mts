@@ -422,8 +422,8 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (plan.revertFails === true) {
         return 'failed';
       }
+      await revert.pushing(String(head + 1));
       if (plan.revertLandsAndStops === true) {
-        await revert.pushing(String(head + 1));
         state.landed.push(String(head + 1));
         stopRunChildren(children);
         refuseWhenStopped();
