@@ -108,6 +108,7 @@ function putBranchBack(cwd: string, branch: string): Promise<void> {
   return evenWhenStopped(async () => {
     await succeeds(cwd, ['revert', '--abort']);
     await succeeds(cwd, ['cherry-pick', '--abort']);
+    await succeeds(cwd, ['merge', '--abort']);
     await git(cwd, ['checkout', '--force', branch]);
   });
 }
@@ -139,7 +140,25 @@ async function commitReapply(
 
 async function commitOnBranch(cwd: string, message: string, branch: string): Promise<void> {
   await git(cwd, ['commit', '--no-verify', '-m', message]);
-  await git(cwd, ['checkout', '-B', branch]);
+  const reapply = await revision(cwd);
+  const existing = await existingHead(cwd, branch);
+  if (existing === undefined || (await isAncestor(cwd, existing, reapply))) {
+    await git(cwd, ['checkout', '-B', branch]);
+    return;
+  }
+  await git(cwd, ['checkout', branch]);
+  if (await isAncestor(cwd, reapply, existing)) {
+    return;
+  }
+  await git(cwd, ['merge', '--no-ff', '--no-verify', '-m', message, reapply]);
+}
+
+async function existingHead(cwd: string, branch: string): Promise<string | undefined> {
+  const ref = `refs/heads/${branch}`;
+  if (!(await succeeds(cwd, ['rev-parse', '--verify', '--quiet', ref]))) {
+    return undefined;
+  }
+  return git(cwd, ['rev-parse', '--verify', ref]);
 }
 
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
