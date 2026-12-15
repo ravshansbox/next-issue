@@ -5,6 +5,7 @@ import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
 import { claimedError, dropClosed, finishClosing, stop, stopNow } from './handover.mts';
+import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
 import type { Context, Run } from './job.mts';
 import type { Recorder } from './observe.mts';
@@ -42,7 +43,7 @@ async function processInScope(
   } catch (error) {
     return unclaimedError(log, issue, error, started);
   }
-  const handedOver = wasHandedOver(context, issue, saved);
+  const handedOver = await wasHandedOver(context, issue, saved);
   const closing = saved?.closing === true && !handedOver;
   if (issue.closed === true && !closing) {
     return dropClosed(context, log, issue, saved);
@@ -88,15 +89,29 @@ async function processInScope(
   return report;
 }
 
-function wasHandedOver(context: Context, issue: Issue, saved: IssueState | undefined): boolean {
+async function wasHandedOver(
+  context: Context,
+  issue: Issue,
+  saved: IssueState | undefined,
+): Promise<boolean> {
   if (saved?.handedOver === true) {
     return true;
   }
   const pending = saved?.pendingHandOver;
-  return (
-    pending !== undefined &&
-    (pending.labelled === true || hasLabel(issue.labels, context.config.labels.needsHuman))
-  );
+  if (pending === undefined) {
+    return false;
+  }
+  if (pending.labelled === true || hasLabel(issue.labels, context.config.labels.needsHuman)) {
+    return true;
+  }
+  if (pending.since !== undefined) {
+    return false;
+  }
+  try {
+    return (await handOverReply(context, issue.number, pending)).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function startState(issue: Issue, saved: IssueState | undefined, handedOver: boolean): IssueState {

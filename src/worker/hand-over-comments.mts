@@ -79,7 +79,7 @@ function answerCandidates(
   last: number,
   pending: PendingHandOver | undefined,
 ): Comment[] {
-  if (pending !== undefined) {
+  if (pending?.since !== undefined) {
     return comments.filter((comment) => postedAfter(comment, pending.since));
   }
   return last === -1 ? [] : comments.slice(last + 1);

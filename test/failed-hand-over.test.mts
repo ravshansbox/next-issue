@@ -384,3 +384,92 @@ test('a user who stops a run after saving a pending hand-over and resumes it see
     'The limit of 1 review rounds was reached.',
   );
 });
+
+function threadFailsAfterFirstRead(target: Target) {
+  const { threadComments } = target.context.ports;
+  let reads = 0;
+  target.context.ports.threadComments = async (...args) => {
+    reads += 1;
+    if (reads > 1) {
+      throw new Error('gh: HTTP 502');
+    }
+    return threadComments(...args);
+  };
+}
+
+function needsHumanLabelFails(target: Target) {
+  const { setLabel } = target.context.ports;
+  target.context.ports.setLabel = async (repo, number, label, remove) => {
+    if (label === 'status:needs-human') {
+      throw new Error('gh: HTTP 502');
+    }
+    return setLabel(repo, number, label, remove);
+  };
+}
+
+test('a writer who answers a hand-over whose thread read and label edit failed gets the next run to claim the issue and pass that answer to the fixer', async (t) => {
+  const first = await harness(t, {
+    issue: IN_REVIEW,
+    saved: BEFORE,
+    thread: OLD_THREAD,
+    writers: ['owner', 'bot'],
+    config: { maxReviewRounds: 1 },
+  });
+  threadFailsAfterFirstRead(first);
+  needsHumanLabelFails(first);
+  assert.equal((await first.run()).outcome, 'error');
+  const saved = (await first.state())!;
+  assert.ok(saved.pendingHandOver !== undefined);
+  assert.equal(saved.pendingHandOver.since, undefined);
+  assert.ok(first.labels.some((entry) => entry.label === 'status:todo'));
+  assert.ok(!first.labels.some((entry) => entry.label === 'status:needs-human'));
+  const next = await harness(t, {
+    issue: { ...ISSUE, labels: ['status:todo'] },
+    saved,
+    thread: [
+      ...OLD_THREAD,
+      { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
+    ],
+    writers: ['owner', 'bot'],
+    config: { maxReviewRounds: 2 },
+    verdicts: [changes('The count is wrong.'), APPROVE],
+  });
+  await next.run();
+  const fixer = next.prompts.find((entry) => entry.role === 'fixer')?.prompt;
+  assert.ok(fixer !== undefined);
+  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+});
+
+test('a writer who answers a hand-over whose thread read and comment failed while the issue keeps the needs-human label gets the next pass to claim the issue and pass that answer to the fixer', async (t) => {
+  const first = await harness(t, {
+    issue: IN_REVIEW,
+    saved: BEFORE,
+    thread: OLD_THREAD,
+    writers: ['owner', 'bot'],
+    config: { maxReviewRounds: 1 },
+  });
+  threadFailsAfterFirstRead(first);
+  commentFails(first, 'gh: HTTP 502');
+  assert.equal((await first.run()).outcome, 'error');
+  const saved = (await first.state())!;
+  assert.ok(saved.pendingHandOver !== undefined);
+  assert.equal(saved.pendingHandOver.since, undefined);
+  assert.ok(first.labels.some((entry) => entry.label === 'status:needs-human'));
+  const next = await harness(t, {
+    issue: WAITING,
+    saved,
+    thread: [
+      ...OLD_THREAD,
+      { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
+    ],
+    writers: ['owner', 'bot'],
+    config: { maxReviewRounds: 2 },
+    verdicts: [changes('The count is wrong.'), APPROVE],
+  });
+  await next.run();
+  const fixer = next.prompts.find((entry) => entry.role === 'fixer')?.prompt;
+  assert.ok(fixer !== undefined);
+  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+});
