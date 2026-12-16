@@ -1173,6 +1173,49 @@ test('the worker fails the checks when a job outside the ignored checks fails ne
   assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'fail');
 });
 
+const APPROVAL_CI = {
+  databaseId: 1,
+  name: 'ci',
+  status: 'completed',
+  conclusion: 'action_required',
+  attempt: 1,
+};
+const APPROVAL_JOBS = {
+  1: [
+    { databaseId: 11, name: 'test', status: 'completed', conclusion: 'action_required' },
+    { databaseId: 12, name: 'release', status: 'completed', conclusion: 'skipped' },
+  ],
+};
+
+test('the worker fails the checks and reruns no workflow run that waits for approval next to an ignored job', async (t) => {
+  const dir = await fakeRunsGh(t, [APPROVAL_CI], [], { jobs: APPROVAL_JOBS });
+  const repo = { owner: 'acme', name: 'tool', root: dir };
+  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'fail');
+  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'fail');
+  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release']), []);
+  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, []), []);
+  await assert.rejects(readFile(join(dir, 'reruns'), 'utf8'));
+});
+
+test('the worker still reruns a workflow run whose kept job fails next to a skipped ignored one', async (t) => {
+  const dir = await fakeRunsGh(
+    t,
+    [{ ...APPROVAL_CI, conclusion: 'failure' }],
+    [{ ...APPROVAL_CI, status: 'queued', conclusion: '', attempt: 2 }],
+    {
+      jobs: {
+        1: [
+          { databaseId: 11, name: 'test', status: 'completed', conclusion: 'failure' },
+          { databaseId: 12, name: 'release', status: 'completed', conclusion: 'skipped' },
+        ],
+      },
+    },
+  );
+  const repo = { owner: 'acme', name: 'tool', root: dir };
+  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release']), ['1']);
+  assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '1\n');
+});
+
 test('the worker leaves out a check run and a commit status whose names are in the ignored checks', async (t) => {
   const dir = await fakeRunsGh(t, [], [], {
     checkRuns: [

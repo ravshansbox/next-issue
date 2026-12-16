@@ -126,6 +126,9 @@ function completedJob(job: Job): boolean {
 }
 
 function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean): string {
+  if (kept.some((job) => job.conclusion === AWAITS_APPROVAL)) {
+    return AWAITS_APPROVAL;
+  }
   if (kept.some(failedRun)) {
     return 'failure';
   }
