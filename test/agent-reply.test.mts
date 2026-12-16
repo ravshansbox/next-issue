@@ -232,3 +232,33 @@ test('the worker reads an unrelated or resolved marker that the fixer put inside
     undefined,
   );
 });
+
+test('the worker ignores a question line that the implementer quoted inside a code fence', () => {
+  const reply = 'The test fails:\n```\nquestion: 1. Is this a marker?\n```\ncommit: fix: x';
+  assert.deepEqual(parseQuestions(reply), []);
+});
+
+test('the worker ignores a question line inside a tilde fence', () => {
+  assert.deepEqual(parseQuestions('~~~text\nquestion: 1. Quoted?\n~~~'), []);
+});
+
+test('the worker reads a question line outside a code fence even when a fence comes before it', () => {
+  const reply = '```\nquestion: 1. Quoted?\n```\nquestion: 1. Real?';
+  assert.deepEqual(parseQuestions(reply), ['Real?']);
+});
+
+test('the worker ignores a question line after a tilde line inside a backtick fence', () => {
+  assert.deepEqual(parseQuestions('```\n~~~\nquestion: 1. Quoted?\n```'), []);
+});
+
+test('the worker reads a question line after a tilde fence that quoted a backtick line', () => {
+  assert.deepEqual(parseQuestions('~~~\n```\n~~~\nquestion: 1. Real?'), ['Real?']);
+});
+
+test('the worker ignores a done line inside a code fence', () => {
+  assert.equal(parseDone('```\ndone: quoted\n```'), undefined);
+});
+
+test('the worker reads a done line outside a code fence', () => {
+  assert.equal(parseDone('```\ndone: quoted\n```\ndone: real'), 'real');
+});

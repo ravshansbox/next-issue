@@ -31,6 +31,22 @@ function isFence(line: string): boolean {
   return /^\s*(`{3,}|~{3,})[^`]*$/.test(line);
 }
 
+function linesOutsideFences(text: string): string[] {
+  let openFence: string | undefined;
+  return replyLines(text).filter((line) => {
+    if (isFence(line)) {
+      const fenceCharacter = line.trim()[0];
+      if (openFence === undefined) {
+        openFence = fenceCharacter;
+      } else if (openFence === fenceCharacter) {
+        openFence = undefined;
+      }
+      return false;
+    }
+    return openFence === undefined;
+  });
+}
+
 function closingLines(text: string): string[] {
   const lines = replyLines(text).filter((line) => line.trim() !== '' && !isFence(line));
   let start = lines.length;
@@ -54,7 +70,7 @@ export function parseResolved(text: string): string | undefined {
 }
 
 export function parseDone(text: string): string | undefined {
-  return parseTagged(replyLines(text), 'done');
+  return parseTagged(linesOutsideFences(text), 'done');
 }
 
 export function parseSummary(text: string): string | undefined {
@@ -62,7 +78,7 @@ export function parseSummary(text: string): string | undefined {
 }
 
 export function parseQuestions(text: string): string[] {
-  return markerValues(replyLines(text), 'question')
+  return markerValues(linesOutsideFences(text), 'question')
     .map((question) => question.replace(/^\d+[.)]\s*/, '').trim())
     .filter((question) => !isPlaceholder(question));
 }
