@@ -3,10 +3,11 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import { hasCode } from '../src/shared/errors.mts';
 import { must } from '../src/shared/exec.mts';
 import { lockHolder } from '../src/shared/lock.mts';
@@ -118,6 +119,84 @@ test('a user who runs start sees one line that the run started naming logs and s
   await observer.next((value) => value.type === 'output' && value.text === 'after start\n');
   assert.equal(fake.calls.length, 1);
   assert.equal(fake.controls().interrupts.afterIssue(), false);
+  fake.finish();
+});
+
+async function racingStarts(t: TestContext, root: string, first: string[], second: string[]) {
+  const fake = fakeRuns();
+  const { socketPath, lockPath } = workerPaths(root);
+  const workerSocket = join(dirname(socketPath), 'raced.sock');
+  const worker = await startWorker({
+    root,
+    socketPath: workerSocket,
+    lockPath,
+    version: await packageVersion(),
+    runRepo: fake.runRepo,
+  });
+  assert.ok(worker);
+  t.after(() => worker.close());
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  const held: { id: string; upstream: WebSocket; forward: () => void }[] = [];
+  let firstHeld: () => void = () => undefined;
+  const heldOne = new Promise<void>((resolve) => (firstHeld = resolve));
+  server.on('connection', (socket) => {
+    const upstream = new WebSocket('ws://localhost/', {
+      createConnection: () => createConnection(workerSocket),
+    });
+    const opened = new Promise((resolve) => upstream.once('open', resolve));
+    upstream.on('message', (data) => socket.send(String(data)));
+    socket.on('close', () => upstream.close());
+    socket.on('message', async (data) => {
+      const text = String(data);
+      await opened;
+      const value = JSON.parse(text);
+      if (value.type !== 'start') {
+        upstream.send(text);
+        return;
+      }
+      held.push({ id: value.id, upstream, forward: () => upstream.send(text) });
+      if (held.length === 1) {
+        firstHeld();
+        return;
+      }
+      held[0]!.upstream.on('message', (answer) => {
+        if (JSON.parse(String(answer)).id === held[0]!.id) {
+          held[1]!.forward();
+        }
+      });
+      held[0]!.forward();
+    });
+  });
+  const firstStart = startCommand(t, root, first);
+  await heldOne;
+  const secondStart = startCommand(t, root, second);
+  return { fake, firstStart, secondStart };
+}
+
+test('two users who run start in one repository at the same time see the run start for the first one, the status of that going run for the other one, exit code 0 for both and one run', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, firstStart, secondStart } = await racingStarts(t, root, [], []);
+  assert.equal(await firstStart.exited, 0, firstStart.stderr());
+  assert.equal(await secondStart.exited, 0, secondStart.stderr());
+  assert.equal(withoutSetupNotes(firstStart.stderr()), STARTED);
+  assert.equal(
+    withoutSetupNotes(secondStart.stderr()),
+    await statusLines(await packageVersion(), 'on', 'off'),
+  );
+  assert.equal(fake.calls.length, 1);
+  fake.finish();
+});
+
+test('a user who runs start --cli pi at the same time as another start sees that the run has not read its CLI and exit code 1, not that the run started', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, firstStart, secondStart } = await racingStarts(t, root, [], ['--cli', 'pi']);
+  assert.equal(await firstStart.exited, 0, firstStart.stderr());
+  assert.equal(await secondStart.exited, 1, secondStart.stderr());
+  assert.match(secondStart.stderr(), /the run has not read its CLI yet, try again soon/);
+  assert.doesNotMatch(secondStart.stderr(), /the run started/);
+  assert.equal(fake.calls.length, 1);
   fake.finish();
 });
 

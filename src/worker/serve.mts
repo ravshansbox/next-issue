@@ -113,7 +113,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const endSendMs = options.endSendMs ?? END_SEND_MS;
   const busy = (): boolean => active(lastRun);
-  const currentRuns = (id?: string): WorkerMessage => runsMessage(options.root, lastRun, id);
+  const currentRuns = (id?: string, started = false): WorkerMessage =>
+    runsMessage(options.root, lastRun, id, started);
   const broadcast = (): void => sendAll(sockets, currentRuns(), maxBufferedBytes);
   const log = options.log ?? (() => undefined);
   let runLogFailed = false;
@@ -298,6 +299,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       broadcast();
     };
     broadcast();
+    if (id !== undefined) {
+      send(socket, currentRuns(id, true));
+    }
     let summary: RunSummary | undefined;
     withRunChildren(run.children, () =>
       options.runRepo(root, args, {

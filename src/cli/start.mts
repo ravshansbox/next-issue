@@ -51,10 +51,12 @@ export async function startInWorker(root: string, argv: string[]): Promise<strin
       return `a run is going already\n${statusText(version, connection.version, latest)}`;
     }
     const id = randomUUID();
-    const accepted = startedRun(connection, root, id);
+    const accepted = startedRun(connection, root, id, !isNewer(version, connection.version));
     connection.send({ type: 'start', root, args: argv, id });
-    await accepted;
-    return STARTED;
+    const joinedRun = await accepted;
+    return joinedRun === undefined
+      ? STARTED
+      : `a run is going already\n${statusText(version, connection.version, joinedRun)}`;
   } finally {
     connection.close();
   }

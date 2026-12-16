@@ -69,11 +69,17 @@ export function startRefusal(
   return undefined;
 }
 
-export function runsMessage(root: string, run: Run | undefined, id?: string): WorkerMessage {
+export function runsMessage(
+  root: string,
+  run: Run | undefined,
+  id?: string,
+  started = false,
+): WorkerMessage {
   return {
     type: 'runs',
     runs: run === undefined ? {} : { [root]: run.progress },
     ...(id === undefined ? {} : { id }),
+    ...(started ? { started: true } : {}),
   };
 }
 

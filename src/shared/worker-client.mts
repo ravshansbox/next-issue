@@ -244,23 +244,35 @@ export async function reachWorker(root: string, version: string): Promise<Connec
   }
 }
 
-export function startedRun(found: Connection, root: string, id?: string): Promise<void> {
+export function startedRun(
+  found: Connection,
+  root: string,
+  id?: string,
+  answersWithId = false,
+): Promise<Progress | undefined> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error('the worker did not start the run')),
       ANSWER_TIMEOUT_MS,
     );
-    const settle = (error?: Error): void => {
+    const settle = (error?: Error, joined?: Progress): void => {
       clearTimeout(timer);
       if (error === undefined) {
-        resolve();
+        resolve(joined);
       } else {
         reject(error);
       }
     };
     found.listen((message) => {
-      if (message.type === 'runs' && going(message.runs[root])) {
-        settle();
+      if (
+        message.type === 'runs' &&
+        going(message.runs[root]) &&
+        (answersWithId ? message.id === id : true)
+      ) {
+        settle(
+          undefined,
+          answersWithId && message.started !== true ? message.runs[root] : undefined,
+        );
       } else if (message.type === 'error' && message.root === root && message.id === id) {
         settle(new Error(message.message));
       }
