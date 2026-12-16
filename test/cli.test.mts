@@ -663,6 +663,22 @@ test('a user who pipes logs sees multi-byte characters intact across a long line
   assert.match(read(), /^\S+ xy text=é{117}\.\.\.\n$/);
 });
 
+test('a user who pipes logs sees a title without its control characters and each run of whitespace as one space', async (t) => {
+  const record = JSON.stringify({
+    ts: '2026-01-02T03:04:05.000Z',
+    issue: 1,
+    kind: 'issue.start',
+    title: 'a\u001b[31m b \u0007 c\u009bd\te\nf',
+  });
+  const { root } = await runLog([record]);
+  const { child, read, exited } = followLogs(root, []);
+  t.after(() => child.kill('SIGKILL'));
+  await until(() => read().endsWith('\n'), 'a full line of output');
+  child.kill('SIGINT');
+  assert.equal(await exited, 0);
+  assert.match(read(), /^\S+ #1 issue\.start title=a\[31m b cd e f\n$/);
+});
+
 test('a user who pipes logs sees a tool call as the role and kind, the tool name and the long Bash command in full', async (t) => {
   const command = `echo ${'a'.repeat(300)}`;
   const long = JSON.stringify({

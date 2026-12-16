@@ -31,5 +31,7 @@ function short(value: unknown): string {
 }
 
 function oneLine(value: unknown): string {
-  return String(value).replace(/\s+/g, ' ');
+  return String(value)
+    .replace(/[^\P{Cc}\s]/gu, '')
+    .replace(/\s+/g, ' ');
 }
