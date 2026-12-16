@@ -108,7 +108,11 @@ async function withoutIgnored(
   const judged = {
     ...run,
     status: 'completed',
-    conclusion: jobsConclusion(kept, run.conclusion !== 'cancelled' && jobs.some(failedRun)),
+    conclusion: jobsConclusion(
+      kept,
+      run.conclusion,
+      run.conclusion !== 'cancelled' && jobs.some(failedRun),
+    ),
     jobs: kept,
   };
   if (run.status !== 'completed' && rerunnable(judged)) {
@@ -121,11 +125,14 @@ function completedJob(job: Job): boolean {
   return job.status === 'completed';
 }
 
-function jobsConclusion(kept: Job[], anyFailed: boolean): string {
+function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean): string {
   if (kept.some(failedRun)) {
     return 'failure';
   }
   if (!kept.some((job) => job.conclusion === 'cancelled')) {
+    if (runConclusion === 'cancelled' && kept.some((job) => job.conclusion === 'skipped')) {
+      return 'cancelled';
+    }
     return anyFailed && kept.some((job) => job.conclusion === 'skipped') ? CUT : 'success';
   }
   return anyFailed ? CUT : 'cancelled';

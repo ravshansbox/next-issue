@@ -1063,6 +1063,24 @@ test('a user whose cancelled workflow run only lists a skipped test job gets can
   assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
 });
 
+test('a user whose cancelled workflow run lists a skipped test and a skipped ignored release job gets cancelled', async (t) => {
+  const dir = await fakeRunsGh(
+    t,
+    [{ databaseId: 1, name: 'ci', status: 'completed', conclusion: 'cancelled' }],
+    [],
+    {
+      jobs: {
+        1: [
+          { databaseId: 11, name: 'test', status: 'completed', conclusion: 'skipped' },
+          { databaseId: 12, name: 'release', status: 'completed', conclusion: 'skipped' },
+        ],
+      },
+    },
+  );
+  const repo = { owner: 'acme', name: 'tool', root: dir };
+  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
+});
+
 test('the worker does not wait for an ignored job that still runs once every other job passed', async (t) => {
   const dir = await fakeRunsGh(
     t,
@@ -1339,6 +1357,38 @@ test('a user whose ignored build job fails so GitHub skips the kept test job tha
   assert.match(
     target.comments.at(-1)!,
     /needs help\n\nA job in `ignoredChecks` failed on main and GitHub cancelled or skipped another job of its workflow run/,
+  );
+  assert.deepEqual(target.closed, []);
+  assert.deepEqual(target.reverts, []);
+});
+
+test('a user whose cancelled workflow run skips the kept test job next to an ignored release gets a hand-over with main checks cancelled and no close', async (t) => {
+  const target = await harness(t, {
+    config: {
+      checkGraceSeconds: 0,
+      checkIntervalSeconds: 1,
+      ignoredChecks: ['release'],
+    },
+  });
+  await fakeRunsGh(t, [{ ...RELEASE_FAILED_CI, conclusion: 'cancelled' }], [], {
+    sha: '2',
+    jobs: {
+      1: [
+        { databaseId: 11, name: 'test', status: 'completed', conclusion: 'skipped' },
+        { databaseId: 12, name: 'release', status: 'completed', conclusion: 'skipped' },
+      ],
+    },
+  });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  target.context.ports.rerunFailedCi = rerunFailedCi;
+  target.context.ports.failedCiLogs = failedCiLogs;
+  const report = await target.run();
+  assert.equal(report.outcome, 'needs-human');
+  assert.equal(report.reason, 'main checks cancelled');
+  assert.equal(report.halt, true);
+  assert.match(
+    target.comments.at(-1)!,
+    /needs help\n\nThe checks on main were cancelled before they finished/,
   );
   assert.deepEqual(target.closed, []);
   assert.deepEqual(target.reverts, []);
