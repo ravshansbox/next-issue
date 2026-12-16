@@ -116,6 +116,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const currentRuns = (id?: string): WorkerMessage => runsMessage(options.root, lastRun, id);
   const broadcast = (): void => sendAll(sockets, currentRuns(), maxBufferedBytes);
   const log = options.log ?? (() => undefined);
+  let runLogFailed = false;
   const writeEvent = (
     kind: string,
     fields: Record<string, unknown>,
@@ -124,11 +125,16 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   ): void => {
     const time = new Date().toISOString();
     log(`${render({ ts: time, kind, ...fields })}${below}`);
-    if (intoRunLog && lastRun?.log !== undefined) {
+    if (intoRunLog && lastRun?.log !== undefined && !runLogFailed) {
       const record = { ts: time, runId: lastRun.log.runId, kind, ...fields };
       try {
         appendFileSync(lastRun.log.file, `${JSON.stringify(record)}\n`);
-      } catch {}
+      } catch (error) {
+        runLogFailed = true;
+        log(
+          `the run log ${lastRun.log.file} cannot be written (${message(error)}); the run goes on without it\n`,
+        );
+      }
     }
   };
   const exit = (fields: Record<string, unknown>, below = ''): void =>
@@ -286,6 +292,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     const run = newRun({ ...startProgress(args.hunt), watching: args.watch, cli: args.cli });
     lastRun = run;
+    runLogFailed = false;
     const update = (next: Progress): void => {
       run.progress = next;
       broadcast();

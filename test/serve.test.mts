@@ -1787,8 +1787,25 @@ async function loggedRun(t: TestContext) {
       .split('\n')
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-  return { fake, started, client, runKinds, workerLog: () => log };
+  return { fake, started, client, runLog, runKinds, workerLog: () => log };
 }
+
+test('a worker whose run log cannot be written says so once in its own log and goes on without it', async (t) => {
+  const { fake, started, client, runLog, runKinds, workerLog } = await loggedRun(t);
+  await mkdir(runLog);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  assert.match(
+    workerLog(),
+    /the run log .*run\.jsonl cannot be written \(.*\); the run goes on without it/,
+  );
+  client.send({ type: 'watch', root: '/repo', on: false });
+  await client.next(watchingIs(false));
+  assert.equal(workerLog().match(/cannot be written/g)?.length, 1);
+  assert.deepEqual(await runKinds(), []);
+  fake.finish();
+  await started.closed;
+});
 
 test('a worker that meets a newer client during a watching run writes worker.upgrade with the old and new version to the run log and its own log', async (t) => {
   const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
