@@ -1,14 +1,22 @@
 import type { Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 
-export async function updateLocalBase(job: Run): Promise<boolean> {
+export type BaseUpdate = 'updated' | 'behind' | 'fetch-failed';
+
+export async function updateLocalBase(job: Run): Promise<BaseUpdate> {
   const { context, log } = job;
   const { repo, ports, config, base } = context;
-  const updated = await oneAtATime(repo.root, () =>
-    ports.fastForwardBase(repo, base, config.remote),
-  ).catch(() => false);
-  if (!updated) {
+  try {
+    const updated = await oneAtATime(repo.root, () =>
+      ports.fastForwardBase(repo, base, config.remote),
+    );
+    if (updated) {
+      return 'updated';
+    }
+  } catch {
     log.event('base.behind', { base });
+    return 'fetch-failed';
   }
-  return updated;
+  log.event('base.behind', { base });
+  return 'behind';
 }

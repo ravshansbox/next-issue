@@ -87,7 +87,7 @@ export async function revert(job: Run): Promise<string> {
   }
   await pushBranch(job);
   const updated = await updateLocalBase(job);
-  if (!updated) {
+  if (updated === 'fetch-failed') {
     state.halted = true;
     await writeState(repo, state);
     return ` The harness reverted the change on ${base}. The revert may be on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`;
