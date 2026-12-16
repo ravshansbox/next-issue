@@ -71,6 +71,9 @@ test('a user whose closed issue has a corrupt state file gets it back in the lis
     issues.map((entry) => entry.number),
     [7],
   );
+  const unreadable = target.events.find((record) => record.kind === 'state.unreadable');
+  assert.ok(unreadable);
+  assert.match(String(unreadable.error), /7\.json is not valid JSON/);
   const report = await processIssue(target.context, issues[0]!);
   assert.equal(report.outcome, 'error');
   assert.match(report.reason!, /7\.json is not valid JSON/);

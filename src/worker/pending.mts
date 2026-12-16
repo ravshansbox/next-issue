@@ -62,7 +62,15 @@ async function savedStates(context: Context): Promise<Map<number, SavedState>> {
   const { repo } = context;
   const states = new Map<number, SavedState>();
   for (const number of await savedIssues(repo)) {
-    states.set(number, await readState(repo, number).catch(() => 'broken' as const));
+    states.set(
+      number,
+      await readState(repo, number).catch((error: unknown) => {
+        context.recorder
+          .scope({ issue: number })
+          .event('state.unreadable', { error: message(error) });
+        return 'broken' as const;
+      }),
+    );
   }
   return states;
 }
