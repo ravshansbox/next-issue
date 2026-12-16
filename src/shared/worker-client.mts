@@ -36,7 +36,7 @@ const WALL_CLOCK: Clock = { now: () => Date.now(), sleep: (ms) => delay(ms) };
 
 export const CLOSED = 'the worker closed the connection';
 
-class SilentWorker extends Error {
+export class SilentWorker extends Error {
   constructor() {
     super('the next-issue worker did not answer');
   }

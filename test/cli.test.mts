@@ -13,7 +13,9 @@ import {
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { createServer } from 'node:http';
 import { promisify } from 'node:util';
+import { WebSocketServer } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { must } from '../src/shared/exec.mts';
 import { processStart } from '../src/shared/lock.mts';
@@ -373,6 +375,18 @@ test('a user who runs set while a run is going sees the file changed and that th
   await watchingRun(t, root);
   const { stdout } = await configCommand(root, ['set', 'concurrency', '2']);
   assert.equal(stdout, 'a run is going: the change applies from the next run\n');
+  assert.equal(((await configText(root)) as { concurrency: number }).concurrency, 2);
+});
+
+test('a user who runs set while the worker does not answer sees the file changed, no output and exit code 0', async (t) => {
+  const root = await repository();
+  const { socketPath } = workerPaths(root);
+  await mkdir(dirname(socketPath), { recursive: true });
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  const { stdout } = await configCommand(root, ['set', 'concurrency', '2']);
+  assert.equal(stdout, '');
   assert.equal(((await configText(root)) as { concurrency: number }).concurrency, 2);
 });
 

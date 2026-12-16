@@ -7,6 +7,7 @@ import {
   CLOSED,
   type Connection,
   findWorker,
+  SilentWorker,
 } from '../shared/worker-client.mts';
 
 export type SwitchName = 'watch' | 'hunt';
@@ -93,7 +94,12 @@ export function switched(
 }
 
 export async function runGoing(root: string): Promise<boolean> {
-  const connection = await findWorker(root);
+  const connection = await findWorker(root).catch((error: unknown) => {
+    if (error instanceof SilentWorker) {
+      return undefined;
+    }
+    throw error;
+  });
   if (connection === undefined) {
     return false;
   }
