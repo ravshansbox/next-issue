@@ -11,10 +11,6 @@ export async function revertFailedFix(job: Run): Promise<string> {
     return '';
   }
   job.repairing = false;
-  return revertFailedChecks(job);
-}
-
-export async function revertFailedChecks(job: Run): Promise<string> {
   return revertOrReport(job);
 }
 

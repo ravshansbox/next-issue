@@ -7,7 +7,7 @@ import { untrusted } from './prompts.mts';
 import { escalateCheckFix, type Fix, fixRound } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import { type Finished, type Gate, GATE_FIXED, GATE_PASSED, type Run } from './job.mts';
-import { revertFailedChecks, revertOrReport, sentence } from './revert.mts';
+import { revertOrReport, sentence } from './revert.mts';
 import { writeState } from '../shared/state.mts';
 import { HALT_NOTE } from './unsettled.mts';
 
@@ -142,7 +142,7 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
     'ciFixes',
     `The checks on ${base} failed and the limit of ${config.maxCiFixes} check fixes was reached.`,
     'check budget',
-    () => revertFailedChecks(job),
+    () => revertOrReport(job),
   );
   if (exhausted) {
     return exhausted;
@@ -194,7 +194,7 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
     }
   }
   if (!fix.committed) {
-    const reverted = await revertFailedChecks(job);
+    const reverted = await revertOrReport(job);
     return escalateCheckFix(job, fix.unrelated, `checks on ${base}`, reverted);
   }
   job.repairing = true;
@@ -267,6 +267,6 @@ export async function escalateError(
   if (runStopped()) {
     throw error;
   }
-  const reverted = await revertFailedChecks(job);
+  const reverted = await revertOrReport(job);
   return escalateAndFinish(job, `${note}: ${sentence(message(error))}${reverted}`, reason);
 }
