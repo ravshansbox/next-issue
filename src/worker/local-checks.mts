@@ -11,7 +11,7 @@ import { outputBlock } from '../shared/text.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
 export async function localChecks(job: Run): Promise<Finished | boolean> {
-  const { context, state, worktree } = job;
+  const { context, state, worktree, branch } = job;
   const { ports, repo } = context;
   const change = await ports.revision(worktree);
   const setup = await setUpMergedBase(job, 'before the local checks');
@@ -25,7 +25,7 @@ export async function localChecks(job: Run): Promise<Finished | boolean> {
   try {
     failed = await runChecks(job);
   } finally {
-    await evenWhenStopped(() => ports.discardChanges(worktree, change));
+    await evenWhenStopped(() => ports.discardChanges(worktree, change, branch));
     state.squashing = undefined;
     await writeState(repo, state);
   }
@@ -38,7 +38,7 @@ interface Failed {
 }
 
 async function runChecks(job: Run): Promise<Failed | undefined> {
-  const { context, log, worktree } = job;
+  const { context, log, worktree, branch } = job;
   const { config, ports } = context;
   const head = await ports.revision(worktree);
   for (const command of CHECKS.map((check) => config.commands[check])) {
@@ -50,7 +50,7 @@ async function runChecks(job: Run): Promise<Failed | undefined> {
         config.logMaxChars,
       ),
     );
-    await evenWhenStopped(() => ports.discardChanges(worktree, head));
+    await evenWhenStopped(() => ports.discardChanges(worktree, head, branch));
     refuseWhenStopped();
     log.record('check.output', {
       cmd: command,

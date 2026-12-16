@@ -1,8 +1,121 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
+import { clones, git } from './clones.mts';
 import { harness, ISSUE, roles } from './harness.mts';
+import { useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
+
+const SETUP_OUTPUT = 'if [ -f implementer.txt ]; then echo setup > setup-output.txt; fi';
+
+async function switchingRepo(): Promise<{ repoRoot: string; otherTip: string }> {
+  const { repo } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await git(repo.root, 'checkout', '-q', '-b', 'other');
+  await writeFile(join(repo.root, 'other.txt'), 'other\n');
+  await git(repo.root, 'add', 'other.txt');
+  await git(repo.root, 'commit', '-q', '-m', 'other');
+  const otherTip = await git(repo.root, 'rev-parse', 'other');
+  await git(repo.root, 'checkout', '-q', 'main');
+  return { repoRoot: repo.root, otherTip };
+}
+
+function observe(path: string): string {
+  return `printf '%s %s %s\\n' "$(git branch --show-current)" "$(git rev-parse HEAD)" "$(test -f setup-output.txt && echo setup || echo no-setup)" >> ${JSON.stringify(path)}`;
+}
+
+async function snapshot(worktree: string): Promise<Record<string, string>> {
+  return {
+    branch: await git(worktree, 'branch', '--show-current'),
+    head: await git(worktree, 'rev-parse', 'HEAD'),
+    setup: existsSync(join(worktree, 'setup-output.txt')) ? 'setup' : 'no-setup',
+    temp: existsSync(join(worktree, 'check-temp.txt')) ? 'temp' : 'no-temp',
+    changes: await git(worktree, 'status', '--porcelain'),
+  };
+}
+
+test('a user whose local check switches to another branch gets that branch kept at its tip and the issue branch restored with the setup output for the next check and removed after cleanup', async (t) => {
+  const { repoRoot, otherTip } = await switchingRepo();
+  const observed = join(await tempDir(), 'observed.txt');
+  const target = await harness(t, {
+    root: repoRoot,
+    config: {
+      commands: {
+        setup: SETUP_OUTPUT,
+        format: 'true',
+        typecheck: 'git checkout -q other',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+        test: 'test -f setup-output.txt && echo temp > check-temp.txt',
+      },
+    },
+  });
+  useGit(target, async () => undefined);
+  Object.assign(target.context.ports, {
+    runSetup: PORTS.runSetup,
+    runCheck: PORTS.runCheck,
+  });
+  let afterCleanup: Record<string, string> | undefined;
+  const pushToBase = target.context.ports.pushToBase;
+  target.context.ports.pushToBase = async (worktree, remote, base) => {
+    afterCleanup = await snapshot(worktree);
+    return pushToBase(worktree, remote, base);
+  };
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+  assert.equal(branch, '7');
+  assert.equal(setupState, 'setup');
+  assert.deepEqual(afterCleanup, {
+    branch: '7',
+    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+    setup: 'no-setup',
+    temp: 'no-temp',
+    changes: '',
+  });
+  assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+});
+
+test('a user whose local check switches to another branch and fails gets that branch kept at its tip and the issue branch restored with the setup output removed before the fixer', async (t) => {
+  const { repoRoot, otherTip } = await switchingRepo();
+  const observed = join(await tempDir(), 'observed.txt');
+  const target = await harness(t, {
+    root: repoRoot,
+    config: {
+      commands: {
+        setup: SETUP_OUTPUT,
+        format: 'true',
+        typecheck: 'git checkout -q other',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+        test: 'git checkout -q other && echo temp > check-temp.txt && exit 1',
+      },
+    },
+  });
+  let fixerState: Record<string, string> | undefined;
+  useGit(target, async (worktree) => {
+    fixerState = await snapshot(worktree);
+  });
+  Object.assign(target.context.ports, {
+    runSetup: PORTS.runSetup,
+    runCheck: PORTS.runCheck,
+  });
+  const report = await target.run();
+  assert.equal(report.outcome, 'needs-human');
+  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+  assert.equal(branch, '7');
+  assert.equal(setupState, 'setup');
+  assert.deepEqual(fixerState, {
+    branch: '7',
+    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+    setup: 'no-setup',
+    temp: 'no-temp',
+    changes: '',
+  });
+  assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+});
 
 test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
   const commands = {
