@@ -32,18 +32,7 @@ export async function watchIssues(watch: Watch): Promise<LoopResult> {
   const failed = new Set<number>();
   const ended = new AbortController();
   const hunting =
-    watch.hunter === undefined
-      ? undefined
-      : huntIssues(
-          watch.hunter,
-          watch.hunting ?? onOff(true),
-          running,
-          failed,
-          watch.issues,
-          () => ended.signal.aborted || watch.stop(),
-          ended.signal,
-          watch.beforeHunt,
-        );
+    watch.hunter === undefined ? undefined : keepHunting(watch, running, failed, ended.signal);
   try {
     return await watchPasses(failed, {
       ...watch,
@@ -72,6 +61,29 @@ function aborted(signal: AbortSignal): Promise<void> {
       signal.addEventListener('abort', () => resolve(), { once: true });
     }
   });
+}
+
+async function keepHunting(
+  watch: Watch,
+  running: Set<number>,
+  failed: ReadonlySet<number>,
+  signal: AbortSignal,
+): Promise<void> {
+  const hunting = watch.hunting ?? onOff(true);
+  while (!signal.aborted) {
+    await huntIssues(
+      watch.hunter!,
+      hunting,
+      running,
+      failed,
+      watch.issues,
+      () => signal.aborted || watch.stop(),
+      signal,
+      watch.beforeHunt,
+    );
+    const changes = [signal, hunting.changed(), watch.watching?.changed()];
+    await aborted(AbortSignal.any(changes.filter((entry) => entry !== undefined)));
+  }
 }
 
 async function huntIssues(

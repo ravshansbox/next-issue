@@ -411,6 +411,54 @@ function holdIssues(fake: FakeWatch, until: Promise<void>): void {
   };
 }
 
+test('a user who takes back a pending stop with watch off sees the hunter hunt again', async () => {
+  const fake = watcher([['done']]);
+  const watching = onOff(true);
+  const hunting = onOff(true);
+  fake.watching = watching;
+  fake.hunting = hunting;
+  let stopPending = false;
+  fake.stop = () => stopPending;
+  const { promise: release, resolve } = deferred();
+  const { promise: huntedAgain, resolve: again } = deferred();
+  const { promise: claimed, resolve: claim } = deferred();
+  let checks = 0;
+  fake.hunter = {
+    cap: 1,
+    ready: async () => {
+      checks += 1;
+      await claimed;
+      if (checks === 1) {
+        stopPending = true;
+      } else {
+        again();
+      }
+      return [];
+    },
+    hunt: async () => false,
+    wait: async (_minutes, signal) => {
+      await new Promise((done) => signal.addEventListener('abort', done));
+    },
+  };
+  const process = fake.process;
+  fake.process = async (target) => {
+    const processed = process(target);
+    claim();
+    await release;
+    return processed;
+  };
+  const watched = watchIssues(fake);
+  await sleep(50);
+  stopPending = false;
+  watching.set(false);
+  hunting.set(false);
+  hunting.set(true);
+  await huntedAgain;
+  resolve();
+  await watched;
+  assert.equal(checks, 2);
+});
+
 test('a user who watches with --hunt sees the hunter hunt while an issue runs', async () => {
   const fake = watcher([['done']]);
   const hunting = hunter(fake, [[]]);
