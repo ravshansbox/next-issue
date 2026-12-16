@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -25,6 +25,7 @@ const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 const ORIGIN = 'git@github.com:acme/start.git';
 
 const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
+const OWNERSHIP_MARKER = '.next-issue-skill';
 
 process.env.HOME = await tempDir();
 await baseGh();
@@ -210,6 +211,22 @@ for (const [outdated, sibling] of [
   });
 }
 
+test('a user with unmodified shipped copies from before the ownership marker who runs start gets each copy replaced with the shipped skill and sees updated with its folder', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const user = join(home, '.claude', 'skills', 'create-issue');
+  const project = join(root, '.agents', 'skills', 'answer-hand-over');
+  await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
+  await rm(join(user, OWNERSHIP_MARKER), { force: true });
+  await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
+  await rm(join(project, OWNERSHIP_MARKER), { force: true });
+  const stderr = await startWithSkills(t, root, home);
+  await assertShipped(user, 'create-issue');
+  await assertShipped(project, 'answer-hand-over');
+  assert.match(stderr, new RegExp(`^updated ${user}$`, 'm'));
+  assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
+});
+
 test('a user with neither copy of a skill who runs start gets it installed in .claude/skills and .agents/skills of the main worktree and sees wrote with each folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
@@ -248,6 +265,33 @@ for (const [own, sibling] of [
     for (const folder of [own, sibling]) {
       assert.deepEqual(await readdir(join(root, folder, 'skills')), ['answer-hand-over']);
     }
+  });
+}
+
+for (const scope of ['user', 'project']) {
+  test(`a user with custom create-issue and answer-hand-over skills whose descriptions mention next-issue who runs start keeps their content and extra files in both folders of the ${scope} scope and sees kept with each folder`, async (t) => {
+    const root = await repository(ORIGIN);
+    const home = await tempDir();
+    const base = scope === 'user' ? home : root;
+    const skills = new Map<string, string>();
+    for (const name of ['create-issue', 'answer-hand-over']) {
+      for (const parent of ['.claude', '.agents']) {
+        const folder = join(base, parent, 'skills', name);
+        const skill = `---\nname: ${name}\ndescription: A custom ${name} skill that works with next-issue.\n---\n\n# Custom ${name}\n`;
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'SKILL.md'), skill);
+        await writeFile(join(folder, 'team.md'), 'team notes\n');
+        skills.set(folder, skill);
+      }
+    }
+    const stderr = await startWithSkills(t, root, home);
+    for (const [folder, skill] of skills) {
+      assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'team.md']);
+      assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
+      assert.equal(await readFile(join(folder, 'team.md'), 'utf8'), 'team notes\n');
+      assert.match(stderr, new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+    }
+    assert.doesNotMatch(stderr, /^updated /m);
   });
 }
 
@@ -468,6 +512,36 @@ for (const terminal of [true, false]) {
     assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), own);
   });
 }
+
+test('a user whose repository tracks their own answer-hand-over skill whose description mentions next-issue who runs start in a terminal sees no question, kept with its folder, the skill still tracked and unchanged, no commit and the run started', async (t) => {
+  const { root } = await trackingSkills();
+  await must('git', ['rm', '-r', '-q', '--', '.claude/skills'], { cwd: root });
+  const folder = join(root, '.claude', 'skills', 'answer-hand-over');
+  const own =
+    '---\nname: answer-hand-over\ndescription: My own hand-over skill that works with next-issue.\n---\n\n# Mine\n';
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'SKILL.md'), own);
+  await writeFile(join(folder, 'team.md'), 'team notes\n');
+  await must('git', ['add', '-f', '.claude/skills'], { cwd: root });
+  await must('git', ['commit', '-q', '-m', 'own skill'], { cwd: root });
+  const head = await must('git', ['rev-parse', 'HEAD'], { cwd: root });
+  const home = await tempDir();
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startInTerminal(t, root, 'y\n', home);
+  assert.equal(await started.exited, 0, started.stderr());
+  fake.finish();
+  assert.equal(fake.calls.length, 1);
+  assert.doesNotMatch(started.stderr(), /untrack/);
+  assert.match(started.stderr(), new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: root }), head);
+  assert.equal(
+    await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }),
+    '.claude/skills/answer-hand-over/SKILL.md\n.claude/skills/answer-hand-over/team.md',
+  );
+  assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), own);
+  assert.equal(await readFile(join(folder, 'team.md'), 'utf8'), 'team notes\n');
+});
 
 test('a user who runs start in a terminal in a repository that tracks no next-issue skill sees no question and the run started', async (t) => {
   const root = await repository(ORIGIN);

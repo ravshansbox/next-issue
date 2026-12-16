@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { tempDir } from './temp-dir.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
-const OLD_COPY = '---\nname: create-issue\ndescription: Create a next-issue issue.\n---\n\nold\n';
+const OWNERSHIP_MARKER = '.next-issue-skill';
 const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
 const FULL_DISK = `--import=data:text/javascript,${encodeURIComponent(
   "import fs from 'node:fs/promises';import { syncBuiltinESMExports } from 'node:module';fs.cp = async (source, destination) => { await fs.mkdir(destination, { recursive: true }); await fs.writeFile(destination + '/SKILL.md', 'half'); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };syncBuiltinESMExports();",
@@ -196,47 +196,56 @@ test('a user who runs init --force gets the unknown argument error, exit code 1 
   });
 });
 
-test('a user who runs init over older copies of the skills gets them replaced and keeps their other skills', async () => {
+test('a user who runs init over unmodified shipped copies from before the ownership marker gets them replaced and keeps their other skills', async () => {
   const home = await tempDir();
   const folder = join(home, '.claude', 'skills');
-  await mkdir(join(folder, 'create-issue'), { recursive: true });
-  await writeFile(join(folder, 'create-issue', 'SKILL.md'), OLD_COPY);
-  await writeFile(join(folder, 'create-issue', 'old.md'), 'old');
+  for (const name of ['create-issue', 'answer-hand-over']) {
+    const target = join(folder, name);
+    await cp(join(SKILLS, name), target, { recursive: true });
+    await rm(join(target, OWNERSHIP_MARKER), { force: true });
+  }
   await mkdir(join(folder, 'mine'));
   await writeFile(join(folder, 'mine', 'SKILL.md'), 'mine');
-  await init(await repository(), home, ['--scope', 'user']);
+  const { stdout } = await init(await repository(), home, ['--scope', 'user']);
   await assertInstalled(folder);
   assert.deepEqual((await readdir(join(folder, 'create-issue'))).sort(), [
+    OWNERSHIP_MARKER,
     'SKILL.md',
     'template.md',
   ]);
+  assert.deepEqual((await readdir(join(folder, 'answer-hand-over'))).sort(), [
+    OWNERSHIP_MARKER,
+    'SKILL.md',
+  ]);
+  assert.match(stdout, new RegExp(`^wrote ${join(folder, 'create-issue')}$`, 'm'));
+  assert.match(stdout, new RegExp(`^wrote ${join(folder, 'answer-hand-over')}$`, 'm'));
   assert.equal(await readFile(join(folder, 'mine', 'SKILL.md'), 'utf8'), 'mine');
   assert.deepEqual((await readdir(folder)).sort(), ['answer-hand-over', 'create-issue', 'mine']);
 });
 
-test('a user with their own create-issue and answer-hand-over skills who runs init keeps both folders unchanged, sees kept for each and exit code 0', async () => {
+test('a user with custom create-issue and answer-hand-over skills whose descriptions mention next-issue who runs init keeps both folders unchanged in both folders of the user and project scopes, sees kept for each and exit code 0', async () => {
   for (const scope of ['user', 'project']) {
     const home = await tempDir();
     const root = await repository();
-    const folder = join(scope === 'user' ? home : root, '.claude', 'skills');
-    for (const name of ['create-issue', 'answer-hand-over']) {
-      await mkdir(join(folder, name), { recursive: true });
-      await writeFile(
-        join(folder, name, 'SKILL.md'),
-        `---\nname: ${name}\ndescription: My own skill.\n---\n\nmine\n`,
-      );
-      await writeFile(join(folder, name, 'notes.md'), 'mine');
+    const base = scope === 'user' ? home : root;
+    const skills = new Map<string, string>();
+    for (const parent of ['.claude', '.agents']) {
+      for (const name of ['create-issue', 'answer-hand-over']) {
+        const folder = join(base, parent, 'skills', name);
+        const skill = `---\nname: ${name}\ndescription: A custom ${name} skill that works with next-issue.\n---\n\nmine\n`;
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'SKILL.md'), skill);
+        await writeFile(join(folder, 'notes.md'), 'mine');
+        skills.set(folder, skill);
+      }
     }
     const { stdout } = await init(root, home, ['--scope', scope]);
-    for (const name of ['create-issue', 'answer-hand-over']) {
-      assert.deepEqual((await readdir(join(folder, name))).sort(), ['SKILL.md', 'notes.md']);
-      assert.equal(
-        await readFile(join(folder, name, 'SKILL.md'), 'utf8'),
-        `---\nname: ${name}\ndescription: My own skill.\n---\n\nmine\n`,
-      );
-      assert.equal(await readFile(join(folder, name, 'notes.md'), 'utf8'), 'mine');
-      assert.match(stdout, new RegExp(`^kept ${join(folder, name)}: not a next-issue skill$`, 'm'));
-      assert.doesNotMatch(stdout, new RegExp(`wrote ${join(folder, name)}`));
+    for (const [folder, skill] of skills) {
+      assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'notes.md']);
+      assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
+      assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'mine');
+      assert.match(stdout, new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+      assert.doesNotMatch(stdout, new RegExp(`wrote ${folder}`));
     }
   }
 });
@@ -244,8 +253,9 @@ test('a user with their own create-issue and answer-hand-over skills who runs in
 test('a user who runs init when the skill copy fails part way keeps the skill installed before, has no half-written copy left and gets an error and exit code 1', async () => {
   const home = await tempDir();
   const folder = join(home, '.claude', 'skills');
-  await mkdir(join(folder, 'create-issue'), { recursive: true });
-  await writeFile(join(folder, 'create-issue', 'SKILL.md'), OLD_COPY);
+  const createIssue = join(folder, 'create-issue');
+  await cp(join(SKILLS, 'create-issue'), createIssue, { recursive: true });
+  await rm(join(createIssue, OWNERSHIP_MARKER), { force: true });
   await assert.rejects(
     initOnFullDisk(await repository(), home, ['--scope', 'user']),
     (error: { code: number; stderr: string }) => {
@@ -255,8 +265,11 @@ test('a user who runs init when the skill copy fails part way keeps the skill in
     },
   );
   assert.deepEqual(await readdir(folder), ['create-issue']);
-  assert.deepEqual(await readdir(join(folder, 'create-issue')), ['SKILL.md']);
-  assert.equal(await readFile(join(folder, 'create-issue', 'SKILL.md'), 'utf8'), OLD_COPY);
+  assert.deepEqual((await readdir(createIssue)).sort(), ['SKILL.md', 'template.md']);
+  assert.equal(
+    await readFile(join(createIssue, 'SKILL.md'), 'utf8'),
+    await readFile(join(SKILLS, 'create-issue', 'SKILL.md'), 'utf8'),
+  );
 });
 
 test('a user who runs init in a terminal with no --scope is asked where to install the skills, sees both folders of each scope named and gets them in the folders they answer', async () => {

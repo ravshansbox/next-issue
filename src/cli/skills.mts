@@ -12,6 +12,20 @@ const SKILLS = join(import.meta.dirname, '..', '..', 'skills');
 
 const SKILL_PARENTS = ['.claude', '.agents'];
 
+const OWNERSHIP_MARKER = '.next-issue-skill';
+const OWNERSHIP_MARKER_TEXT = 'next-issue\n';
+const LEGACY_SKILL_HASHES = new Set([
+  '63a98dad2d685f149c7b1249d0bacf652a18d73f5cf084e2afd4afc5f81a3139',
+  '91d0a092720128a3317d5c587c3e31ec3a9e0a5c8436a5d082cfa213a2c2af38',
+  '17604b4cce9f81eee4212cf517543abb7d8d2990c7348fb10195923a04417af8',
+  'a45a0a79f0756fa3ec202feaee8511c8a77fd756eae26a6d98d33cd2ac1f7c80',
+  'f049837d13aa87990de09ecab477fae3c535922550390318f53260f8d9869392',
+  '373dc298b4efcf54df807f4aebf51e4911cf59636b03d74a32b35e99a0880f3b',
+  'f497ea4d08da6425b0548d580f19259101c817f5944c467260da4efc2beacd04',
+  'dfcc369ad8bb14473195d8e11f32ab5d6308fe1bb2f6f9cedc50a926a8579456',
+  '01425eab6db51e79692fe00d8dd0bfb4c90aaa09c49776659fb209e791f9b0ad',
+]);
+
 export const PROJECT_SKILL_FOLDERS = SKILL_PARENTS.flatMap((parent) =>
   OWN_SKILLS.map((name) => `${parent}/skills/${name}/`),
 );
@@ -89,20 +103,20 @@ async function skillHash(folder: string): Promise<string | undefined> {
   return hash.digest('hex');
 }
 
-async function isOwnSkill(folder: string): Promise<boolean> {
-  let text;
+async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
+  let marker;
   try {
-    text = await readFile(join(folder, 'SKILL.md'), 'utf8');
+    marker = await readFile(join(folder, OWNERSHIP_MARKER), 'utf8');
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) {
-      return false;
+    if (!hasCode(error, 'ENOENT')) {
+      throw error;
     }
-    throw error;
   }
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
-  return frontmatter
-    .split(/\r?\n/)
-    .some((line) => line.startsWith('description:') && line.includes('next-issue'));
+  if (marker === OWNERSHIP_MARKER_TEXT) {
+    return true;
+  }
+  const installed = hash ?? (await skillHash(folder));
+  return installed !== undefined && LEGACY_SKILL_HASHES.has(installed);
 }
 
 async function isTracked(root: string, folder: string): Promise<boolean> {
@@ -122,7 +136,7 @@ async function refreshScope(folders: string[], name: string, shipped: string | u
     }
     if (hash === undefined) {
       notes.push(`wrote ${await replaceSkill(folder, name)}`);
-    } else if (await isOwnSkill(join(folder, name))) {
+    } else if (await isOwnSkill(join(folder, name), hash)) {
       notes.push(`updated ${await replaceSkill(folder, name)}`);
     } else {
       notes.push(`kept ${join(folder, name)}: not a next-issue skill`);
