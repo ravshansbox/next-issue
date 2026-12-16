@@ -25,6 +25,7 @@ export type IssueState = {
   landed?: string[];
   pushing?: string;
   reverting?: string;
+  reverted?: string;
   squashing?: string;
   reviewing?: string;
   branchHead?: string;
@@ -128,6 +129,7 @@ function isState(value: unknown): value is IssueState {
     (value.landed === undefined || isStrings(value.landed)) &&
     isOptional(value.pushing, 'string') &&
     isOptional(value.reverting, 'string') &&
+    isOptional(value.reverted, 'string') &&
     isOptional(value.squashing, 'string') &&
     isOptional(value.reviewing, 'string') &&
     isOptional(value.branchHead, 'string') &&

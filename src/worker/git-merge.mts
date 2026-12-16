@@ -29,7 +29,7 @@ export async function startMerge(cwd: string, base: string, remote: string): Pro
 
 const NO_RERERE = ['-c', 'rerere.enabled=false', '-c', 'rerere.autoUpdate=false'];
 
-async function unmergedFiles(cwd: string): Promise<string[]> {
+export async function unmergedFiles(cwd: string): Promise<string[]> {
   const args = ['diff', '--name-only', '-z', '--diff-filter=U'];
   const listed = await run('git', args, { cwd });
   if (!succeeded(listed)) {

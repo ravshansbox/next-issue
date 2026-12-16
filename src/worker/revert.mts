@@ -27,6 +27,12 @@ export async function revertOrReport(job: Run): Promise<string> {
     }
     job.repairing = false;
     const { context, state } = job;
+    if (state.reverted !== undefined) {
+      state.reverted = undefined;
+      releaseSettled(state);
+      await writeState(context.repo, state);
+      return ` ${reapplyFailedNote(job, error)}`;
+    }
     if (state.reverting !== undefined) {
       state.halted = true;
       await writeState(context.repo, state);
@@ -34,6 +40,11 @@ export async function revertOrReport(job: Run): Promise<string> {
     }
     return ` The revert of the change on ${job.context.base} failed: ${sentence(message(error))} The landed commits stay on ${job.context.base}.`;
   }
+}
+
+export function reapplyFailedNote(job: Run, error: unknown): string {
+  const { branch, context } = job;
+  return `The harness reverted the change on ${context.base}, but putting it back on branch ${branch} failed: ${sentence(message(error))} The unlanded work stays on branch ${branch} for a person to recover.`;
 }
 
 export function sentence(text: string): string {
@@ -70,6 +81,12 @@ export async function revert(job: Run): Promise<string> {
         state.reverting = sha;
         await writeState(repo, state);
       },
+      confirmed: async (sha) => {
+        state.reverting = undefined;
+        state.reverted = sha;
+        restoreChange(state);
+        await writeState(repo, state);
+      },
     }),
   );
   if (reverted === 'failed') {
@@ -93,6 +110,7 @@ export async function revert(job: Run): Promise<string> {
     return ` The harness reverted the change on ${base}. The revert may be on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`;
   }
   state.reverting = undefined;
+  state.reverted = undefined;
   releaseSettled(state);
   await writeState(repo, state);
   return ` The harness reverted the change on ${base}.`;

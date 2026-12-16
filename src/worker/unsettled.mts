@@ -3,12 +3,13 @@ import { message } from '../shared/errors.mts';
 import type { IssueState } from '../shared/state.mts';
 
 export function heldOnBase(state: IssueState, base: string): string {
-  const { landed, pushing, reverting } = state;
+  const { landed, pushing, reverting, reverted } = state;
   const name = `\`${base}\``;
   return [
     (landed ?? []).length > 0 ? `a landed commit is on ${name}` : '',
     pushing === undefined ? '' : `a push may be on ${name}`,
     reverting === undefined ? '' : `a revert may be on ${name}`,
+    reverted === undefined ? '' : `a revert is on ${name}`,
   ]
     .filter((part) => part !== '')
     .join(', ');

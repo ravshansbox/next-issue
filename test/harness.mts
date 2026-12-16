@@ -10,6 +10,7 @@ import {
 } from '../src/shared/children.mts';
 import { type Config, parseConfig } from '../src/shared/config.mts';
 import { HookError } from '../src/shared/git-commit.mts';
+import { BranchConflict } from '../src/worker/git-land.mts';
 import type { Issue } from '../src/shared/github.mts';
 import type { Context } from '../src/worker/job.mts';
 import { runIssues } from '../src/worker/loop.mts';
@@ -117,6 +118,8 @@ export type Plan = {
   baseMoved?: boolean;
   revertFails?: boolean;
   revertLandsAndStops?: boolean;
+  reapplyConflicts?: boolean;
+  reapplyStops?: boolean;
   fixerThrows?: boolean;
   agentFailures?: Array<Error | undefined>;
   open?: Issue[];
@@ -422,14 +425,24 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (plan.revertFails === true) {
         return 'failed';
       }
-      await revert.pushing(String(head + 1));
+      const reverted = String(head + 1);
+      await revert.pushing(reverted);
       if (plan.revertLandsAndStops === true) {
-        state.landed.push(String(head + 1));
+        state.landed.push(reverted);
         stopRunChildren(children);
         refuseWhenStopped();
       }
-      remoteBase = String(head + 1);
-      head += 2;
+      remoteBase = reverted;
+      head += 1;
+      await revert.confirmed(reverted);
+      if (plan.reapplyConflicts === true) {
+        throw new BranchConflict(['a.txt']);
+      }
+      if (plan.reapplyStops === true) {
+        stopRunChildren(children);
+        refuseWhenStopped();
+      }
+      head += 1;
       return 'pushed';
     },
     commitMerge: async (_worktree, _merge, commitMessage) => {

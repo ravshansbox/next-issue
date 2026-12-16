@@ -6,6 +6,7 @@ import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/chi
 import { HookError } from '../src/shared/git-commit.mts';
 import {
   baseMoved,
+  BranchConflict,
   deleteRemoteBranch,
   pushBranch,
   pushToBase,
@@ -156,6 +157,7 @@ test('the worker pushes a revert to the base and leaves the change on the branch
   await pushToBase(path, 'origin', 'main');
   const landed = await git(path, 'rev-parse', 'HEAD');
   const saved: string[] = [];
+  const confirmed: string[] = [];
   const pushed = await revertOnBase(path, {
     base: 'main',
     remote: 'origin',
@@ -166,11 +168,15 @@ test('the worker pushes a revert to the base and leaves the change on the branch
     pushing: async (sha) => {
       saved.push(sha);
     },
+    confirmed: async (sha) => {
+      confirmed.push(sha);
+    },
   });
   assert.equal(pushed, 'pushed');
   await git(other, 'pull', '-q', 'origin', 'main');
   assert.equal(await git(other, 'log', '-1', '--format=%s'), 'revert: issue #3');
   assert.deepEqual(saved, [await git(other, 'rev-parse', 'HEAD')]);
+  assert.deepEqual(confirmed, saved);
   await assert.rejects(readFile(join(other, 'b.txt')));
   assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
   assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(other, 'rev-parse', 'HEAD'));
@@ -220,6 +226,7 @@ test('the worker puts the branch back as it was when it cannot push a revert', a
     message: 'revert: issue #3',
     reapply: 'feat: add b and c',
     pushing: async () => {},
+    confirmed: async () => {},
   });
   assert.equal(pushed, 'failed');
   assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
@@ -244,6 +251,7 @@ function revertOf(sha: string): Revert {
     message: 'revert: issue #3',
     reapply: 'feat: add b and c',
     pushing: async () => {},
+    confirmed: async () => {},
   };
 }
 
@@ -390,6 +398,51 @@ test('the worker does not report a revert as landed when its push reports a fail
   assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
   assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
 });
+
+test('the worker leaves one revert on the base and the unlanded work on the branch when the branch conflicts with the reapply', async () => {
+  const { path, other, sha } = await landed();
+  await writeFile(join(path, 'a.txt'), 'fix\n');
+  await git(path, 'commit', '-q', '-am', 'fix on the branch');
+  await writeFile(join(other, 'a.txt'), 'main\n');
+  await git(other, 'commit', '-q', '-am', 'edit on the main');
+  await git(other, 'push', '-q', 'origin', 'main');
+  const confirmed: string[] = [];
+  await assert.rejects(
+    revertOnBase(path, {
+      ...revertOf(sha),
+      confirmed: async (reverted) => {
+        confirmed.push(reverted);
+      },
+    }),
+    BranchConflict,
+  );
+  await git(other, 'pull', '-q', 'origin', 'main');
+  assert.deepEqual(await revertSubjects(other), ['revert: issue #3']);
+  assert.deepEqual(confirmed, [await git(other, 'rev-parse', 'HEAD')]);
+  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
+  assert.equal(await git(path, 'status', '--porcelain'), '');
+  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'fix\n');
+  await assert.rejects(
+    reapplyRevert(path, {
+      base: 'main',
+      remote: 'origin',
+      branch: '3',
+      reverted: await git(other, 'rev-parse', 'HEAD'),
+      reapply: 'feat: add b and c',
+    }),
+    BranchConflict,
+  );
+  assert.deepEqual(await revertSubjects(other), ['revert: issue #3']);
+  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
+  assert.equal(await git(path, 'status', '--porcelain'), '');
+  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'fix\n');
+});
+
+async function revertSubjects(other: string): Promise<string[]> {
+  return (await git(other, 'log', '--format=%s', 'origin/main'))
+    .split('\n')
+    .filter((subject) => subject.startsWith('revert: '));
+}
 
 test('the worker tells a branch whose head the base already holds from one with a commit the base lacks', async () => {
   const { path, other } = await branch();

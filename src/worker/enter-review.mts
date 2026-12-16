@@ -2,17 +2,22 @@ import { escalateAndFinish } from './handover.mts';
 import { ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { landApproved, resumeLanding } from './land.mts';
 import { pushBranch } from './branch-push.mts';
-import { reapplyMessage, restoreChange } from './revert.mts';
+import { BranchConflict } from './git-land.mts';
+import { reapplyFailedNote, reapplyMessage, restoreChange } from './revert.mts';
 import { writeState } from '../shared/state.mts';
 import { beforeBaseSettled, releaseSettled } from './unsettled.mts';
 
 export async function enterReview(job: Run): Promise<Round> {
   const { context, state } = job;
-  const reverted = await beforeBaseSettled(state, context.base, async () => {
+  const settled = await beforeBaseSettled(state, context.base, async () => {
     await settlePush(job);
     return settleRevert(job);
   });
-  if (reverted) {
+  if (settled instanceof BranchConflict) {
+    job.mainBroken = true;
+    return escalateAndFinish(job, reapplyFailedNote(job, settled), 'reapply conflict');
+  }
+  if (settled) {
     job.mainBroken = true;
     const { base } = context;
     return escalateAndFinish(
@@ -66,15 +71,30 @@ export async function settleSquash(job: Run): Promise<void> {
   await writeState(context.repo, state);
 }
 
-async function settleRevert(job: Run): Promise<boolean> {
+async function settleRevert(job: Run): Promise<BranchConflict | boolean> {
   const { context, state, worktree, branch } = job;
   const { repo, config, ports, base } = context;
-  const sha = state.reverting;
+  const sha = state.reverted ?? state.reverting;
   if (sha === undefined) {
     return false;
   }
-  const reverted = await ports.isOnBase(worktree, base, config.remote, sha);
-  if (reverted) {
+  let reverted = state.reverted !== undefined;
+  if (!reverted) {
+    reverted = await ports.isOnBase(worktree, base, config.remote, sha);
+    if (reverted) {
+      state.reverting = undefined;
+      state.reverted = sha;
+      restoreChange(state);
+      await writeState(repo, state);
+    }
+  }
+  if (!reverted) {
+    state.reverting = undefined;
+    releaseSettled(state);
+    await writeState(repo, state);
+    return false;
+  }
+  try {
     await ports.reapplyRevert(worktree, {
       base,
       remote: config.remote,
@@ -82,11 +102,20 @@ async function settleRevert(job: Run): Promise<boolean> {
       reverted: sha,
       reapply: reapplyMessage(job),
     });
-    restoreChange(state);
-    await pushBranch(job);
+  } catch (error) {
+    if (error instanceof BranchConflict) {
+      state.reverting = undefined;
+      state.reverted = undefined;
+      releaseSettled(state);
+      await writeState(repo, state);
+      return error;
+    }
+    throw error;
   }
   state.reverting = undefined;
+  state.reverted = undefined;
   releaseSettled(state);
+  await pushBranch(job);
   await writeState(repo, state);
-  return reverted;
+  return true;
 }

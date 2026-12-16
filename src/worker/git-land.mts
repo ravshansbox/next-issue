@@ -14,6 +14,16 @@ import {
   succeeds,
 } from '../shared/git.mts';
 import { commitEverything, type Format } from '../shared/git-commit.mts';
+import { unmergedFiles } from './git-merge.mts';
+
+export class BranchConflict extends Error {
+  readonly files: string[];
+
+  constructor(files: string[]) {
+    super(`the merge of the change back onto the branch conflicts in ${files.join(', ')}`);
+    this.files = files;
+  }
+}
 
 export const PUSH_TRIES = 3;
 
@@ -86,6 +96,7 @@ export type Revert = {
   message: string;
   reapply: string;
   pushing: (sha: string) => Promise<void>;
+  confirmed: (sha: string) => Promise<void>;
 };
 
 type Reverted = 'pushed' | 'failed' | 'already reverted';
@@ -124,7 +135,12 @@ export async function reapplyRevert(cwd: string, reapply: Reapply): Promise<bool
   }
   await git(cwd, ['checkout', '--force', '--detach', reverted]);
   await git(cwd, ['clean', '-fd']);
-  await commitReapply(cwd, reverted, reapply.reapply, branch);
+  try {
+    await commitReapply(cwd, reverted, reapply.reapply, branch);
+  } catch (error) {
+    await putBranchBack(cwd, branch).catch(() => undefined);
+    throw error;
+  }
   return true;
 }
 
@@ -150,7 +166,16 @@ async function commitOnBranch(cwd: string, message: string, branch: string): Pro
   if (await isAncestor(cwd, reapply, existing)) {
     return;
   }
-  await git(cwd, ['merge', '--no-ff', '--no-verify', '-m', message, reapply]);
+  try {
+    await git(cwd, ['merge', '--no-ff', '--no-verify', '-m', message, reapply]);
+  } catch (error) {
+    const files = await unmergedFiles(cwd).catch(() => []);
+    if (files.length === 0) {
+      throw error;
+    }
+    await git(cwd, ['merge', '--abort']);
+    throw new BranchConflict(files);
+  }
 }
 
 async function existingHead(cwd: string, branch: string): Promise<string | undefined> {
@@ -162,7 +187,7 @@ async function existingHead(cwd: string, branch: string): Promise<string | undef
 }
 
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
-  const { base, remote, branch, shas, message, reapply, pushing } = revert;
+  const { base, remote, branch, shas, message, reapply, pushing, confirmed } = revert;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
     const target = await fetchBase(cwd, base, remote);
     await git(cwd, ['checkout', '--force', '--detach', target]);
@@ -183,6 +208,7 @@ async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
       (await pushToBase(cwd, remote, base)).pushed ||
       (await isOnBase(cwd, base, remote, reverted))
     ) {
+      await confirmed(reverted);
       await commitReapply(cwd, reverted, reapply, branch);
       return 'pushed';
     }
