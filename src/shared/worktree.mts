@@ -46,7 +46,7 @@ export async function addWorktree(
   await git(repo.root, ['worktree', 'prune']);
   await releaseFromHunt(repo, branch);
   await refuseOwnWorktree(repo, issue, branch);
-  const pushed = await hasBranch(repo, upstream, '--remotes');
+  const pushed = await hasBranch(repo, `${remote}/${branch}`, '--remotes');
   const existing = await findWorktree(repo, issue, branch);
   const path = existing ?? worktreePath(repo, issue);
   const target = pushed ? upstream : remoteBase;

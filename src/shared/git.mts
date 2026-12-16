@@ -63,7 +63,7 @@ export async function detectRepo(cwd: string, remote: string): Promise<Repo> {
 }
 
 export function remoteRef(remote: string, branch: string): string {
-  return `${remote}/${branch}`;
+  return `refs/remotes/${remote}/${branch}`;
 }
 
 export function branchName(issue: number): string {

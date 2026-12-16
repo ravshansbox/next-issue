@@ -8,9 +8,12 @@ import { commitAll } from '../src/shared/git-commit.mts';
 import {
   changedFiles,
   detectRepo,
+  diff,
   discardChanges,
   disputeBranches,
+  fetchBase,
   isDirty,
+  isLanded,
   latestSubject,
   parseRemote,
   revision,
@@ -102,6 +105,25 @@ test('the worker gets the subject of the newest commit ahead of the base, and no
   await commit(repo.root, 'b.txt');
   await commit(repo.root, 'c.txt');
   assert.equal(await latestSubject(repo.root, 'main', 'origin'), 'c.txt');
+});
+
+test('a user whose local branch is named origin/main gets the remote base tip for revision, diff and landed checks', async () => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'branch', 'origin/main', await git(repo.root, 'rev-parse', 'HEAD'));
+  const head = await commit(repo.root, 'head.txt');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  await git(other, 'fetch', '-q', 'origin');
+  await git(other, 'reset', '-q', '--hard', 'origin/main');
+  const remoteTip = await commit(other, 'remote.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  await git(repo.root, 'fetch', '-q', 'origin');
+  assert.equal(await git(repo.root, 'rev-parse', 'HEAD'), head);
+  assert.equal(
+    await git(repo.root, 'rev-parse', await fetchBase(repo.root, 'main', 'origin')),
+    remoteTip,
+  );
+  assert.equal(await diff(repo.root, 'main', 'origin'), '');
+  assert.equal(await isLanded(repo.root, 'main', 'origin'), true);
 });
 
 test('the worker puts back a tracked file and removes a new one when it discards changes', async () => {

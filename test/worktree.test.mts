@@ -22,6 +22,17 @@ test('the worker takes a branch that exists only on the remote for the worktree'
   assert.equal(await revision(path), pushed);
 });
 
+test('the worker takes a pushed issue branch on a custom remote for the worktree', async () => {
+  const { repo, other } = await clones();
+  const url = await git(repo.root, 'remote', 'get-url', 'origin');
+  await git(repo.root, 'remote', 'add', 'upstream', url);
+  await git(other, 'checkout', '-q', '-b', '3');
+  const pushed = await commit(other, 'b.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'upstream', false);
+  assert.equal(await revision(path), pushed);
+});
+
 test('the worker fast-forwards a local branch that the remote left behind for the worktree', async () => {
   const { repo, other } = await clones();
   await git(repo.root, 'branch', '3', 'main');
