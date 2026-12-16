@@ -159,8 +159,22 @@ export async function undoingReview<T>(
 }
 
 export async function settleReview(job: Run): Promise<void> {
-  if (job.state.reviewing !== undefined) {
-    await undoReview(job, job.state.reviewing);
+  const { state } = job;
+  if (state.reviewing === undefined) {
+    return;
+  }
+  if (job.handedOver) {
+    await refuseUnlessPutBack(job, state.reviewing, 'the edits of its interrupted review');
+  }
+  await undoReview(job, state.reviewing);
+}
+
+export async function refuseUnlessPutBack(job: Run, target: string, left: string): Promise<void> {
+  const head = await job.context.ports.revision(job.worktree);
+  if (head !== target) {
+    throw new Error(
+      `The branch ${job.branch} still holds ${left}, which the harness cannot tell from the work of a person, so it did not resume the change. Put the branch back at ${target} and answer the hand-over again.`,
+    );
   }
 }
 

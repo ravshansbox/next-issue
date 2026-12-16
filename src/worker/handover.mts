@@ -17,6 +17,9 @@ import { blocksLanding, heldOnBase, UnsettledBase } from './unsettled.mts';
 
 export async function escalateAndFinish(job: Run, note: string, reason: string): Promise<Finished> {
   const reverted = await revertFailedFix(job);
+  if (!job.handedOver) {
+    await putBackBeforeHandOver(job.context, job.log, job.issue, job.state, job.worktree);
+  }
   try {
     await handOver(
       job.context,
@@ -234,6 +237,35 @@ async function cleanUp(
     );
   } catch (error) {
     log.event('worktree.error', { error: message(error) });
+  }
+}
+
+export async function putBackBeforeHandOver(
+  context: Context,
+  log: Recorder,
+  issue: Issue,
+  state: IssueState,
+  worktree?: string,
+): Promise<void> {
+  const target = state.reviewing ?? state.squashing;
+  if (target === undefined) {
+    return;
+  }
+  const { repo, ports } = context;
+  try {
+    const path =
+      worktree !== undefined && worktree !== ''
+        ? worktree
+        : await ports.findWorktree(repo, issue.number, state.branch);
+    if (path === undefined) {
+      return;
+    }
+    await ports.discardChanges(path, target, state.branch);
+    state.reviewing = undefined;
+    state.squashing = undefined;
+    log.event('hand-over.put-back', { branch: state.branch, target });
+  } catch (error) {
+    log.event('hand-over.put-back-failed', { branch: state.branch, error: message(error) });
   }
 }
 

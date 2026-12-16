@@ -168,8 +168,6 @@ export function resetState(state: IssueState): IssueState {
     pendingHandOver: _pending,
     closing: _closing,
     doneNote: _doneNote,
-    reviewing: _reviewing,
-    squashing: _squashing,
     ...rest
   } = state;
   const phase = rest.phase === 'approved' ? 'review' : rest.phase;

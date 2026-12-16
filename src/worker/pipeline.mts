@@ -4,7 +4,14 @@ import type { Cli } from '../shared/config.mts';
 import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
-import { claimedError, dropClosed, finishClosing, stop, stopNow } from './handover.mts';
+import {
+  claimedError,
+  dropClosed,
+  finishClosing,
+  putBackBeforeHandOver,
+  stop,
+  stopNow,
+} from './handover.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
 import type { Context, Run } from './job.mts';
@@ -77,6 +84,9 @@ async function processInScope(
         );
   } catch (error) {
     if (!runStopped()) {
+      if (!handedOver) {
+        await putBackBeforeHandOver(context, log, issue, state);
+      }
       return claimedError(context, log, issue, state, error, started, saved?.pendingHandOver);
     }
     report = stopNow(log, issue, state, started, issueFailure()?.message);

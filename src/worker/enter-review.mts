@@ -4,6 +4,7 @@ import { landApproved, resumeLanding } from './land.mts';
 import { pushBranch } from './branch-push.mts';
 import { BranchConflict } from './git-land.mts';
 import { reapplyFailedNote, reapplyMessage, restoreChange } from './revert.mts';
+import { refuseUnlessPutBack } from './review.mts';
 import { writeState } from '../shared/state.mts';
 import { beforeBaseSettled, releaseSettled } from './unsettled.mts';
 
@@ -65,6 +66,9 @@ export async function settleSquash(job: Run): Promise<void> {
   const sha = state.squashing;
   if (sha === undefined) {
     return;
+  }
+  if (job.handedOver) {
+    await refuseUnlessPutBack(job, sha, 'the edits of its interrupted landing');
   }
   await context.ports.discardChanges(worktree, sha, branch);
   state.squashing = undefined;

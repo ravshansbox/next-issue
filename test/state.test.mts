@@ -135,7 +135,7 @@ test('the worker drops the budgets and keeps the resume point when it resets the
   });
 });
 
-test('the worker sends an approved issue back to review and drops its closing mark, review start and squash start when it resets the state', () => {
+test('the worker sends an approved issue back to review, drops its closing mark and keeps the review start and squash start when it resets the state', () => {
   const reset = resetState({
     ...STATE,
     phase: 'approved',
@@ -145,8 +145,8 @@ test('the worker sends an approved issue back to review and drops its closing ma
   });
   assert.equal(reset.phase, 'review');
   assert.equal(reset.closing, undefined);
-  assert.equal(reset.reviewing, undefined);
-  assert.equal(reset.squashing, undefined);
+  assert.equal(reset.reviewing, 'abc');
+  assert.equal(reset.squashing, 'abc');
 });
 
 test('the worker takes the state away and accepts a state that is not there', async () => {

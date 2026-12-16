@@ -77,6 +77,19 @@ export function useGit(
   });
 }
 
+export function failDiscard(target: Harness, times: number): void {
+  const { ports } = target.context;
+  const discardChanges = ports.discardChanges;
+  let failures = times;
+  ports.discardChanges = async (worktree: string, back: string, branch?: string) => {
+    if (failures > 0 && back !== (await git(worktree, 'rev-parse', 'HEAD'))) {
+      failures -= 1;
+      throw new Error('git reset --hard failed');
+    }
+    return discardChanges(worktree, back, branch);
+  };
+}
+
 export async function remoteMain(other: string): Promise<string> {
   await git(other, 'fetch', '-q', 'origin');
   return git(other, 'rev-parse', 'origin/main');
