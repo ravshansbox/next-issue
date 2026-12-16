@@ -276,6 +276,29 @@ test('a run with watching off that stops because npm serves a newer next-issue t
   await fresh.next((value) => value.type === 'end');
 });
 
+test('a run that is about to claim an issue and hunt at the same time shares one registry read and one npx check, and a later check runs again', async (t) => {
+  t.mock.method(process.stderr, 'write', () => true);
+  const registry = await fakeRegistry(t, { version: '2.1.0' });
+  const checked: string[] = [];
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    registry: registry.url,
+    successorLaunch: (version) => ({ command: process.execPath, args: [SUCCESSOR, version] }),
+    versionCheck: versionCheck(1, checked),
+  });
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.status === 'running');
+  await Promise.all([fake.controls().beforeClaim?.(), fake.controls().beforeHunt?.()]);
+  assert.equal(registry.asked(), 1);
+  assert.deepEqual(checked, ['2.1.0']);
+  await fake.controls().beforeClaim?.();
+  assert.equal(registry.asked(), 2);
+  assert.deepEqual(checked, ['2.1.0', '2.1.0']);
+  await client.close();
+  fake.finish();
+  await started.closed;
+});
+
 test('a run that is about to claim an issue while npm serves a newer next-issue that npx cannot run yet goes on without an upgrade, the worker says it stays on its version and checks again before the issue after', async (t) => {
   let log = '';
   const written: string[] = [];

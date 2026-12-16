@@ -227,7 +227,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
 
   let npmCheckedAt: number | undefined;
   const npmNow = options.npmClock?.now ?? Date.now;
-  const upgradeToLatest = async (run: Run): Promise<void> => {
+  const checkLatest = async (run: Run): Promise<void> => {
     npmCheckedAt = npmNow();
     const latest = await latestVersion(options.registry ?? NPM_LATEST);
     if (latest === undefined || !isNewer(latest, options.version)) {
@@ -241,6 +241,14 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       successor = (options.successorLaunch ?? npxLaunch)(latest);
     }
     upgradeBetweenIssues(run, true);
+  };
+
+  let latestCheck: Promise<void> | undefined;
+  const upgradeToLatest = (run: Run): Promise<void> => {
+    latestCheck ??= checkLatest(run).finally(() => {
+      latestCheck = undefined;
+    });
+    return latestCheck;
   };
 
   const upgradeToLatestAfterAnHour = (run: Run): Promise<void> =>
