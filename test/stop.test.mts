@@ -440,6 +440,19 @@ test('a user whose approved change is handed over during its landing gets it rev
   assert.deepEqual(roles(target), ['reviewer']);
 });
 
+test('a user who stops a run after approval and finds the branch advanced gets the new commit reviewed before it lands', async (t) => {
+  const saved = await stopDuringLanding(t, {});
+  const issue = { ...ISSUE, labels: ['status:in-review'] };
+  const target = await harness(t, {
+    saved,
+    issue,
+    head: Number(saved.approvedHead) + 1,
+  });
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.deepEqual(roles(target), ['reviewer']);
+});
+
 async function stopDuringRead(t: TestContext, plan: Plan, read: 'openBlockers' | 'threadComments') {
   const target = await harness(t, plan);
   target.context.ports[read] = async () => {

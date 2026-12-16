@@ -29,6 +29,7 @@ export type IssueState = {
   squashing?: string;
   reviewing?: string;
   branchHead?: string;
+  approvedHead?: string;
   reviewRounds: number;
   reviewLog: ReviewRound[];
   handedOver?: boolean;
@@ -133,6 +134,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.squashing, 'string') &&
     isOptional(value.reviewing, 'string') &&
     isOptional(value.branchHead, 'string') &&
+    isOptional(value.approvedHead, 'string') &&
     typeof value.reviewRounds === 'number' &&
     Array.isArray(value.reviewLog) &&
     value.reviewLog.every(isReviewRound) &&
@@ -168,6 +170,7 @@ export function resetState(state: IssueState): IssueState {
     pendingHandOver: _pending,
     closing: _closing,
     doneNote: _doneNote,
+    approvedHead: _approvedHead,
     ...rest
   } = state;
   const phase = rest.phase === 'approved' ? 'review' : rest.phase;

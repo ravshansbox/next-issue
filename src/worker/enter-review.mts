@@ -10,6 +10,7 @@ import { beforeBaseSettled, releaseSettled } from './unsettled.mts';
 
 export async function enterReview(job: Run): Promise<Round> {
   const { context, state } = job;
+  const { ports } = context;
   const settled = await beforeBaseSettled(state, context.base, async () => {
     await settlePush(job);
     return settleRevert(job);
@@ -30,17 +31,17 @@ export async function enterReview(job: Run): Promise<Round> {
   const landed = state.landed?.at(-1);
   if (landed !== undefined || state.phase === 'approved') {
     await beforeBaseSettled(state, context.base, async () => {
-      const { ports } = context;
       await ports.discardChanges(job.worktree, await ports.revision(job.worktree), job.branch);
     });
   }
   if (landed !== undefined) {
     return resumeLanding(job, landed);
   }
-  if (state.phase === 'approved') {
+  if (state.phase === 'approved' && (await ports.revision(job.worktree)) === state.approvedHead) {
     return landApproved(job);
   }
   state.phase = 'review';
+  state.approvedHead = undefined;
   await writeState(context.repo, state);
   return ROUND_CONTINUE;
 }

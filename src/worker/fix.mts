@@ -212,6 +212,10 @@ export async function commitWork(
       notes.push({ agent: 'Fixer', outcome: fix.outcome, reply: fix.reply });
       continue;
     }
+    if (state.phase === 'approved') {
+      state.approvedHead = await ports.revision(worktree);
+      await writeState(context.repo, state);
+    }
     await pushBranch(job);
     for (const note of notes) {
       await commentChange(job, note);

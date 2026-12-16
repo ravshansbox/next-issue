@@ -63,6 +63,7 @@ export async function reviewRound(job: Run): Promise<Round> {
 
   if (open.length === 0) {
     state.phase = 'approved';
+    state.approvedHead = await ports.revision(job.worktree);
     await writeState(repo, state);
     return landApproved(job);
   }

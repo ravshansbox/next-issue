@@ -92,6 +92,7 @@ export type Plan = {
   fixerText?: string | string[];
   implementerText?: string[];
   saved?: IssueState;
+  head?: number;
   reviewerWrites?: boolean;
   reviewerCommits?: boolean;
   fixerWrites?: boolean;
@@ -217,7 +218,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   const fixerTexts = Array.isArray(plan.fixerText) ? [...plan.fixerText] : [];
   const implementerTexts = [...(plan.implementerText ?? [])];
   const agentFailures = [...(plan.agentFailures ?? [])];
-  let head = 0;
+  let head = plan.head ?? Number(plan.saved?.branchHead ?? 0);
   let remoteBase: string | undefined;
   let pressed = false;
   let removed = false;

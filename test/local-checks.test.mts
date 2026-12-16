@@ -220,6 +220,7 @@ test('a user who stops the run while a check runs gets nothing pushed, and the n
   const next = await harness(t, {
     root: first.context.repo.root,
     issue: { ...ISSUE, labels: ['status:in-review'] },
+    head: Number(saved.branchHead),
   });
   assert.equal((await next.run()).outcome, 'done');
   assert.deepEqual(roles(next), []);
