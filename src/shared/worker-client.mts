@@ -14,6 +14,7 @@ import {
   type Progress,
   type WorkerMessage,
 } from './protocol.mts';
+import { isRecord } from './records.mts';
 import { checkSocketPath, workerPaths } from './worker-paths.mts';
 
 export type Connection = {
@@ -41,12 +42,57 @@ class SilentWorker extends Error {
   }
 }
 
+function isEnd(value: Record<string, unknown>): boolean {
+  return (
+    typeof value['code'] === 'number' &&
+    (value['summary'] === undefined || isRecord(value['summary'])) &&
+    (value['error'] === undefined || typeof value['error'] === 'string')
+  );
+}
+
+function isStopping(value: Record<string, unknown>): boolean {
+  return typeof value['waiting'] === 'boolean' && typeof value['hunting'] === 'boolean';
+}
+
+function isWorkerMessage(value: unknown): value is WorkerMessage {
+  if (!isRecord(value) || typeof value['type'] !== 'string') {
+    return false;
+  }
+  if (value['id'] !== undefined && typeof value['id'] !== 'string') {
+    return false;
+  }
+  if (value['type'] === 'hello') {
+    return typeof value['version'] === 'string';
+  }
+  if (value['type'] === 'runs') {
+    return isRecord(value['runs']);
+  }
+  if (typeof value['root'] !== 'string') {
+    return false;
+  }
+  if (value['type'] === 'output') {
+    return typeof value['text'] === 'string';
+  }
+  if (value['type'] === 'end') {
+    return isEnd(value);
+  }
+  if (value['type'] === 'pass') {
+    return isRecord(value['summary']);
+  }
+  if (value['type'] === 'stopping') {
+    return isStopping(value);
+  }
+  return value['type'] !== 'error' || typeof value['message'] === 'string';
+}
+
 function parse(text: string): WorkerMessage | undefined {
+  let value: unknown;
   try {
-    return JSON.parse(text) as WorkerMessage;
+    value = JSON.parse(text);
   } catch {
     return undefined;
   }
+  return isWorkerMessage(value) ? value : undefined;
 }
 
 function ownLaunch(): Launch {
