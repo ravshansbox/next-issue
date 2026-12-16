@@ -57,7 +57,7 @@ export async function addWorktree(
     await keepUnmergedCommits(repo, branch, target);
   }
   if (existing === undefined) {
-    await keepDetachedEdits(path, branch);
+    await keepDetachedEdits(repo, path, branch);
     await succeeds(repo.root, ['worktree', 'remove', '--force', path]);
     const args =
       !start && (await hasWork(repo, branch, pushed, remoteBase))
@@ -72,10 +72,11 @@ export async function addWorktree(
   return { path, baseUpdated, branchUpdated, remoteHead };
 }
 
-async function keepDetachedEdits(path: string, branch: string): Promise<void> {
+async function keepDetachedEdits(repo: Repo, path: string, branch: string): Promise<void> {
   if (!existsSync(join(path, '.git'))) {
     return;
   }
+  await refuseUnregistered(repo, path);
   if ((await currentBranch(path)) !== undefined) {
     await git(path, ['update-ref', '--no-deref', 'HEAD', 'HEAD']);
   }
@@ -84,6 +85,17 @@ async function keepDetachedEdits(path: string, branch: string): Promise<void> {
     return;
   }
   await git(path, ['branch', `${branch}-detached-${(await revision(path)).slice(0, 7)}`]);
+}
+
+async function refuseUnregistered(repo: Repo, path: string): Promise<void> {
+  for (const lines of await worktreeBlocks(repo)) {
+    if (await samePath(worktreeLine(lines) ?? '', path)) {
+      return;
+    }
+  }
+  throw new Error(
+    `${path} holds a Git repository that is not a linked worktree of this repository, so the issue cannot have its own worktree; move or remove it and try again`,
+  );
 }
 
 async function keepUnmergedCommits(repo: Repo, branch: string, target: string): Promise<void> {
@@ -176,13 +188,20 @@ async function holder(
   repo: Repo,
   branch: string,
 ): Promise<{ path: string; main: boolean } | undefined> {
-  const list = await git(repo.root, ['worktree', 'list', '--porcelain']);
-  const blocks = list.split('\n\n').map((block) => block.split('\n'));
+  const blocks = await worktreeBlocks(repo);
   const index = blocks.findIndex((lines) => lines.includes(`branch refs/heads/${branch}`));
-  const path = blocks[index]
-    ?.find((line) => line.startsWith('worktree '))
-    ?.slice('worktree '.length);
+  const lines = blocks[index];
+  const path = lines === undefined ? undefined : worktreeLine(lines);
   return path === undefined ? undefined : { path, main: index === 0 };
+}
+
+async function worktreeBlocks(repo: Repo): Promise<string[][]> {
+  const list = await git(repo.root, ['worktree', 'list', '--porcelain']);
+  return list.split('\n\n').map((block) => block.split('\n'));
+}
+
+function worktreeLine(lines: string[]): string | undefined {
+  return lines.find((line) => line.startsWith('worktree '))?.slice('worktree '.length);
 }
 
 export async function removeWorktree(repo: Repo, path: string): Promise<boolean> {

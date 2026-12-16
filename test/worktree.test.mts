@@ -301,6 +301,34 @@ test('a user who resumes issue 3 while .worktrees/next-issue-3 is left detached 
   assert.equal(await git(repo.root, 'show', `${aside}:stray.txt`), 'x');
 });
 
+test('a user whose .worktrees/next-issue-7 is a separate repository gets a refusal that names the path and leaves that repository untouched', async () => {
+  const { repo } = await clones();
+  const path = join(repo.root, '.worktrees', 'next-issue-7');
+  await mkdir(path, { recursive: true });
+  await git(path, 'init', '-q', '-b', 'main');
+  await git(path, 'config', 'user.name', 't');
+  await git(path, 'config', 'user.email', 't@t');
+  await writeFile(join(path, 'tracked.txt'), 'one\n');
+  await git(path, 'add', '.');
+  await git(path, 'commit', '-q', '-m', 'initial');
+  await writeFile(join(path, 'tracked.txt'), 'two\n');
+  await writeFile(join(path, 'draft.txt'), 'draft\n');
+  const snapshot = async () => [
+    await git(path, 'rev-parse', 'HEAD'),
+    await git(path, 'branch', '--show-current'),
+    await git(path, 'for-each-ref'),
+    await git(path, 'ls-files', '--stage'),
+    await git(path, 'status', '--porcelain'),
+    await readFile(join(path, 'tracked.txt'), 'utf8'),
+    await readFile(join(path, 'draft.txt'), 'utf8'),
+  ];
+  const before = await snapshot();
+  await assert.rejects(addWorktree(repo, 7, '7', 'main', 'origin', false), (error: Error) =>
+    error.message.includes(path),
+  );
+  assert.deepEqual(await snapshot(), before);
+});
+
 test('a user who resumes issue 3 while .worktrees/next-issue-3 holds a commit on a detached HEAD keeps that commit on a 3-detached branch', async () => {
   const { repo } = await clones();
   const { path: first } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
