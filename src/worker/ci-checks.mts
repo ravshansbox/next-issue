@@ -96,6 +96,9 @@ async function withoutIgnored(
     return run;
   }
   const kept = jobs.filter((job) => !ignored.includes(job.name));
+  if (kept.length === jobs.length) {
+    return run;
+  }
   if (kept.length === 0) {
     return undefined;
   }

@@ -1047,6 +1047,22 @@ test('the worker passes the checks when the only failed job of a workflow run is
   assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'fail');
 });
 
+test('a user whose cancelled workflow run only lists a skipped test job gets cancelled with and without an unrelated ignored check', async (t) => {
+  const dir = await fakeRunsGh(
+    t,
+    [{ databaseId: 1, name: 'ci', status: 'completed', conclusion: 'cancelled' }],
+    [],
+    {
+      jobs: {
+        1: [{ databaseId: 11, name: 'test', status: 'completed', conclusion: 'skipped' }],
+      },
+    },
+  );
+  const repo = { owner: 'acme', name: 'tool', root: dir };
+  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'cancelled');
+  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
+});
+
 test('the worker does not wait for an ignored job that still runs once every other job passed', async (t) => {
   const dir = await fakeRunsGh(
     t,
