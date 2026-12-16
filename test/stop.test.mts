@@ -18,6 +18,28 @@ import {
   SAVED,
 } from './harness.mts';
 
+async function olderIssueBlocked(t: TestContext, root: string): Promise<void> {
+  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
+  const blocked = await older.run();
+  assert.equal(blocked.outcome, 'stopped');
+  assert.equal(blocked.reason, 'base unchecked');
+  assert.deepEqual(older.landed, []);
+}
+
+async function olderIssueLandsOnceChecksRead(t: TestContext, root: string): Promise<void> {
+  await olderIssueBlocked(t, root);
+  const resumed = await harness(t, {
+    root,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    baseMoved: true,
+  });
+  assert.equal((await resumed.run()).outcome, 'done');
+  assert.deepEqual(resumed.baseWaits, ['2']);
+  const next = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
+  assert.equal((await next.run()).outcome, 'done');
+  assert.equal(next.landed.length, 1);
+}
+
 test('a user who asks to stop during the implementation gets the run stopped before the push, with the state kept', async (t) => {
   const target = await harness(t, { pressDuring: 'implementer' });
   const report = await target.run();
@@ -69,42 +91,14 @@ test('a user who stops a run now while it waits for the checks of a landed commi
   };
   assert.equal((await first.run()).outcome, 'stopped');
   const root = first.context.repo.root;
-  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  const blocked = await older.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(older.landed, []);
-  const resumed = await harness(t, {
-    root,
-    issue: { ...ISSUE, labels: ['status:in-review'] },
-    baseMoved: true,
-  });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(resumed.baseWaits, ['2']);
-  const next = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  assert.equal((await next.run()).outcome, 'done');
-  assert.equal(next.landed.length, 1);
+  await olderIssueLandsOnceChecksRead(t, root);
 });
 
 test('a user who stops a run now while a push to main lands gets no other issue landed by the next run until the stopped issue reads the checks of that commit', async (t) => {
   const first = await harness(t, { pushLandsAndStops: true });
   assert.equal((await first.run()).outcome, 'stopped');
   const root = first.context.repo.root;
-  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  const blocked = await older.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(older.landed, []);
-  const resumed = await harness(t, {
-    root,
-    issue: { ...ISSUE, labels: ['status:in-review'] },
-    baseMoved: true,
-  });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(resumed.baseWaits, ['2']);
-  const next = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  assert.equal((await next.run()).outcome, 'done');
-  assert.equal(next.landed.length, 1);
+  await olderIssueLandsOnceChecksRead(t, root);
 });
 
 for (const state of ['timeout', 'cancelled'] as const) {
@@ -122,14 +116,7 @@ for (const state of ['timeout', 'cancelled'] as const) {
     };
     await first.run();
     await writeState(first.context.repo, killed!);
-    const older = await harness(t, {
-      root: first.context.repo.root,
-      issue: { ...ISSUE, number: 5 },
-    });
-    const blocked = await older.run();
-    assert.equal(blocked.outcome, 'stopped');
-    assert.equal(blocked.reason, 'base unchecked');
-    assert.deepEqual(older.landed, []);
+    await olderIssueBlocked(t, first.context.repo.root);
   });
 }
 
@@ -159,11 +146,7 @@ test('a user who stops a run now while a push to main lands, and stops the resum
     throw new Error('The run stopped.');
   };
   assert.equal((await resumed.run()).outcome, 'stopped');
-  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  const blocked = await older.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(older.landed, []);
+  await olderIssueBlocked(t, root);
 });
 
 test('a user who stops a run now while it reverts a landed commit whose checks failed gets no other issue landed by the next run until the stopped issue settles the base', async (t) => {
@@ -175,11 +158,7 @@ test('a user who stops a run now while it reverts a landed commit whose checks f
   };
   assert.equal((await first.run()).outcome, 'stopped');
   const root = first.context.repo.root;
-  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  const blocked = await older.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(older.landed, []);
+  await olderIssueBlocked(t, root);
   const resumed = await harness(t, {
     root,
     issue: { ...ISSUE, labels: ['status:in-review'] },
@@ -345,11 +324,7 @@ test('a user who stops a run now while the fixer of the failed checks on main ru
   const first = await harness(t, { baseChecks: ['fail'], stopNowDuring: 'fixer' });
   assert.equal((await first.run()).outcome, 'stopped');
   const root = first.context.repo.root;
-  const older = await harness(t, { root, issue: { ...ISSUE, number: 5 } });
-  const blocked = await older.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(older.landed, []);
+  await olderIssueBlocked(t, root);
   const resumed = await harness(t, {
     root,
     issue: { ...ISSUE, labels: ['status:in-review'] },
