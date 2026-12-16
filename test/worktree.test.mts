@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName, isDirty, revision } from '../src/shared/git.mts';
+import { pushBranch } from '../src/worker/git-land.mts';
 import { huntWorktree } from '../src/worker/hunt.mts';
 import {
   addWorktree,
@@ -438,6 +439,35 @@ test('a user whose issue ends gets the worktree that holds its branch removed', 
   assert.equal(await removeWorktree(repo, path!), true);
   assert.equal(existsSync(old), false);
   assert.equal(await findWorktree(repo, 3, '3'), undefined);
+});
+
+test('the worker leases the branch push against the commit it fast-forwarded to, not one a later fetch moves the remote to', async () => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'branch', '3', 'main');
+  await git(other, 'checkout', '-q', '-b', '3');
+  const first = await commit(other, 'first.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+  const second = await commit(other, 'second.txt');
+  const hooks = join(repo.root, '.git', 'hooks');
+  await mkdir(hooks, { recursive: true });
+  await writeFile(
+    join(hooks, 'post-merge'),
+    `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE\ngit -C "${other}" push -q origin 3\ngit -C "${repo.root}" fetch -q origin\n`,
+  );
+  await chmod(join(hooks, 'post-merge'), 0o755);
+  const { path, branchUpdated, remoteHead } = await addWorktree(
+    repo,
+    3,
+    '3',
+    'main',
+    'origin',
+    false,
+  );
+  assert.equal(branchUpdated, true);
+  assert.equal(remoteHead, first);
+  const pushed = await pushBranch(path, 'origin', '3', remoteHead);
+  assert.equal(pushed.pushed, false);
+  assert.equal(await git(repo.root, 'rev-parse', 'origin/3'), second);
 });
 
 test('the worker reports a base that it cannot fast-forward for the worktree', async () => {

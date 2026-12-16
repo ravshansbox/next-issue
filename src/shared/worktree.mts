@@ -67,8 +67,8 @@ export async function addWorktree(
   } else if (start) {
     await discardChanges(path, target);
   }
-  const branchUpdated = !pushed || (await succeeds(path, ['merge', '--ff-only', upstream]));
   const remoteHead = pushed ? await git(repo.root, ['rev-parse', upstream]) : '';
+  const branchUpdated = !pushed || (await succeeds(path, ['merge', '--ff-only', remoteHead]));
   return { path, baseUpdated, branchUpdated, remoteHead };
 }
 
