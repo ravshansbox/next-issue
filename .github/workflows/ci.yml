@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  CLAUDE_CODE_VERSION: 2.1.348
+  PI_VERSION: 1.10.0
+  CODEX_VERSION: 0.178.0
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -17,9 +22,27 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: curl -fsSL https://claude.ai/install.sh | bash
+      - run: |
+          curl -fsSL https://claude.ai/install.sh |
+            bash -s -- "$CLAUDE_CODE_VERSION"
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: npm install -g @earendil-works/pi-coding-agent @openai/codex
+      - run: |
+          npm install -g \
+            "@earendil-works/pi-coding-agent@$PI_VERSION" \
+            "@openai/codex@$CODEX_VERSION"
+      - name: Check agent CLI versions
+        run: |
+          check() {
+            local actual
+            actual="$("$1" --version)"
+            if [ "$actual" != "$2" ]; then
+              echo "$1 --version printed '$actual', expected '$2'" >&2
+              exit 1
+            fi
+          }
+          check claude "$CLAUDE_CODE_VERSION (Claude Code)"
+          check pi "$PI_VERSION"
+          check codex "codex-cli $CODEX_VERSION"
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint

@@ -508,6 +508,8 @@ npm run build
 
 `npm run format` writes the formatting; the `check` job runs it and fails when it changed a file. `npm run build` empties `dist`, then compiles `src/**/*.mts` to `dist/**/*.mjs`, so no file of an older build is left there. `src/cli.mts` is the entry point; `src/cli/` holds the client-only code, `src/worker/` the worker-only code and `src/shared/` the code both use. The package holds the compiled files, because Node does not strip types under `node_modules`.
 
+The `check` job installs pinned versions of Claude Code, pi and Codex from `CLAUDE_CODE_VERSION`, `PI_VERSION` and `CODEX_VERSION` in `env` of `.github/workflows/ci.yml`, and fails before the tests when `claude --version`, `pi --version` or `codex --version` prints another version. To update a pin, change its value there, install the same versions locally, and run `npm test`; the `check` job runs the suite against the new pins too.
+
 ## Releases
 
 Releases are automatic and need no pull request. Push a [conventional commit](https://www.conventionalcommits.org/) to `main`. The workflow reads the commits since the last tag and picks the bump: `feat` gives a minor, `fix` gives a patch, and a `!` mark or a `BREAKING CHANGE` body gives a major. Any other type releases nothing. The notes of the GitHub release list the subject and short hash of each breaking, `feat` and `fix` commit since the previous tag, grouped by type, and end with the compare link from that tag.
