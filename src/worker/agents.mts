@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
 import type { Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
+import { hasCode } from '../shared/errors.mts';
 import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
@@ -315,7 +316,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
         throw error;
       }
       const code = await exited.catch((error: unknown) => {
-        throw isNotFound(error)
+        throw hasCode(error, 'ENOENT')
           ? new Error(
               `The ${request.name} agent could not start: ${engine.command} was not found on PATH.`,
             )
@@ -392,10 +393,6 @@ function codexArguments(request: AgentRequest): string[] {
     ...(request.model === undefined ? [] : ['--model', request.model]),
     '-',
   ];
-}
-
-function isNotFound(error: unknown): boolean {
-  return isRecord(error) && error.code === 'ENOENT';
 }
 
 function checkModel(model: string | undefined): void {

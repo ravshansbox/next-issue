@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { Scope } from '../shared/args.mts';
 import { CHECKS, COMMAND_NAMES, type Commands } from '../shared/config.mts';
+import { hasCode } from '../shared/errors.mts';
 
 const SCOPE_QUESTION =
   'Install the skills for the user, in ~/.claude/skills and ~/.agents/skills, or for the project, in .claude/skills and .agents/skills of the main worktree? (user/project) ';
@@ -94,7 +95,7 @@ async function readPackageJson(root: string): Promise<PackageJson | undefined> {
   try {
     return JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as PackageJson;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (hasCode(error, 'ENOENT')) {
       return undefined;
     }
     throw error;
