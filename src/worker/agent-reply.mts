@@ -1,5 +1,7 @@
 const MARKER = /^(commit|summary|unrelated|resolved|done|question):[^\S\r\n]*(.*)$/i;
 
+const FILED_ISSUE = /^issue:[^\S\r\n]*(\S+)[^\S\r\n]*$/;
+
 const PLACEHOLDERS = new Set(['', 'none', 'n/a', '-']);
 
 function isPlaceholder(value: string): boolean {
@@ -63,6 +65,13 @@ export function parseQuestions(text: string): string[] {
   return markerValues(replyLines(text), 'question')
     .map((question) => question.replace(/^\d+[.)]\s*/, '').trim())
     .filter((question) => !isPlaceholder(question));
+}
+
+export function parseIssues(text: string): string[] {
+  return replyLines(text).flatMap((line) => {
+    const match = FILED_ISSUE.exec(unwrap(line));
+    return match ? [match[1]!] : [];
+  });
 }
 
 export function parseCommitSubject(text: string, fallback: string): string {

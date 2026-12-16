@@ -190,6 +190,26 @@ test('a user whose hunt files several issues sees a hunt.issue event for each in
   ]);
 });
 
+test('a user whose hunter wraps the issue: line in backticks sees a hunt.issue event with the url in the run log', async (t) => {
+  const target = await harness(t, {
+    hunterText: 'Filed.\n`issue: https://github.com/acme/tool/issues/9`',
+  });
+  assert.equal(await hunt(target.context, 1), true);
+  const urls = target.events
+    .filter((record) => record.kind === 'hunt.issue')
+    .map((record) => record.url);
+  assert.deepEqual(urls, ['https://github.com/acme/tool/issues/9']);
+});
+
+test('a user whose hunter wraps issue: none in backticks sees one hunt.issue event with none in the run log', async (t) => {
+  const target = await harness(t, { hunterText: 'Nothing found.\n`issue: none`' });
+  assert.equal(await hunt(target.context, 1), false);
+  const urls = target.events
+    .filter((record) => record.kind === 'hunt.issue')
+    .map((record) => record.url);
+  assert.deepEqual(urls, ['none']);
+});
+
 test('a user whose hunt files nothing sees one hunt.issue event with none in the run log', async (t) => {
   const target = await harness(t, { hunterText: 'Nothing found.\nissue: none' });
   assert.equal(await hunt(target.context, 2), false);

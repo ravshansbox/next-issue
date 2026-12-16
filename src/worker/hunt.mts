@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CODING } from './agents.mts';
+import { parseIssues } from './agent-reply.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
@@ -13,8 +14,6 @@ import { listedIssues, skipReason } from './skip.mts';
 import { huntInstructionsPath } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
-
-const FILED = /^issue:[^\S\r\n]*(\S+)[^\S\r\n]*$/gm;
 
 type HuntWorktree = { path: string; commit: string };
 
@@ -95,10 +94,7 @@ export async function hunt(
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
-    const urls = await issuesOf(
-      context,
-      [...result.text.matchAll(FILED)].map((match) => match[1]!),
-    );
+    const urls = await issuesOf(context, parseIssues(result.text));
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });
     }
