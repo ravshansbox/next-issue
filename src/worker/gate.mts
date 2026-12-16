@@ -95,10 +95,7 @@ async function rerunOnce(job: Run, sha: string, checks: CheckState): Promise<Che
     if (restarted.length === 0) {
       return state;
     }
-    state = await waitForChecks(job, sha, { rerun: true }, restarted).catch((error: unknown) => {
-      job.mainBroken = true;
-      throw error;
-    });
+    state = await waitForChecks(job, sha, { rerun: true }, restarted);
   }
   return state;
 }

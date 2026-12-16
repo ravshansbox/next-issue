@@ -858,6 +858,29 @@ test(
 );
 
 test(
+  'a user whose read of the checks on main keeps failing after a rerun gets the issue handed over with checks error, the landed commit kept and no revert',
+  { timeout: 60_000 },
+  async (t) => {
+    const error = 'HTTP 401: Bad credentials';
+    const { target } = await rerunHarness(t, {
+      runs: [FAILED_CI],
+      afterErrors: { 0: error, 1: error, 2: error, 3: error },
+      after: [[PASSED_CI]],
+    });
+    const report = await target.run();
+    assert.equal(report.outcome, 'needs-human');
+    assert.equal(report.reason, 'checks error');
+    assert.equal(report.halt, true);
+    assert.deepEqual(target.reverts, []);
+    assert.match(target.comments.at(-1)!, /Bad credentials/);
+    assert.match(
+      target.comments.at(-1)!,
+      /landed commit is on `main`, and its checks were not awaited/,
+    );
+  },
+);
+
+test(
   'a user whose restarted run on main is missing from the run list for a while gets the rerun awaited and the fixer once it fails again',
   { timeout: 60_000 },
   async (t) => {

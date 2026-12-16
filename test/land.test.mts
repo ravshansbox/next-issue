@@ -740,22 +740,16 @@ function checkReadFails(target: Awaited<ReturnType<typeof harness>>, when: () =>
   };
 }
 
-test('a user whose checks on main fail and whose read of the checks after the rerun then fails gets the change reverted, the issue handed over and the run halted', async (t) => {
-  const target = await harness(t, { baseChecks: ['fail'] });
-  checkReadFails(target, () => target.reruns.length > 0);
-  const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'checks error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
-    /needs help\n\nThe read of the checks on main failed: gh: API rate limit exceeded\. The harness reverted the change on main\./,
-  );
-  assert.equal((await target.state())?.landed, undefined);
+test('a person who answers an issue halted because the read of the checks on main failed after a rerun gets the next run to wait for the checks of the kept commit and finish the issue', async (t) => {
+  const first = await harness(t, { baseChecks: ['fail'] });
+  checkReadFails(first, () => first.reruns.length > 0);
+  assert.equal((await first.run()).reason, 'checks error');
+  assert.deepEqual((await first.state())?.landed, ['2']);
+  const root = first.context.repo.root;
+  const answered = await harness(t, { root, issue: { ...ISSUE, labels: [] }, baseMoved: true });
+  assert.equal((await answered.run()).outcome, 'done');
+  assert.deepEqual(answered.baseWaits, ['2']);
+  assert.deepEqual(answered.reverts, []);
 });
 
 test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit reverted, the issue handed over and the run halted', async (t) => {

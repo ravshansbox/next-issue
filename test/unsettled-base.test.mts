@@ -423,31 +423,6 @@ test('a user whose halted issue is resumed and finds its revert already on main 
   assert.equal(state?.halted, undefined);
 });
 
-test('a user whose halted issue is resumed, fails the read after a rerun and has its commit reverted gets the saved halt cleared', async (t) => {
-  const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
-  first.context.ports.waitForCiChecks = async () => {
-    throw new Error('gh: API rate limit exceeded');
-  };
-  assert.equal((await first.run()).reason, 'checks error');
-  const target = await harness(t, {
-    root: first.context.repo.root,
-    issue: { ...ISSUE, labels: [] },
-  });
-  let reads = 0;
-  target.context.ports.waitForCiChecks = async () => {
-    reads += 1;
-    if (reads > 1) {
-      throw new Error('gh: API rate limit exceeded');
-    }
-    return 'fail';
-  };
-  assert.equal((await target.run()).reason, 'checks error');
-  assert.equal(target.reverts.length, 1);
-  const state = await target.state();
-  assert.equal(state?.landed, undefined);
-  assert.equal(state?.halted, undefined);
-});
-
 test('a user whose issue keeps a halt with nothing on main and fails its push gets the saved halt cleared', async (t) => {
   const target = await harness(t, {
     issue: IN_REVIEW,
