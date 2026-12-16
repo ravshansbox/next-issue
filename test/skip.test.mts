@@ -10,6 +10,49 @@ test('the worker does nothing with a skipped issue', async (t) => {
   assert.deepEqual(roles(target), []);
 });
 
+for (const label of ['status:blocked', 'status:done', 'status:needs-human']) {
+  test(`the worker leaves a listed issue untouched when the fresh read shows ${label}`, async (t) => {
+    const target = await harness(t, { viewedLabels: ['status:todo', label] });
+    const report = await target.run();
+    assert.equal(report.outcome, 'skipped');
+    assert.deepEqual(target.labels, []);
+    assert.deepEqual(target.comments, []);
+    assert.deepEqual(target.closed, []);
+    assert.deepEqual(roles(target), []);
+  });
+}
+
+for (const viewedLabels of [
+  [],
+  ['status:todo', 'status:in-progress'],
+  ['status:todo', 'status:in-review'],
+]) {
+  test(`the worker leaves a new issue untouched when the fresh read shows labels ${viewedLabels.join(',') || 'none'}`, async (t) => {
+    const target = await harness(t, { viewedLabels });
+    const report = await target.run();
+    assert.equal(report.outcome, 'skipped');
+    assert.deepEqual(target.labels, []);
+    assert.deepEqual(roles(target), []);
+  });
+}
+
+test('a writer who answers a waiting issue gets it claimed after one read of its thread before the claim', async (t) => {
+  const target = await harness(t, {
+    issue: { ...ISSUE, labels: ['status:todo', 'status:needs-human'] },
+    thread: [
+      { author: 'bot', body: '### next-issue · Hand-over: needs help\n\nNo fix commit.' },
+      { author: 'owner', body: 'Ready, take it.' },
+    ],
+    writers: ['owner', 'bot'],
+  });
+  let readsBeforeClaim: number | undefined;
+  target.context.ports.setLabel = async () => {
+    readsBeforeClaim ??= target.threads.length;
+  };
+  await target.run();
+  assert.equal(readsBeforeClaim, 1);
+});
+
 test('the worker leaves an issue with an open blocker waiting without a claim', async (t) => {
   const target = await harness(t, { blockers: ['#3', 'acme/other#9'] });
   const report = await target.run();

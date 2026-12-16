@@ -126,6 +126,7 @@ export type Plan = {
   open?: Issue[];
   closed?: Issue[];
   unlisted?: Issue[];
+  viewedLabels?: string[];
   baseChecks?: CheckState[];
   rerunChecks?: CheckState[];
   rerunFails?: boolean;
@@ -600,7 +601,13 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     viewIssue: async (_repo, number) => {
       const closed = (plan.closed ?? []).find((entry) => entry.number === number);
       return closed === undefined
-        ? { ...(plan.unlisted ?? []).find((entry) => entry.number === number)!, open: true }
+        ? {
+            ...([...(plan.open ?? []), ...(plan.unlisted ?? [])].find(
+              (entry) => entry.number === number,
+            ) ?? issue),
+            ...(plan.viewedLabels === undefined ? {} : { labels: plan.viewedLabels }),
+            open: true,
+          }
         : { ...closed, open: false };
     },
     waitForCiChecks: async (_repo, sha) => {

@@ -127,13 +127,28 @@ export async function closedReport(
   saved: IssueState | undefined,
   started: number,
 ): Promise<IssueReport | undefined> {
-  let open: boolean;
+  let fresh: Issue & { open: boolean };
   try {
-    ({ open } = await context.ports.viewIssue(context.repo, issue.number));
+    fresh = await context.ports.viewIssue(context.repo, issue.number);
   } catch (error) {
     return readError(log, issue, saved, error, started);
   }
-  return open ? undefined : dropClosed(context, log, issue, saved);
+  if (!fresh.open) {
+    return dropClosed(context, log, issue, saved);
+  }
+  const answeredInList = hasLabel(issue.labels, context.config.labels.needsHuman);
+  let answered: boolean;
+  try {
+    answered = answeredInList || (await hasAnswer(context, fresh, saved));
+  } catch (error) {
+    return readError(log, issue, saved, error, started);
+  }
+  const skip = skipReason(fresh, context.config, saved !== undefined, answered);
+  if (skip === undefined) {
+    return undefined;
+  }
+  log.event('issue.skip', { title: issue.title, reason: skip });
+  return skipped(issue);
 }
 
 async function release(context: Context, log: Recorder, saved: IssueState): Promise<void> {
