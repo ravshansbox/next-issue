@@ -35,10 +35,10 @@ function linesOutsideFences(text: string): string[] {
   let openFence: string | undefined;
   return replyLines(text).filter((line) => {
     if (isFence(line)) {
-      const fenceCharacter = line.trim()[0];
+      const fence = /^\s*(`+|~+)/.exec(line)![1]!;
       if (openFence === undefined) {
-        openFence = fenceCharacter;
-      } else if (openFence === fenceCharacter) {
+        openFence = fence;
+      } else if (fence[0] === openFence[0] && fence.length >= openFence.length) {
         openFence = undefined;
       }
       return false;

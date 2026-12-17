@@ -256,6 +256,18 @@ test('the worker reads a question line after a tilde fence that quoted a backtic
   assert.deepEqual(parseQuestions('~~~\n```\n~~~\nquestion: 1. Real?'), ['Real?']);
 });
 
+test('the worker ignores a question line after a shorter backtick line inside a longer backtick fence', () => {
+  assert.deepEqual(parseQuestions('````\n```\nquestion: 1. Quoted?\n````'), []);
+});
+
+test('the worker ignores a done line after a shorter tilde line inside a longer tilde fence', () => {
+  assert.equal(parseDone('~~~~\n~~~\ndone: quoted\n~~~~'), undefined);
+});
+
+test('the worker reads a done line after a longer closing fence', () => {
+  assert.equal(parseDone('```\ndone: quoted\n````\ndone: real'), 'real');
+});
+
 test('the worker ignores a done line inside a code fence', () => {
   assert.equal(parseDone('```\ndone: quoted\n```'), undefined);
 });
