@@ -133,6 +133,25 @@ test('a user whose change lands gets the squashed commit formatted by the format
   );
 });
 
+test('an implementer whose only change the format command undoes takes the no-change path', async (t) => {
+  const { repo, other } = await clones();
+  const target = await harness(t, {
+    root: repo.root,
+    config: { commands: { ...HARNESS_COMMANDS, format: 'git clean -fdq' } },
+  });
+  useGit(target, async () => undefined);
+  const realFormat = PORTS.runFormat;
+  target.context.ports.runFormat = (command, cwd, timeoutMs, tailChars) => {
+    target.formats.push(command);
+    return realFormat(command, cwd, timeoutMs, tailChars);
+  };
+  const report = await target.run();
+  assert.equal(report.outcome, 'needs-human');
+  assert.equal(report.reason, 'no implementation commit');
+  assert.deepEqual(target.formats, ['git clean -fdq']);
+  assert.equal(await git(repo.root, 'rev-parse', '7'), await remoteMain(other));
+});
+
 test('an implementer that changes nothing in a base that is not formatted gets no commit and no format run', async (t) => {
   const { repo, other } = await clones();
   const target = await harness(t, { root: repo.root });

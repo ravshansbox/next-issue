@@ -30,8 +30,7 @@ export async function commitAll(
   if (!(await isDirty(cwd))) {
     return false;
   }
-  await commitEverything(cwd, commitMessage, options);
-  return true;
+  return commitEverything(cwd, commitMessage, options);
 }
 
 export async function saveSetupOutput(cwd: string): Promise<void> {
@@ -42,8 +41,11 @@ export async function commitEverything(
   cwd: string,
   commitMessage: string,
   { hooks = true, format }: CommitOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   await format?.();
+  if (format !== undefined && !(await isDirty(cwd))) {
+    return false;
+  }
   await git(cwd, ['add', '-A']);
   const folder = await mkdtemp(join(tmpdir(), 'next-issue-message-'));
   const emptyHooks = join(folder, 'hooks');
@@ -53,7 +55,7 @@ export async function commitEverything(
   try {
     if (!hooks) {
       await commit(['-m', commitMessage]);
-      return;
+      return true;
     }
     const file = join(folder, 'COMMIT_EDITMSG');
     await writeFile(file, `${commitMessage}\n`);
@@ -65,6 +67,7 @@ export async function commitEverything(
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+  return true;
 }
 
 async function runHook(cwd: string, name: string, ...args: string[]): Promise<void> {
