@@ -1319,6 +1319,86 @@ test('a worker removes the draft files that a dead worker left', async () => {
   assert.deepEqual(await readdir(dir), []);
 });
 
+test('a worker that cannot publish its socket rejects and leaves no lock file and no listening socket', async (t) => {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  await mkdir(join(socketPath, 'taken'), { recursive: true });
+  const servers: Server[] = [];
+  const listen = Server.prototype.listen;
+  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+    servers.push(this);
+    return listen.apply(this, args as Parameters<typeof listen>);
+  });
+  await assert.rejects(
+    startWorker({
+      root: '/repo',
+      socketPath,
+      lockPath: join(dir, 'w.lock'),
+      version: '2.0.0',
+      runRepo: fakeRuns().runRepo,
+    }),
+  );
+  assert.deepEqual(await readdir(dir), ['w.sock']);
+  assert.deepEqual(
+    servers.map((server) => server.listening),
+    [false],
+  );
+});
+
+test('a worker that cannot publish its socket nor remove its draft rejects and leaves no lock file and no listening socket', async (t) => {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  await mkdir(join(socketPath, 'taken'), { recursive: true });
+  const servers: Server[] = [];
+  const listen = Server.prototype.listen;
+  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+    servers.push(this);
+    return listen.apply(this, args as Parameters<typeof listen>);
+  });
+  const realRm = fsPromises.rm;
+  await withFs(t, {
+    rm: async (path: string, options: Parameters<typeof realRm>[1]) => {
+      if (path === join(dir, '~w') && servers.length > 0) {
+        throw new Error('draft removal failed');
+      }
+      return realRm(path, options);
+    },
+  });
+  await assert.rejects(
+    startWorker({
+      root: '/repo',
+      socketPath,
+      lockPath: join(dir, 'w.lock'),
+      version: '2.0.0',
+      runRepo: fakeRuns().runRepo,
+    }),
+  );
+  assert.equal(existsSync(join(dir, 'w.lock')), false);
+  assert.deepEqual(
+    servers.map((server) => server.listening),
+    [false],
+  );
+});
+
+test('a worker that cannot listen on its socket rejects and leaves no lock file', async (t) => {
+  const dir = await tempDir();
+  t.mock.method(Server.prototype, 'listen', function (this: Server) {
+    process.nextTick(() => this.emit('error', new Error('listen failed')));
+    return this;
+  });
+  await assert.rejects(
+    startWorker({
+      root: '/repo',
+      socketPath: join(dir, 'w.sock'),
+      lockPath: join(dir, 'w.lock'),
+      version: '2.0.0',
+      runRepo: fakeRuns().runRepo,
+    }),
+    /listen failed/,
+  );
+  assert.deepEqual(await readdir(dir), []);
+});
+
 test('a worker whose socket path is as long as the system allows starts and runs a client', async (t) => {
   const longest = process.platform === 'linux' ? 107 : 103;
   const padding = longest - Buffer.byteLength(join(await tempDir(), 'a', 'w.sock')) + 1;

@@ -455,12 +455,21 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   });
 
   const draft = join(dirname(options.socketPath), `~${parse(options.socketPath).name}`);
-  await rm(draft, { force: true });
-  await listen(server, draft);
   sockets.on('error', (error) => {
     log(render({ ts: new Date().toISOString(), kind: 'worker.error', error: message(error) }));
   });
-  await rename(draft, options.socketPath);
+  try {
+    await rm(draft, { force: true });
+    await listen(server, draft);
+    await rename(draft, options.socketPath);
+  } catch (error) {
+    try {
+      await rm(draft, { force: true });
+    } finally {
+      await shutdown(server, sockets, owned);
+    }
+    throw error;
+  }
   owned.socket = fileId(options.socketPath);
   idleTimer = setTimeout(closeWhenIdle, idleMs);
   return {
