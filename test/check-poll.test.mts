@@ -105,6 +105,18 @@ test('the worker stops waiting for the checks at the deadline', async () => {
   assert.equal(time.time, OPTIONS.timeoutMs);
 });
 
+test('the worker reports a rate limit when GitHub refuses a checks read at the deadline', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => {
+      time.time = OPTIONS.timeoutMs;
+      throw new Error('HTTP 429');
+    },
+    watch: async () => 'pass',
+  };
+  assert.equal(await pollChecks(target, OPTIONS, time), 'limited');
+});
+
 test('a run stopped now whose deadline passes during the wait gets the stop and not a timeout', async () => {
   const children = runChildren();
   const target: ChecksProbe = {

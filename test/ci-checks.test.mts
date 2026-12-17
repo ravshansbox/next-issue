@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { failedCiLogs, rerunFailedCi, waitForCiChecks } from '../src/worker/ci-checks.mts';
 import { pollChecks } from '../src/worker/check-poll.mts';
 import type { Config } from '../src/shared/config.mts';
+import { withDefaultTimeout } from '../src/shared/exec.mts';
 import { fakeClock } from './fake-clock.mts';
 import { installGh } from './fake-gh.mts';
 import { harness } from './harness.mts';
@@ -108,6 +109,46 @@ esac
 }
 
 const BASE_WAIT = { intervalSeconds: 1, graceMs: 0, timeoutMs: 10_000 };
+
+async function slowStatusGh(t: TestContext, seconds: number): Promise<string> {
+  const dir = await tempDir();
+  await installGh(
+    t,
+    dir,
+    `#!/bin/sh
+case "$3" in
+  */actions/runs*) echo '${rawRuns([])}' ;;
+  */check-runs*) echo '${rawCheckRuns([])}' ;;
+  */status*) sleep ${seconds}; echo '${rawStatuses([{ name: 'ci', state: 'success' }])}' ;;
+  *) exit 1 ;;
+esac
+`,
+  );
+  return dir;
+}
+
+test('the worker reports timeout within the checks wait when GitHub lists a passing check too late', async (t) => {
+  const dir = await slowStatusGh(t, 3);
+  const timeoutMs = 1_000;
+  const started = Date.now();
+  const outcome = await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', {
+    ...BASE_WAIT,
+    timeoutMs,
+  });
+  assert.equal(outcome, 'timeout');
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < timeoutMs + 1_250, `the wait took ${elapsed} ms`);
+});
+
+test('the worker reports a read error when GitHub keeps exceeding the command timeout within the checks wait', async (t) => {
+  const dir = await slowStatusGh(t, 1);
+  await assert.rejects(
+    withDefaultTimeout(200, () =>
+      waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
+    ),
+    /\/status\?.* did not finish in time\./,
+  );
+});
 
 test('the worker passes the checks when every run on the commit ends without a failure or a cancel', async (t) => {
   const dir = await fakeRunsGh(t, [

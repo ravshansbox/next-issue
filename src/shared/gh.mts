@@ -1,7 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { secondsToMs } from './durations.mts';
 import { errorMatches } from './errors.mts';
-import { must, optionalFlag, run, type RunOptions, type RunResult } from './exec.mts';
+import {
+  defaultCommandTimeoutMs,
+  must,
+  optionalFlag,
+  run,
+  type RunOptions,
+  type RunResult,
+} from './exec.mts';
 import type { Repo } from './git.mts';
 
 const NETWORK_TRIES = 3;
@@ -40,15 +47,24 @@ export function hostname(repo: Repo): string[] {
   return hostOf(repo) === GITHUB_HOST ? [] : ['--hostname', hostOf(repo)];
 }
 
-export async function repeatable(repo: Repo, args: string[]): Promise<string> {
+export async function repeatable(
+  repo: Repo,
+  args: string[],
+  remainingMs?: () => number,
+): Promise<string> {
   for (let attempt = 1; ; attempt += 1) {
+    const remaining = remainingMs?.() ?? Infinity;
+    if (remaining === 0) {
+      throw new Error('No time left to read GitHub.');
+    }
     try {
-      return await must('gh', args, { cwd: repo.root });
+      const timeoutMs = Math.min(remaining, defaultCommandTimeoutMs());
+      return await must('gh', args, { cwd: repo.root, timeoutMs });
     } catch (error) {
       if (attempt >= NETWORK_TRIES || !errorMatches(error, NETWORK_FAULT)) {
         throw error;
       }
-      await retrySleep(secondsToMs(attempt));
+      await retrySleep(Math.min(secondsToMs(attempt), remainingMs?.() ?? Infinity));
     }
   }
 }
@@ -85,16 +101,20 @@ export async function ghApi(
   repo: Repo,
   path: string,
   jq: string,
-  { paginate = false }: { paginate?: boolean } = {},
+  { paginate = false, remainingMs }: { paginate?: boolean; remainingMs?: () => number } = {},
 ): Promise<string> {
-  return repeatable(repo, [
-    'api',
-    ...hostname(repo),
-    ...optionalFlag(paginate, '--paginate'),
-    `repos/${slug(repo)}/${path}`,
-    '--jq',
-    jq,
-  ]);
+  return repeatable(
+    repo,
+    [
+      'api',
+      ...hostname(repo),
+      ...optionalFlag(paginate, '--paginate'),
+      `repos/${slug(repo)}/${path}`,
+      '--jq',
+      jq,
+    ],
+    remainingMs,
+  );
 }
 
 export type Named = { name: string };

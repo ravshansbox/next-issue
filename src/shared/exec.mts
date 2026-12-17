@@ -58,6 +58,10 @@ export function withDefaultTimeout<T>(ms: number, body: () => Promise<T>): Promi
   return defaultTimeout.run(ms, body);
 }
 
+export function defaultCommandTimeoutMs(): number {
+  return defaultTimeout.getStore() ?? DEFAULT_TIMEOUT_MS;
+}
+
 function spawnChild(command: string, args: string[], options: RunOptions): ChildProcess {
   return spawn(command, args, {
     cwd: options.cwd,
@@ -120,7 +124,7 @@ function notify(
 
 export function run(command: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
   const started = Date.now();
-  const limit = options.timeoutMs ?? defaultTimeout.getStore() ?? DEFAULT_TIMEOUT_MS;
+  const limit = options.timeoutMs ?? defaultCommandTimeoutMs();
   return new Promise((resolve, reject) => {
     refuseWhenStopped();
     const child = spawnChild(command, args, options);

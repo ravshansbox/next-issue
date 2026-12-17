@@ -19,7 +19,7 @@ const RATE_LIMIT = /rate limit|HTTP 429/i;
 const RATE_LIMIT_WAIT_MS = 60_000;
 
 export type ChecksProbe = {
-  list: () => Promise<'none' | 'some'>;
+  list: (remainingMs: () => number) => Promise<'none' | 'some'>;
   watch: (timeoutMs: number) => Promise<CheckState>;
 };
 
@@ -53,7 +53,11 @@ export async function pollChecks(
       }
       return last === 'pass' || last === 'none' ? last : 'timeout';
     }
-    const state = await read(probe, rest(), () => (shown ??= clock.now()));
+    const state = await read(probe, rest, () => (shown ??= clock.now()));
+    refuseWhenStopped();
+    if (rest() === 0) {
+      return errorMatches(state, RATE_LIMIT) ? 'limited' : 'timeout';
+    }
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
       failures = 0;
@@ -85,15 +89,16 @@ function settled(state: CheckState, waitedMs: number, graceMs: number): CheckSta
 
 async function read(
   probe: ChecksProbe,
-  timeoutMs: number,
+  remainingMs: () => number,
   shown: () => void,
 ): Promise<CheckState | Error> {
   try {
     shown();
-    if ((await probe.list()) === 'none') {
+    if ((await probe.list(remainingMs)) === 'none') {
       return 'none';
     }
-    return await probe.watch(timeoutMs);
+    const timeoutMs = remainingMs();
+    return timeoutMs === 0 ? 'timeout' : await probe.watch(timeoutMs);
   } catch (error) {
     return asError(error);
   }

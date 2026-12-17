@@ -59,12 +59,13 @@ async function baseRuns(
   sha: string,
   branch: string,
   ignored: string[],
+  remainingMs?: () => number,
 ): Promise<BaseRun[]> {
   const runs = await ghApi(
     repo,
     `actions/runs?head_sha=${sha}&per_page=100`,
     '.workflow_runs[] | {databaseId: .id, name, status, conclusion: (.conclusion // ""), attempt: .run_attempt, event, branch: (.head_branch // "")} | @json',
-    { paginate: true },
+    { paginate: true, remainingMs },
   );
   const pushed = jsonLines<BaseRun>(runs).filter(
     (entry) => entry.event === 'push' && entry.branch === branch,
@@ -72,7 +73,9 @@ async function baseRuns(
   if (ignored.length === 0) {
     return pushed;
   }
-  const judged = await Promise.all(pushed.map((entry) => withoutIgnored(repo, entry, ignored)));
+  const judged = await Promise.all(
+    pushed.map((entry) => withoutIgnored(repo, entry, ignored, remainingMs)),
+  );
   return judged.filter((entry) => entry !== undefined);
 }
 
@@ -80,6 +83,7 @@ async function withoutIgnored(
   repo: Repo,
   run: BaseRun,
   ignored: string[],
+  remainingMs?: () => number,
 ): Promise<BaseRun | undefined> {
   if (run.status === 'completed' && run.conclusion === 'success') {
     return run;
@@ -89,7 +93,7 @@ async function withoutIgnored(
       repo,
       `actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`,
       '.jobs[] | {databaseId: .id, name, status, conclusion: (.conclusion // "")} | @json',
-      { paginate: true },
+      { paginate: true, remainingMs },
     ),
   );
   if (jobs.length === 0 || (run.status !== 'completed' && jobs.every(completedJob))) {
@@ -141,19 +145,24 @@ function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean):
   return anyFailed ? CUT : 'cancelled';
 }
 
-async function externalChecks(repo: Repo, sha: string, ignored: string[]): Promise<Check[]> {
+async function externalChecks(
+  repo: Repo,
+  sha: string,
+  ignored: string[],
+  remainingMs?: () => number,
+): Promise<Check[]> {
   const [runs, statuses] = await Promise.all([
     ghApi(
       repo,
       `commits/${sha}/check-runs?per_page=100`,
       '.check_runs[] | {name, status, conclusion, app: .app.slug, url: .details_url} | @json',
-      { paginate: true },
+      { paginate: true, remainingMs },
     ),
     ghApi(
       repo,
       `commits/${sha}/status?per_page=100`,
       '.statuses[] | {name: .context, state, url: .target_url} | @json',
-      { paginate: true },
+      { paginate: true, remainingMs },
     ),
   ]);
   const checkRuns = jsonLines<CheckRun>(runs)
@@ -179,10 +188,11 @@ async function baseChecks(
   branch: string,
   restarted: Restarted[],
   ignored: string[],
+  remainingMs: () => number,
 ): Promise<{ runs: BaseRun[]; external: Check[]; rerunning: boolean }> {
   const [runs, external] = await Promise.all([
-    baseRuns(repo, sha, branch, ignored),
-    externalChecks(repo, sha, ignored),
+    baseRuns(repo, sha, branch, ignored, remainingMs),
+    externalChecks(repo, sha, ignored, remainingMs),
   ]);
   const rerunning = restarted.some(
     (entry) =>
@@ -234,8 +244,8 @@ export function waitForCiChecks(
   };
   return pollChecks(
     {
-      list: async () => {
-        read = await baseChecks(repo, sha, branch, restarted, ignored);
+      list: async (remainingMs) => {
+        read = await baseChecks(repo, sha, branch, restarted, ignored, remainingMs);
         return read.runs.length + read.external.length === 0 && !read.rerunning ? 'none' : 'some';
       },
       watch: async () => (read.rerunning ? 'pending' : baseState(read.runs, read.external)),
