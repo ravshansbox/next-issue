@@ -840,7 +840,7 @@ test('a worker whose break file link fails keeps the break file that another wor
       return file ?? Promise.reject(exists('ENOENT'));
     },
   });
-  const taking = lock(lockPath, 0);
+  const taking = lock(lockPath, 5000);
   await heldTwice;
   assert.equal(await readFile(breakPath, 'utf8').catch(() => 'missing'), otherBreak);
   await rm(breakPath);

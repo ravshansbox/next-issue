@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
-import { lockHolder, processStart } from '../src/shared/lock.mts';
+import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
 import { tempDir } from './temp-dir.mts';
 
 function liveProcess(t: TestContext): number {
@@ -72,4 +72,13 @@ test('a client that cannot read the start time of a lock holder that is gone see
 test('a client that reads a lock whose process id now belongs to another process sees no holder', async (t) => {
   const pid = liveProcess(t);
   assert.equal(await lockHolder(await lockFile(`${pid} Thu Jan  1 00:00:00 1970\n`)), undefined);
+});
+
+test('a client waiting on a stale lock whose break guard a live process holds gives up after its wait', async (t) => {
+  const lockPath = await lockFile('999999999 Thu Jan  1 00:00:00 1970\n');
+  const breaker = liveProcess(t);
+  await writeFile(`${lockPath}.break`, `${breaker} ${await processStart(breaker)}\n`);
+  const began = Date.now();
+  assert.equal(await lock(lockPath, 300), undefined);
+  assert.ok(Date.now() - began < 3000);
 });

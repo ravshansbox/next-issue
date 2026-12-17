@@ -199,6 +199,9 @@ export async function lock(
     const found = await lockState(path);
     if (found.state === 'stale') {
       await removeStale(path, text);
+      if ((await lockState(path)).state === 'stale' && Date.now() >= deadline) {
+        return undefined;
+      }
     } else if (found.state === 'held') {
       if (Date.now() >= deadline) {
         return undefined;
