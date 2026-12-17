@@ -1,5 +1,6 @@
 import { runStopped } from '../shared/children.mts';
 import { pushBranch } from './branch-push.mts';
+import { BranchConflict } from './git-land.mts';
 import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
 import { updateLocalBase } from './local-base.mts';
@@ -29,6 +30,13 @@ export async function revertOrReport(job: Run): Promise<string> {
       await writeState(context.repo, state);
       return ` ${reapplyFailedNote(job, error)}`;
     }
+    if (error instanceof BranchConflict) {
+      state.reverting = undefined;
+      restoreChange(state);
+      releaseSettled(state);
+      await writeState(context.repo, state);
+      return ` ${alreadyRevertedConflictNote(job, error)}`;
+    }
     if (state.reverting !== undefined) {
       state.halted = true;
       await writeState(context.repo, state);
@@ -41,6 +49,11 @@ export async function revertOrReport(job: Run): Promise<string> {
 export function reapplyFailedNote(job: Run, error: unknown): string {
   const { branch, context } = job;
   return `The harness reverted the change on ${context.base}, but putting it back on branch ${branch} failed: ${sentence(message(error))} The unlanded work stays on branch ${branch} for a person to recover.`;
+}
+
+function alreadyRevertedConflictNote(job: Run, error: BranchConflict): string {
+  const { branch, context } = job;
+  return `The change is already reverted on ${context.base}, but putting it back on branch ${branch} failed: ${sentence(error.message)} The unlanded work stays on branch ${branch} for a person to recover.`;
 }
 
 export function sentence(text: string): string {
