@@ -94,6 +94,7 @@ export async function hunt(
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
+    context.availableAgentCalls += 1;
     const urls = await issuesOf(context, parseIssues(result.text));
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });

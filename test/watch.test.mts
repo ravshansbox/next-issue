@@ -171,6 +171,53 @@ test('a user who watches two issues at a time, the first failing with rate_limit
   assert.deepEqual(waits, [1, 2, 3, 5]);
 });
 
+test('a user whose pass fails with rate_limit, then sees a hunt succeed, sees the next pass wait 1 minute instead of 2', async (t) => {
+  const target = await harness(t, { open: [] });
+  const real = repoHunter(target.context);
+  const ready = deferred();
+  const hunted = deferred();
+  const waits: number[] = [];
+  const fake = watcher([['done'], ['done']]);
+  fake.agentCalls = () => target.context.availableAgentCalls;
+  fake.process = async () => {
+    throw new AccountError('implementer', 'rate_limit', 'You have hit your limit.');
+  };
+  fake.hunter = {
+    cap: real.cap,
+    ready: async (running, failed) => {
+      await ready.promise;
+      return real.ready(running, failed);
+    },
+    hunt: async (count) => {
+      try {
+        return await real.hunt(count);
+      } finally {
+        hunted.resolve();
+      }
+    },
+    wait: async (_minutes, signal) => {
+      await new Promise((done) => {
+        if (signal.aborted) {
+          done(undefined);
+        } else {
+          signal.addEventListener('abort', () => done(undefined), { once: true });
+        }
+      });
+    },
+  };
+  fake.wait = async (minutes) => {
+    waits.push(minutes);
+    if (waits.length === 1) {
+      ready.resolve();
+      await hunted.promise;
+      return true;
+    }
+    return false;
+  };
+  await watchIssues(fake);
+  assert.deepEqual(waits, [1, 1]);
+});
+
 test('a user who watches an issue that is skipped in every pass finds one report for it in the summary file and a skipped count of 1 in run.end', async (t) => {
   const root = await tempDir();
   await must('git', ['init', '-q'], { cwd: root });
