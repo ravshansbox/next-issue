@@ -42,6 +42,8 @@ const STDERR_TAIL = 200_000;
 
 const DRAIN_MS = 200;
 
+const TIMEOUT_GRACE_MS = 1_000;
+
 let shownCommands = 0;
 
 export function showingCommands(): boolean {
@@ -124,7 +126,14 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
     const child = spawnChild(command, args, options);
     const unwatch = watch(child.pid);
     const output = collect(child, options);
-    const timer = deadline(limit, () => killTree(child));
+    const timer = deadline(limit, () => {
+      killTree(child);
+      drain = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        settle(null);
+      }, TIMEOUT_GRACE_MS);
+    });
     let done = false;
     let drain: NodeJS.Timeout | undefined;
     let shown = options.show === true;

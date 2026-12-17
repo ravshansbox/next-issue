@@ -101,6 +101,33 @@ test('the worker kills a command that passes the time limit', async () => {
   assert.notEqual(result.code, 0);
 });
 
+test('the worker settles a command that times out when the child never exits', async () => {
+  const exec = new URL('../src/shared/exec.mts', import.meta.url).href;
+  const inner = [
+    `import { EventEmitter } from "node:events";`,
+    `import childProcess from "node:child_process";`,
+    `import { syncBuiltinESMExports } from "node:module";`,
+    `import { run } from ${JSON.stringify(exec)};`,
+    `childProcess.spawn = () => {`,
+    `  const child = new EventEmitter();`,
+    `  child.pid = undefined;`,
+    `  child.kill = () => true;`,
+    `  child.stdin = undefined;`,
+    `  child.stdout = undefined;`,
+    `  child.stderr = undefined;`,
+    `  return child;`,
+    `};`,
+    `syncBuiltinESMExports();`,
+    `const result = await run("fake", [], { timeoutMs: 50 });`,
+    `process.stdout.write(JSON.stringify(result));`,
+  ].join('\n');
+  const outer = await run(NODE, ['--input-type=module', '-e', inner], { timeoutMs: 3000 });
+  assert.equal(outer.timedOut, false, outer.stderr);
+  const result = JSON.parse(outer.stdout);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.code, 1);
+});
+
 test('the worker keeps the default time limit of each of two commands that start together', async () => {
   const sleeper = script('setTimeout(() => {}, 3000)');
   const [short, long] = await Promise.all([
