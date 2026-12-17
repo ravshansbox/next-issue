@@ -169,6 +169,26 @@ test('the worker saves the session of an agent next to the run log', async (t) =
   assert.ok(saved.includes('"Bash"'));
 });
 
+test('the worker returns the result of an agent and logs the error when the session cannot be saved', async (t) => {
+  const { recorder, request } = await claude(t, [text('done')]);
+  await mkdir(join(recorder.sessionDir, '..'), { recursive: true });
+  await writeFile(recorder.sessionDir, '');
+  const result = await runAgent(recorder, request);
+  assert.equal(result.text, 'done');
+  const records = await logRecords(recorder);
+  assert.ok(records.some((record) => record.kind === 'session.fail'));
+  assert.ok(records.some((record) => record.kind === 'usage'));
+});
+
+test('the worker reports an account error of an agent when the session cannot be saved', async (t) => {
+  const { recorder, request } = await claude(t, [{ error: NO_CREDIT }]);
+  await mkdir(join(recorder.sessionDir, '..'), { recursive: true });
+  await writeFile(recorder.sessionDir, '');
+  await assert.rejects(runAgent(recorder, request), {
+    message: /^The coder agent failed with the account error billing_error/,
+  });
+});
+
 test('the worker reports the error when the model of an agent fails', async (t) => {
   const { recorder, request } = await claude(t, [{ error: 'no credit' }]);
   await assert.rejects(runAgent(recorder, request), /^Error: The coder agent failed: .*no credit/);

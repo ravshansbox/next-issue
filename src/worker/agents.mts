@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
 import type { Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
-import { hasCode } from '../shared/errors.mts';
+import { hasCode, message } from '../shared/errors.mts';
 import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
@@ -565,7 +565,9 @@ async function sessionResult(
   const model = request.model ?? session.model;
   const turns = session.usages.size;
   const ms = elapsedMs(started);
-  await saveSession(recorder, session);
+  await saveSession(recorder, session).catch((error: unknown) => {
+    recorder.event('session.fail', { role: request.name, error: message(error) });
+  });
   recorder.usage(request.name, usage, ms, {
     turns,
     toolCalls: session.toolCalls,
