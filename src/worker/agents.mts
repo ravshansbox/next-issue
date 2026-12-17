@@ -119,6 +119,17 @@ const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
 
 const PASSING_ERRORS: ReadonlySet<AssistantError> = new Set(['rate_limit', 'overloaded']);
 
+const OVERLOADED_MARKER = /overloaded|\b529\b/i;
+
+const RATE_LIMIT_MARKER = /\b429\b|rate[\s_-]?limit|quota/i;
+
+function passingError(failure: string): AssistantError | undefined {
+  if (OVERLOADED_MARKER.test(failure)) {
+    return 'overloaded';
+  }
+  return RATE_LIMIT_MARKER.test(failure) ? 'rate_limit' : undefined;
+}
+
 const AGENT_STDERR_TAIL = 2000;
 
 const AGENT_DRAIN_MS = 200;
@@ -486,6 +497,8 @@ function observePi(log: Recorder, session: Session, event: PiEvent, cwd: string)
       .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
       .join('');
     session.failure = PI_FAILURES.has(stopReason) ? (errorMessage ?? stopReason) : undefined;
+    session.accountError =
+      stopReason === 'error' && errorMessage !== undefined ? passingError(errorMessage) : undefined;
   }
 }
 
@@ -503,7 +516,10 @@ function observeCodex(log: Recorder, session: Session, event: CodexEvent): void 
       cacheWrite: usage.cache_write_input_tokens ?? 0,
     });
   } else if (event.type === 'turn.failed') {
-    session.failure ??= event.error.message;
+    if (session.failure === undefined) {
+      session.failure = event.error.message;
+      session.accountError = passingError(event.error.message);
+    }
   } else if (event.type === 'item.started' || event.type === 'item.completed') {
     const { item } = event;
     if (CODEX_TOOLS.has(item.type) && !session.tools.has(item.id)) {

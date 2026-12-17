@@ -201,3 +201,68 @@ test('a user who stops a run now while a pi agent runs a command gets that comma
   await assert.rejects(running, { message: 'The run stopped.' });
   await until(() => !alive(pid), 'the command of the stopped pi agent to end');
 });
+
+test('a user whose pi agent gets a model error with the marker 429 gets the account error rate_limit and a wait-and-retry', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'Error 429: too many' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error rate_limit: .*Error/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
+
+test('a user whose pi agent gets a model error with the marker rate limit gets the account error rate_limit and a wait-and-retry', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'Rate limit reached' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error rate_limit: .*Rate/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
+
+test('a user whose pi agent gets a model error with the marker quota gets the account error rate_limit and a wait-and-retry', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'You exceeded your current quota' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error rate_limit: .*You/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
+
+test('a user whose pi agent gets a model error with the marker overloaded gets the account error overloaded and a wait-and-retry', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'Overloaded, try later' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error overloaded: .*Overloaded,/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
+
+test('a user whose pi agent gets a model error with the marker 529 gets the account error overloaded and a wait-and-retry', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'Error 529 from API' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error overloaded: .*Error/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
