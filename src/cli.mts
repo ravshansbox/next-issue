@@ -14,7 +14,9 @@ import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
 import { ensureExcluded, excludeFile, removeIgnored } from './cli/ignore.mts';
 import { followLog, newestRunLog } from './cli/logs.mts';
+import { daemon } from './worker/daemon.mts';
 import { serve } from './worker/serve.mts';
+import { workersText } from './cli/workers.mts';
 import { startInWorker } from './cli/start.mts';
 import { STATE_DIR } from './shared/state.mts';
 import { packageVersion } from './shared/version.mts';
@@ -48,6 +50,13 @@ async function main(): Promise<number> {
   if (args.command === undefined) {
     await write(process.stderr, USAGE);
     return 1;
+  }
+  if (args.command === 'workers') {
+    await write(process.stdout, await workersText());
+    return 0;
+  }
+  if (args.command === 'daemon') {
+    return daemon();
   }
   const root = await repoRoot(process.cwd());
   if (args.command === 'init') {
@@ -86,7 +95,10 @@ async function main(): Promise<number> {
     await detectRepo(root, remote);
   }
   if (args.command === 'serve') {
-    return serve(root);
+    return serve(root, undefined, undefined, {
+      command: process.execPath,
+      args: [...process.execArgv, process.argv[1]!, 'daemon'],
+    });
   }
   for (const note of [...(await untrackSkills(root)), ...(await refreshSkills(root))]) {
     await write(process.stderr, `${note}\n`);

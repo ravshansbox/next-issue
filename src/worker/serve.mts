@@ -1,8 +1,8 @@
 import { appendFileSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { createServer, STATUS_CODES } from 'node:http';
 import { constants } from 'node:os';
-import { dirname, join, parse } from 'node:path';
+import { dirname } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { type Args, givenStartFlags, parseStartArgs } from '../shared/args.mts';
 import { killChildren, stopChildren, withRunChildren } from '../shared/children.mts';
@@ -23,6 +23,7 @@ import { runRepo, type RunControls } from './run.mts';
 import type { RunSummary } from '../shared/summary.mts';
 import { packageVersion } from '../shared/version.mts';
 import { resumeOnSuccessor } from '../shared/worker-client.mts';
+import { DAEMON_RETRY_MS, type DaemonLink, linkToDaemon } from './daemon-link.mts';
 import { latestVersion, NPM_LATEST, npxLaunch, npxVersionCheck } from './latest-version.mts';
 import { keepLogTrimmed, LOG_CHECK_MS, whileStartingSuccessor } from './worker-log.mts';
 import { checkSocketPath, workerPaths } from '../shared/worker-paths.mts';
@@ -46,9 +47,8 @@ import {
 } from './worker-run.mts';
 import {
   closer,
-  fileId,
   isLaunch,
-  listen,
+  listenInPlace,
   type Owned,
   parseMessage,
   type Peer,
@@ -79,6 +79,8 @@ type WorkerOptions = {
   npmClock?: Clock;
   versionCheck?: (version: string) => Launch;
   log?: (text: string) => void;
+  daemonLaunch?: Launch;
+  daemonRetryMs?: number;
 };
 
 const LOCK_WAIT_MS = 5_000;
@@ -115,8 +117,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const busy = (): boolean => active(lastRun);
   const currentRuns = (id?: string, started = false): WorkerMessage =>
     runsMessage(options.root, lastRun, id, started);
-  const broadcast = (): void => sendAll(sockets, currentRuns(), maxBufferedBytes);
   const log = options.log ?? (() => undefined);
+  let daemon: DaemonLink | undefined;
+  const broadcast = (): void => {
+    sendAll(sockets, currentRuns(), maxBufferedBytes);
+    daemon?.report(lastRun?.progress);
+  };
   let runLogFailed = false;
   const writeEvent = (
     kind: string,
@@ -173,6 +179,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const { closed, close } = closer(async () => {
     closing = true;
     clearTimeout(idleTimer);
+    daemon?.close();
     const run = lastRun;
     if (successor !== undefined && run !== undefined && upgradedRun(run)) {
       const failure = await handOver(successor, run);
@@ -454,24 +461,20 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     response.end(STATUS_CODES[426]);
   });
 
-  const draft = join(dirname(options.socketPath), `~${parse(options.socketPath).name}`);
   sockets.on('error', (error) => {
     log(render({ ts: new Date().toISOString(), kind: 'worker.error', error: message(error) }));
   });
-  try {
-    await rm(draft, { force: true });
-    await listen(server, draft);
-    await rename(draft, options.socketPath);
-  } catch (error) {
-    try {
-      await rm(draft, { force: true });
-    } finally {
-      await shutdown(server, sockets, owned);
-    }
-    throw error;
-  }
-  owned.socket = fileId(options.socketPath);
+  await listenInPlace(server, sockets, owned);
   idleTimer = setTimeout(closeWhenIdle, idleMs);
+  if (options.daemonLaunch !== undefined) {
+    daemon = linkToDaemon({
+      root: options.root,
+      version: options.version,
+      launch: options.daemonLaunch,
+      retryMs: options.daemonRetryMs ?? DAEMON_RETRY_MS,
+      log,
+    });
+  }
   return {
     closed,
     close,
@@ -511,6 +514,7 @@ export async function serve(
   root: string,
   logCheckMs = LOG_CHECK_MS,
   stopGraceMs?: number,
+  daemonLaunch?: Launch,
 ): Promise<number> {
   const { logPath, ...paths } = workerPaths(root);
   const version = await packageVersion();
@@ -520,6 +524,7 @@ export async function serve(
     version,
     runRepo,
     log: (text) => process.stderr.write(text),
+    ...(daemonLaunch === undefined ? {} : { daemonLaunch }),
   });
   if (worker === undefined) {
     process.stderr.write('another worker is running\n');

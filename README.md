@@ -94,6 +94,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `stop`                    | Stop the going run after its current issues                                                    |
 | `status`                  | Show the versions, the going run and the waiting and running issues                            |
 | `logs`                    | Show the latest run log and follow it                                                          |
+| `workers`                 | Show the workers of all your repositories and their runs; works outside a repository           |
 | `get [key]`               | Print the value of a config key, such as `labels.ready`, or the whole config                   |
 | `set <key> <value>`       | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
 | `--watch on\|off`         | With `start`: read the open issues again after each pass. On by default                        |
@@ -121,5 +122,6 @@ See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/d
 - [Watch for new issues](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#watch-for-new-issues)
 - [Hunt for bugs](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#hunt-for-bugs)
 - [Worker](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#worker)
+- [Workers of all repositories](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#workers-of-all-repositories)
 - [Development](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#development)
 - [Releases](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#releases)

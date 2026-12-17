@@ -1,5 +1,6 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { stateDir } from './state.mts';
+import { STATE_DIR, stateDir } from './state.mts';
 
 export function workerPaths(root: string): {
   socketPath: string;
@@ -11,6 +12,19 @@ export function workerPaths(root: string): {
     socketPath: join(directory, 'worker.sock'),
     lockPath: join(directory, 'worker.lock'),
     logPath: join(directory, 'worker.log'),
+  };
+}
+
+export function daemonPaths(home = homedir()): {
+  socketPath: string;
+  lockPath: string;
+  logPath: string;
+} {
+  const directory = join(home, STATE_DIR);
+  return {
+    socketPath: join(directory, 'daemon.sock'),
+    lockPath: join(directory, 'daemon.lock'),
+    logPath: join(directory, 'daemon.log'),
   };
 }
 

@@ -366,6 +366,7 @@ Claude does not implement the issue in that session. The worker does the work. T
 | `stop`                                                        | Stop the going run after its current issues, see [Worker](#worker)                                                                                                                                                                         |
 | `status`                                                      | Show the client and worker versions, the going run with its agent CLI, the issues that wait for a person and its running issues, see [Worker](#worker)                                                                                     |
 | `logs`                                                        | Show the latest run log and follow it, see [Observability](#observability)                                                                                                                                                                 |
+| `workers`                                                     | Show the workers of all your repositories with their runs and running issues, also outside a repository, see [Workers of all repositories](#workers-of-all-repositories)                                                                   |
 | `get [key]`                                                   | Print the value of a config key, or the whole config with the defaults filled in, see below                                                                                                                                                |
 | `set <key> <value>`                                           | Change one key of the config file, see below                                                                                                                                                                                               |
 | `--null`, `--default`, `--append <value>`, `--remove <value>` | With `set`: write `null`, write the default, add a value to a list or remove one from it, instead of a value                                                                                                                               |
@@ -486,6 +487,36 @@ issues:
 ```
 
 `client` is the version of the command and `worker` the version of the worker, so you can see when they differ. `cli` is the agent CLI that the run uses, from `--cli` or `cli` in `.next-issue/config.json`; it shows only once the run has read it, so not in the first moment of a run started without `--cli`. `next cli` shows only while a switch with `start --cli` waits: the run claims new issues and starts new hunts with that CLI, while an issue or a hunt that was going at the switch still runs with `cli`. Once none of them is left, `cli` shows the new CLI and the `next cli` line goes. `state` is `running` or `stopping` (a stop by a person or for an upgrade). `hunting` reads `on (hunting now)` while a hunt runs, or `off (hunting now)` when hunting was turned off while a hunt finishes. `upgrade` shows only while the run stops for an upgrade. `waiting for a person` names the open issues that wait for a person, oldest first: those that held the `labels.needsHuman` label and not the `labels.skip` label when the run last read the open issues. So an issue handed over in the run shows after the next read, and an issue that a person answered or closed leaves after the next read. The line shows only while at least one issue waits. Under `issues:` it prints one line per running issue with its number and step; an issue whose first step has not started yet shows as `starting`. With no running issue, a running run prints `issues: none, looking for one` while the worker fetches the issue list, checks for an upgrade or checks an issue before it starts, and `issues: none, next look in <n> minutes` (the minutes left, rounded up, and `1 minute` in the singular) while the watch waits before its next pass; otherwise it prints `issues: none`. When no worker or no run is going, it prints `no run is going in this repository`. It exits with 0, or with 1 when the worker does not answer or the socket path is too long. It sends nothing that changes the run and starts no worker.
+
+### Workers of all repositories
+
+Each user has one daemon, the internal `daemon` command of next-issue, that only lists the workers of that user. It holds `~/.next-issue/daemon.lock` and listens with WebSocket on `~/.next-issue/daemon.sock`, which only your user can open, and writes to `~/.next-issue/daemon.log`. It keeps the list in memory only, never connects to a worker and cannot start, stop or switch a run. `--help` and the README do not list `daemon`, since workers start it.
+
+- A worker started by `serve` connects to the daemon once it listens, and sends `{ "type": "report", "root": "<path>", "version": "<version>", "progress": {...} }`: the path of its repository, its version and the progress of its run, as in its `runs` message, with no `progress` before its first run. It sends a new report on every change of the progress.
+- When the worker cannot connect, it starts the daemon itself, with its own `node <script> daemon`, and tries again every 2 seconds. So the first worker starts the daemon, and when several workers start at once, one daemon takes the lock and the others exit at once with `another daemon is running`. A person never starts the daemon or registers a repository.
+- When the daemon stops, the worker goes on with its run and tries again every 2 seconds, starting a new daemon when none listens; once connected, it sends its current report. Its run does not restart.
+- The daemon ignores a report whose fields do not have the right shape.
+- The daemon drops a worker from the list when its connection closes, such as when the worker exits.
+- The daemon exits, and removes its socket and lock files, 30 seconds after its last connection closes, or on `SIGTERM`, `SIGINT` or `SIGHUP`.
+- A worker whose daemon socket path is too long writes `the worker does not report to the next-issue daemon: <reason>` to `.next-issue/worker.log` and runs as before.
+
+`npx -y next-issue@latest workers` works in any folder. It asks the daemon for the list with `{ "type": "list" }` and gets `{ "type": "workers", "workers": [...] }`. It prints each worker by the path of its repository, sorted by path, with its version and its run, as `status` shows it:
+
+```
+/Users/me/projects/app
+  worker: 1.2.3
+  cli: pi
+  state: running
+  watching: on
+  hunting: off
+  issues:
+    #624 reviewing (round 2)
+/Users/me/projects/site
+  worker: 1.2.3
+  state: no run
+```
+
+`state: no run` means the worker has not started a run yet. With no daemon or no worker, it prints `no worker is running`. It exits with 0, or with 1 when the daemon does not answer within 5 seconds or the daemon socket path is too long. It starts no daemon and no worker.
 
 ## Development
 

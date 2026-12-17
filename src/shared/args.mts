@@ -12,7 +12,9 @@ type Command =
   | 'watch'
   | 'hunt'
   | 'get'
-  | 'set';
+  | 'set'
+  | 'workers'
+  | 'daemon';
 
 export type Args = {
   command?: Command;
@@ -51,6 +53,8 @@ const COMMANDS: Command[] = [
   'hunt',
   'get',
   'set',
+  'workers',
+  'daemon',
 ];
 
 const CHANGE_FLAGS = new Map<string, 'null' | 'default'>([
@@ -76,6 +80,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
+  workers           show the workers of all your repositories, with their runs and running issues; works outside a repository
   get [key]         print the value of a config key, such as labels.ready, or the whole config with the defaults filled in
   set <key> <value>|--null|--default|--append <value>|--remove <value>
                     change one key of ${CONFIG_FILE}: a value, null (models.* only), its default, or add or remove a value of a list

@@ -174,10 +174,13 @@ export function statusText(
   workerVersion: string,
   progress: Progress,
 ): string {
+  const lines = [`client: ${clientVersion}`, `worker: ${workerVersion}`, ...runLines(progress)];
+  return `${lines.join('\n')}\n`;
+}
+
+export function runLines(progress: Progress): string[] {
   const hunting = onOffText(progress.hunting);
   const lines = [
-    `client: ${clientVersion}`,
-    `worker: ${workerVersion}`,
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
     `state: ${progress.status}`,
@@ -195,7 +198,7 @@ export function statusText(
   } else {
     lines.push('issues:', ...progress.issues.map((issue) => `  ${issueLine(issue)}`));
   }
-  return `${lines.join('\n')}\n`;
+  return lines;
 }
 
 function idleText(progress: Progress): string {

@@ -1,5 +1,7 @@
 import { rmSync, statSync } from 'node:fs';
+import { rename, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
+import { dirname, join, parse } from 'node:path';
 import type { WebSocketServer } from 'ws';
 import type { HeldLock } from '../shared/lock.mts';
 import type { ClientMessage, Launch, WorkerMessage } from '../shared/protocol.mts';
@@ -134,6 +136,27 @@ export async function shutdown(
   await whenClosed((done) => sockets.close(done));
   await stopped;
   removeOwned(owned);
+}
+
+export async function listenInPlace(
+  server: Server,
+  sockets: WebSocketServer,
+  owned: Owned,
+): Promise<void> {
+  const draft = join(dirname(owned.socketPath), `~${parse(owned.socketPath).name}`);
+  try {
+    await rm(draft, { force: true });
+    await listen(server, draft);
+    await rename(draft, owned.socketPath);
+  } catch (error) {
+    try {
+      await rm(draft, { force: true });
+    } finally {
+      await shutdown(server, sockets, owned);
+    }
+    throw error;
+  }
+  owned.socket = fileId(owned.socketPath);
 }
 
 export type Worker = {

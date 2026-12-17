@@ -1,4 +1,5 @@
 import type { Cli } from './config.mts';
+import { isRecord } from './records.mts';
 import type { RunSummary } from './summary.mts';
 
 export type RunStatus = 'running' | 'stopping' | 'finished' | 'stopped' | 'failed';
@@ -55,6 +56,57 @@ export type WorkerMessage =
   | { type: 'pass'; root: string; summary: RunSummary }
   | { type: 'stopping'; root: string; waiting: boolean; hunting: boolean; id?: string }
   | { type: 'error'; root: string; message: string; id?: string };
+
+export type WorkerReport = { root: string; version: string; progress?: Progress };
+
+export type DaemonClientMessage = ({ type: 'report' } & WorkerReport) | { type: 'list' };
+
+export type DaemonMessage = { type: 'workers'; workers: WorkerReport[] };
+
+const RUN_STATUSES: readonly unknown[] = ['running', 'stopping', 'finished', 'stopped', 'failed'];
+
+function isOptional(value: unknown, type: 'string' | 'number' | 'boolean'): boolean {
+  return value === undefined || typeof value === type;
+}
+
+function isRunningIssue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['issue'] === 'number' &&
+    isOptional(value['step'], 'string') &&
+    isOptional(value['round'], 'number')
+  );
+}
+
+function isProgress(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    RUN_STATUSES.includes(value['status']) &&
+    Array.isArray(value['issues']) &&
+    value['issues'].every(isRunningIssue) &&
+    typeof value['hunting'] === 'boolean' &&
+    isOptional(value['hunt'], 'boolean') &&
+    isOptional(value['watching'], 'boolean') &&
+    isOptional(value['cli'], 'string') &&
+    isOptional(value['nextCli'], 'string') &&
+    (value['waiting'] === undefined ||
+      (Array.isArray(value['waiting']) &&
+        value['waiting'].every((issue) => typeof issue === 'number'))) &&
+    (value['upgrade'] === undefined ||
+      (isRecord(value['upgrade']) && typeof value['upgrade']['to'] === 'string')) &&
+    isOptional(value['looking'], 'boolean') &&
+    isOptional(value['nextLook'], 'string')
+  );
+}
+
+export function isWorkerReport(value: unknown): value is WorkerReport {
+  return (
+    isRecord(value) &&
+    typeof value['root'] === 'string' &&
+    typeof value['version'] === 'string' &&
+    (value['progress'] === undefined || isProgress(value['progress']))
+  );
+}
 
 export function isNewer(candidate: string, current: string): boolean {
   const { core: left, prerelease: leftPrerelease } = parseVersion(candidate);
