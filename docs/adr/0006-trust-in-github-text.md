@@ -34,3 +34,4 @@ Option A.
 - The fences are advice to the model, not a hard limit.
 - An agent can still read other text by itself, such as linked issues or files.
 - `.next-issue/notes.md`, which agents write for later agents, reaches every prompt outside the fences.
+- The hunter also reads the notes, so a note can influence which issues get filed, not only how claimed work is done.
