@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import type { Scope } from '../shared/args.mts';
 import { hasCode } from '../shared/errors.mts';
@@ -50,18 +52,78 @@ async function scopeFolders(scope: Scope): Promise<string[]> {
   return skillsFolders(scope === 'user' ? homedir() : await repoRoot(process.cwd()));
 }
 
+const EXCHANGE = `
+import ctypes
+import os
+import sys
+
+source = os.fsencode(sys.argv[1])
+target = os.fsencode(sys.argv[2])
+libc = ctypes.CDLL(None, use_errno=True)
+if sys.platform == 'darwin':
+    exchange = libc.renamex_np
+    exchange.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    exchange.restype = ctypes.c_int
+    result = exchange(source, target, 0x2)
+else:
+    exchange = getattr(libc, 'renameat2', None)
+    if exchange is not None:
+        exchange.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        exchange.restype = ctypes.c_int
+        result = exchange(-100, source, -100, target, 0x2)
+    else:
+        numbers = {'x86_64': 316, 'aarch64': 276, 'arm64': 276, 'riscv64': 276}
+        libc.syscall.restype = ctypes.c_long
+        result = libc.syscall(numbers[os.uname().machine], -100, source, -100, target, 0x2)
+if result != 0:
+    sys.stderr.write(os.strerror(ctypes.get_errno()) + '\\n')
+    sys.exit(1)
+`;
+
+async function exchangePaths(source: string, target: string): Promise<void> {
+  await promisify(execFile)('python3', ['-c', EXCHANGE, source, target]);
+}
+
+async function removeAbandonedStaging(parent: string): Promise<void> {
+  for (const name of await readdir(parent)) {
+    const pid = /^next-issue-skill-(\d+)-/.exec(name)?.[1];
+    if (pid === undefined || Number(pid) === process.pid) {
+      continue;
+    }
+    try {
+      process.kill(Number(pid), 0);
+    } catch (error) {
+      if (hasCode(error, 'ESRCH')) {
+        await rm(join(parent, name), { recursive: true, force: true });
+      }
+    }
+  }
+}
+
+async function stagingRoot(folder: string): Promise<string> {
+  const parent = dirname(folder);
+  await mkdir(folder, { recursive: true });
+  await removeAbandonedStaging(parent);
+  return mkdtemp(join(parent, `next-issue-skill-${process.pid}-`));
+}
+
 async function replaceSkill(folder: string, name: string): Promise<string> {
   const target = join(folder, name);
-  const staging = join(folder, `.${name}.new`);
-  await rm(staging, { recursive: true, force: true });
+  const root = await stagingRoot(folder);
+  const staging = join(root, name);
   try {
     await cp(join(SKILLS, name), staging, { recursive: true });
-  } catch (error) {
-    await rm(staging, { recursive: true, force: true });
-    throw error;
+    try {
+      await rename(staging, target);
+    } catch (error) {
+      if (!hasCode(error, 'EEXIST') && !hasCode(error, 'ENOTEMPTY')) {
+        throw error;
+      }
+      await exchangePaths(staging, target);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
-  await rm(target, { recursive: true, force: true });
-  await rename(staging, target);
   return target;
 }
 
