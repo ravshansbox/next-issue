@@ -21,7 +21,7 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
       log.event('rebase.conflicts', { files });
     }
     if (unmarked.length > 0) {
-      await ports.abortMerge(worktree, before);
+      await ports.abortMerge(worktree, before, job.branch);
       return escalateAndFinish(
         job,
         `The change conflicts with ${base} in files that hold no conflict marker, such as a deleted, renamed or binary file: ${unmarked.join(', ')}.`,
@@ -80,14 +80,14 @@ async function mergeBase(job: Run, merge: Merge): Promise<Finished | undefined> 
       'ciFixes',
       `The change conflicts with ${base}, and the limit of ${config.maxCiFixes} check fixes was reached.`,
       'merge conflict',
-      () => ports.abortMerge(worktree, before),
+      () => ports.abortMerge(worktree, before, job.branch),
     );
     if (exhausted) {
       return exhausted;
     }
   }
   if (!(await resolve(job, merge))) {
-    await ports.abortMerge(worktree, before);
+    await ports.abortMerge(worktree, before, job.branch);
     return escalateAndFinish(
       job,
       `The fixer left the conflict with ${base} unresolved.`,
@@ -117,7 +117,7 @@ async function resolve(job: Run, merge: Merge): Promise<boolean> {
     };
     return await (files.length > 0 ? refundIfCut(job, 'ciFixes', fixAndCommit) : fixAndCommit());
   } catch (error) {
-    await ports.abortMerge(worktree, before);
+    await ports.abortMerge(worktree, before, job.branch);
     throw error;
   }
 }

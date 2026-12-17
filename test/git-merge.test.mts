@@ -50,7 +50,7 @@ test('the worker lists the conflicted files of a merge and refuses to commit the
   assert.deepEqual(started.files, ['a.txt']);
   assert.deepEqual(started.unmarked, []);
   assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), false);
-  await abortMerge(path, head);
+  await abortMerge(path, head, '3');
   assert.equal(await revision(path), head);
   assert.equal(await isDirty(path), false);
   await assert.rejects(git(path, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'));

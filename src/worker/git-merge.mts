@@ -98,6 +98,9 @@ async function hasConflictMarkers(cwd: string, files: string[], before: string):
   return false;
 }
 
-export async function abortMerge(cwd: string, target: string): Promise<void> {
+export async function abortMerge(cwd: string, target: string, branch: string): Promise<void> {
+  if ((await currentBranch(cwd)) !== branch) {
+    await git(cwd, ['checkout', '--force', branch]);
+  }
   await resetHard(cwd, target);
 }

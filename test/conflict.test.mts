@@ -483,3 +483,34 @@ test('a user whose base deletes a file with a non-ASCII name that the branch cha
   assert.match(comment, /no conflict marker[^]*café\.txt/);
   assert.doesNotMatch(comment, /\\303/);
 });
+
+test('a user whose fixer checks out another branch and then fails gets the merge undone on the issue branch and the other branch untouched', async (t) => {
+  let before = '';
+  let otherHead = '';
+  const { target } = await realMerge(t, async (cwd) => {
+    before = await git(cwd, 'rev-parse', 'HEAD');
+    await git(cwd, 'merge', '--abort');
+    await writeFile(join(cwd, 'stray.txt'), 'stray\n');
+    await git(cwd, 'add', 'stray.txt');
+    await git(cwd, 'commit', '-q', '-m', 'stray');
+    await git(cwd, 'checkout', '-q', '-b', 'other', 'origin/main');
+    await writeFile(join(cwd, 'other.txt'), 'other\n');
+    await git(cwd, 'add', 'other.txt');
+    await git(cwd, 'commit', '-q', '-m', 'other');
+    otherHead = await git(cwd, 'rev-parse', 'HEAD');
+    throw new Error('the fixer timed out');
+  });
+  const { ports } = target.context;
+  const removeWorktree = ports.removeWorktree;
+  let removedOn: string | undefined;
+  ports.removeWorktree = async (repo, path) => {
+    removedOn = await currentBranch(path);
+    return removeWorktree(repo, path);
+  };
+  const report = await target.run();
+  assert.equal(report.outcome, 'error');
+  assert.equal(await git(target.context.repo.root, 'rev-parse', 'other'), otherHead);
+  assert.equal(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH), before);
+  assert.equal(removedOn, ISSUE_BRANCH);
+  assert.equal(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH), undefined);
+});
