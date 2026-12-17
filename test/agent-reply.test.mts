@@ -4,6 +4,7 @@ import {
   parseCommitSubject,
   parseDone,
   parseQuestions,
+  parseSummary,
   parseResolved,
   parseUnrelated,
 } from '../src/worker/agent-reply.mts';
@@ -261,4 +262,11 @@ test('the worker ignores a done line inside a code fence', () => {
 
 test('the worker reads a done line outside a code fence', () => {
   assert.equal(parseDone('```\ndone: quoted\n```\ndone: real'), 'real');
+});
+
+test('the worker keeps the real commit subject and summary when a later code fence holds example markers', () => {
+  const reply =
+    'summary: real\ncommit: fix: real\n```\nsummary: example\ncommit: docs: example\n```';
+  assert.equal(parseCommitSubject(reply, FALLBACK), 'fix: real');
+  assert.equal(parseSummary(reply), 'real');
 });

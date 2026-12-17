@@ -74,7 +74,7 @@ export function parseDone(text: string): string | undefined {
 }
 
 export function parseSummary(text: string): string | undefined {
-  return parseTagged(replyLines(text), 'summary');
+  return parseTagged(linesOutsideFences(text), 'summary');
 }
 
 export function parseQuestions(text: string): string[] {
@@ -91,7 +91,7 @@ export function parseIssues(text: string): string[] {
 }
 
 export function parseCommitSubject(text: string, fallback: string): string {
-  const subject = markerValues(replyLines(text), 'commit')
+  const subject = markerValues(linesOutsideFences(text), 'commit')
     .at(-1)
     ?.replace(/^`+|`+$/g, '')
     .trim();
