@@ -287,7 +287,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     const refusal = startRefusal(going, restart !== undefined, closing);
     if (refusal !== undefined) {
-      if (!resume) {
+      if (!resume || restart !== undefined || closing) {
         refuse(refusal);
       }
       return;

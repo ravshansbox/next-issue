@@ -16,6 +16,7 @@ import { tempDir } from './temp-dir.mts';
 import { connect, fakeRegistry, fakeRuns, versionCheck, worker } from './worker-harness.mts';
 
 const SUCCESSOR = new URL('successor-worker.mts', import.meta.url).pathname;
+const REFUSING_SUCCESSOR = new URL('refusing-successor.mts', import.meta.url).pathname;
 
 async function oldWorker(
   t: TestContext,
@@ -205,6 +206,34 @@ test('a worker that cannot start the newer worker writes worker.exit with reason
     /^\d\d:\d\d:\d\d worker\.exit reason=hand-over-failed code=1 error=the worker could not start next-issue 2\.1\.0: .*\n$/m,
   );
   await client.closed;
+});
+
+test('a worker that hands its watching run over to a newer worker that refuses the resume writes the refusal in worker.exit and shows it on the failed run', async (t) => {
+  let log = '';
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    log: (text) => (log += text),
+    successorClock: clockAtSpeed(0.4),
+  });
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [REFUSING_SUCCESSOR] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  fake.finish();
+  const failed = runOf(root, await client.next((value) => runOf(root, value)?.status === 'failed'));
+  assert.equal(
+    failed?.error,
+    'the worker could not start next-issue 2.1.0: the worker is shutting down, try again soon',
+  );
+  assert.equal(await started.closed, 1);
+  assert.match(
+    log,
+    /^\d\d:\d\d:\d\d worker\.exit reason=hand-over-failed code=1 error=the worker could not start next-issue 2\.1\.0: the worker is shutting down, try again soon\n$/m,
+  );
 });
 
 test('a client of a watching run that fails while it stops for a newer client sees the run fail, and no newer worker starts it again', async (t) => {
