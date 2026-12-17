@@ -298,6 +298,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
         child?.once('error', reject);
         child?.once('close', settle);
         child?.once('exit', (code) => {
+          timer.clear();
           if (child !== undefined) {
             killTree(child);
           }

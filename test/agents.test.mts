@@ -388,6 +388,37 @@ test('a user whose claude prints a result without modelUsage gets the shape erro
   await assertNeverWrites(marker);
 });
 
+test('a user whose claude agent exits inside its deadline gets the result even when the drain crosses the deadline', async (t) => {
+  const { recorder, request } = await claude(t);
+  const bin = join(request.cwd, 'bin');
+  const pidFile = join(request.cwd, 'claude.pid');
+  const grouped = join(request.cwd, 'grouped');
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'claude'),
+    [
+      '#!/bin/sh',
+      `echo $$ > '${pidFile}'`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"result":"done","modelUsage":{}}'`,
+      `python3 -c 'import os, time; os.setpgrp(); open("${grouped}", "w").close(); time.sleep(2)' >/dev/null &`,
+      `while [ ! -e '${grouped}' ]; do sleep 0.01; done`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const runtime = { env: { ...request.runtime.env, PATH: `${bin}:${process.env.PATH}` } };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const running = runAgent(recorder, { ...request, runtime, timeoutMs: 1_000 });
+  t.mock.timers.tick(900);
+  let pid: number | undefined;
+  while (pid === undefined || alive(pid)) {
+    await new Promise((resolve) => setImmediate(resolve));
+    pid ??= Number(await readFile(pidFile, 'utf8').catch(() => '')) || undefined;
+  }
+  t.mock.timers.tick(300);
+  assert.equal((await running).text, 'done');
+});
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
