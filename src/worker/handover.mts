@@ -58,7 +58,7 @@ export async function finishDone(job: Run, note?: string): Promise<Finished> {
   if (issue.closed !== true) {
     const { state } = job;
     state.closing = true;
-    if (note !== undefined && state.donePosted !== true) {
+    if (note !== undefined) {
       state.doneNote = note;
     }
     await writeState(context.repo, state);
@@ -70,7 +70,6 @@ export async function finishDone(job: Run, note?: string): Promise<Finished> {
       if (!posted) {
         await context.ports.commentOnIssue(context.repo, issue.number, body);
       }
-      state.donePosted = true;
       delete state.doneNote;
       await writeState(context.repo, state);
     }

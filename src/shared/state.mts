@@ -36,7 +36,6 @@ export type IssueState = {
   pendingHandOver?: PendingHandOver;
   closing?: boolean;
   doneNote?: string;
-  donePosted?: boolean;
   halted?: boolean;
   fresh?: boolean;
 };
@@ -142,7 +141,6 @@ function isState(value: unknown): value is IssueState {
     (value.pendingHandOver === undefined || isPending(value.pendingHandOver)) &&
     isOptional(value.closing, 'boolean') &&
     isOptional(value.doneNote, 'string') &&
-    isOptional(value.donePosted, 'boolean') &&
     isOptional(value.halted, 'boolean') &&
     isOptional(value.fresh, 'boolean')
   );

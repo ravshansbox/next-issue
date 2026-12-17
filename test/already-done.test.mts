@@ -174,13 +174,12 @@ test('a user whose already done issue fails to close after its note was posted g
     throw new Error('gh: HTTP 502');
   };
   assert.equal((await first.run()).outcome, 'error');
-  assert.deepEqual(
-    first.issueNotes.filter((note) => note.body === DONE_NOTE),
-    [{ number: 7, body: DONE_NOTE }],
-  );
+  const doneNotes = first.issueNotes.filter((note) => note.body === DONE_NOTE);
+  assert.deepEqual(doneNotes, [{ number: 7, body: DONE_NOTE }]);
   const resumed = await harness(t, {
     root: first.context.repo.root,
     issue: { ...ISSUE, labels: [] },
+    thread: doneNotes.map(({ body }) => ({ author: 'maintainer', body })),
     commits: [false],
     implementerText: [DONE],
     verdicts: [APPROVE],

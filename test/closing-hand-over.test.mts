@@ -58,6 +58,34 @@ async function rewrite(
   await writeState(repo, { ...state, ...change(state) });
 }
 
+test('a maintainer who answers a hand-over after a failed close sees the new commit announced when the issue closes', async (t) => {
+  const first = await harness(t, { fail: 'closeIssue' });
+  assert.equal((await first.run()).outcome, 'error');
+  assert.deepEqual(first.closed, []);
+  const heading = '### next-issue · Worker: landed';
+  assert.ok(first.comments.some((body) => body.startsWith(heading) && body.includes('/commit/2)')));
+
+  const root = first.context.repo.root;
+  await rewrite(root, () => ({ donePosted: true }));
+  const resumed = await harness(t, {
+    root,
+    issue: { ...ISSUE, labels: ['status:todo', 'status:needs-human'] },
+    head: 2,
+    thread: [
+      ...first.comments.map((body) => ({ author: 'maintainer', body })),
+      { author: 'maintainer', body: 'Please fix the new CI failure and try again.' },
+    ],
+    baseChecks: ['fail', 'pass'],
+    rerunDone: ['2'],
+  });
+  assert.equal((await resumed.run()).outcome, 'done');
+  assert.deepEqual(resumed.landed, ['4']);
+  assert.deepEqual(resumed.closed, [ISSUE.number]);
+  const landedComments = resumed.comments.filter((body) => body.startsWith(heading));
+  assert.equal(landedComments.length, 1, 'the new landing should post one comment');
+  assert.match(landedComments[0]!, /\/commit\/4\)/);
+});
+
 test('a user whose closing issue was handed over by an older version that kept the closing mark, answered and stopped on resume gets the next run to resume the issue instead of closing it as done', async (t) => {
   const root = await handedOverWhileClosing(t);
   await rewrite(root, () => ({ closing: true }));
