@@ -1617,6 +1617,30 @@ test('a user who runs start --cli codex while an issue on pi and an issue on cla
   fake.finish();
 });
 
+test('a user who switches pi to claude to codex and back to pi while an issue on claude runs sees cli: claude and next cli: pi until the claude issue ends', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--cli', 'pi']);
+  const controls = fake.controls();
+  const status = async (): Promise<string> => {
+    const shown = cliCommand(t, root, ['status']);
+    assert.equal(await shown.exited, 0, shown.stderr());
+    return shown.stdout().split('\n').slice(2, 4).join('\n');
+  };
+  controls.onEvent!({ kind: 'issue.start', issue: 1 });
+  for (const cli of ['claude', 'codex', 'pi']) {
+    const switched = startCommand(t, root, ['--cli', cli]);
+    assert.equal(await switched.exited, 0, switched.stderr());
+    if (cli === 'claude') {
+      controls.onEvent!({ kind: 'issue.start', issue: 2 });
+    }
+  }
+  assert.equal(controls.claimCli?.(), 'pi');
+  assert.equal(await status(), 'cli: claude\nnext cli: pi');
+  controls.onEvent!({ kind: 'issue.end', issue: 2 });
+  assert.equal(await status(), 'cli: pi\nstate: running');
+  fake.finish();
+});
+
 test('a user who runs start --cli claude after a stop of a run with the CLI pi sees the run is stopping and exit code 1, and the run keep pi', async (t) => {
   const root = await repository(ORIGIN);
   const { fake, other } = await goingRun(t, root, ['--cli', 'pi']);

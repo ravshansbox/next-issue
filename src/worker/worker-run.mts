@@ -112,11 +112,6 @@ function switchCli(run: Run, cli: Cli): void {
   if (cli === (nextCli ?? progress.cli)) {
     return;
   }
-  if (cli === progress.cli) {
-    run.oldCliWork = undefined;
-    run.progress = progress;
-    return;
-  }
   const old = run.oldCliWork ?? [];
   const claimedCli = nextCli ?? progress.cli!;
   const added: OldCliWork = progress.issues
