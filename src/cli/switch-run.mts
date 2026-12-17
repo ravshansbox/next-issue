@@ -117,7 +117,7 @@ export function stopInWorker(root: string): Promise<string> {
   });
 }
 
-type StopReply = { waiting: boolean; hunting: boolean };
+type StopReply = { waiting: boolean; hunting: boolean } | 'ended';
 
 function stopReply(connection: Connection, root: string): Promise<StopReply | undefined> {
   const id = randomUUID();
@@ -127,6 +127,9 @@ function stopReply(connection: Connection, root: string): Promise<StopReply | un
       if (message.type === 'stopping' && message.id === id) {
         clearTimeout(timer);
         resolve(message);
+      } else if (message.type === 'end' && message.root === root) {
+        clearTimeout(timer);
+        resolve('ended');
       } else if (message.type === 'error' && message.id === id) {
         clearTimeout(timer);
         reject(new Error(message.message));
@@ -134,7 +137,7 @@ function stopReply(connection: Connection, root: string): Promise<StopReply | un
     });
     void connection.closed.then(() => {
       clearTimeout(timer);
-      resolve(undefined);
+      resolve('ended');
     });
     connection.send({ type: 'stop', root, after: 'issue', id });
   });
@@ -143,6 +146,9 @@ function stopReply(connection: Connection, root: string): Promise<StopReply | un
 function stopText(progress: Progress, reply: StopReply | undefined): string {
   const upgrading = progress.upgrade !== undefined;
   const ending = upgrading ? ' and not start again' : '';
+  if (reply === 'ended') {
+    return upgrading ? 'the run stopped and will not start again' : 'the run stopped';
+  }
   if (reply === undefined) {
     return `the run will stop after its current issues${ending}`;
   }

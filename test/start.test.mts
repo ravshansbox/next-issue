@@ -909,6 +909,52 @@ test('a user who runs stop with a worker that sends no stopping reply sees that 
   );
 });
 
+test('a user who runs stop when the worker reports the run ended sees that the run stopped and exit code 0', async (t) => {
+  const root = await repository(ORIGIN);
+  const { socketPath } = workerPaths(root);
+  await mkdir(dirname(socketPath), { recursive: true });
+  const progress = {
+    status: 'running',
+    watching: true,
+    hunting: false,
+    issues: [{ issue: 12 }],
+  };
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
+    socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
+    socket.on('message', () => socket.send(JSON.stringify({ type: 'end', root, code: 0 })));
+  });
+  const stopped = cliCommand(t, root, ['stop']);
+  assert.equal(await stopped.exited, 0, stopped.stderr());
+  assert.equal(stopped.stdout(), 'the run stopped\n');
+});
+
+test('a user who runs stop when the connection closes before a reply sees that the run stopped and exit code 0', async (t) => {
+  const root = await repository(ORIGIN);
+  const { socketPath } = workerPaths(root);
+  await mkdir(dirname(socketPath), { recursive: true });
+  const progress = {
+    status: 'running',
+    watching: true,
+    hunting: false,
+    issues: [{ issue: 12 }],
+  };
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
+    socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
+    socket.on('message', () => socket.close());
+  });
+  const stopped = cliCommand(t, root, ['stop']);
+  assert.equal(await stopped.exited, 0, stopped.stderr());
+  assert.equal(stopped.stdout(), 'the run stopped\n');
+});
+
 test('a user who runs stop with a worker that refuses it sees the refusal on stderr and exit code 1', async (t) => {
   const root = await repository(ORIGIN);
   const { socketPath } = workerPaths(root);
