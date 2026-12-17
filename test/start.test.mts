@@ -263,47 +263,58 @@ for (const [outdated, sibling] of [
   ['.claude', '.agents'],
   ['.agents', '.claude'],
 ]) {
-  test(`a user with outdated copies of the skills in ~/${outdated}/skills and ${outdated}/skills who runs start gets each copy replaced with the shipped skill, sees updated with its folder and gets the skill written to ${sibling}/skills of the same scope only`, async (t) => {
+  test(`a user with an outdated copy of answer-hand-over in ${outdated}/skills who runs start gets it replaced with the shipped skill, sees updated with its folder and gets the skill written to ${sibling}/skills`, async (t) => {
     const root = await repository(ORIGIN);
     const home = await tempDir();
-    const user = join(home, outdated, 'skills', 'create-issue');
     const project = join(root, outdated, 'skills', 'answer-hand-over');
-    await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
-    await writeFile(join(user, 'old.md'), 'old');
     await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
     await writeFile(join(project, 'SKILL.md'), OUTDATED_ANSWER);
     const stderr = await startWithSkills(t, root, home);
-    await assertShipped(user, 'create-issue');
     await assertShipped(project, 'answer-hand-over');
-    assert.match(stderr, new RegExp(`^updated ${user}$`, 'm'));
     assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
-    const userSibling = join(home, sibling, 'skills', 'create-issue');
     const projectSibling = join(root, sibling, 'skills', 'answer-hand-over');
-    await assertShipped(userSibling, 'create-issue');
     await assertShipped(projectSibling, 'answer-hand-over');
-    assert.match(stderr, new RegExp(`^wrote ${userSibling}$`, 'm'));
     assert.match(stderr, new RegExp(`^wrote ${projectSibling}$`, 'm'));
-    for (const folder of [outdated, sibling]) {
-      assert.deepEqual(await readdir(join(home, folder, 'skills')), ['create-issue']);
-      assert.deepEqual(await readdir(join(root, folder, 'skills')), ['answer-hand-over']);
-    }
+    assert.deepEqual(await readdir(home), []);
   });
 }
 
-test('a user with unmodified shipped copies from before the ownership marker who runs start gets each copy replaced with the shipped skill and sees updated with its folder', async (t) => {
+test('a user with an unmodified shipped copy from before the ownership marker who runs start gets it replaced with the shipped skill and sees updated with its folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
-  const user = join(home, '.claude', 'skills', 'create-issue');
   const project = join(root, '.agents', 'skills', 'answer-hand-over');
-  await cp(join(SKILLS, 'create-issue'), user, { recursive: true });
-  await rm(join(user, OWNERSHIP_MARKER), { force: true });
   await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
   await rm(join(project, OWNERSHIP_MARKER), { force: true });
   const stderr = await startWithSkills(t, root, home);
-  await assertShipped(user, 'create-issue');
   await assertShipped(project, 'answer-hand-over');
-  assert.match(stderr, new RegExp(`^updated ${user}$`, 'm'));
   assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
+});
+
+test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.agents/skills, one from before the ownership marker, who runs start gets each copy removed, sees removed with its folder, keeps their other skills and gets the skills in the main worktree', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const removed: string[] = [];
+  for (const parent of ['.claude', '.agents']) {
+    for (const name of ['create-issue', 'answer-hand-over']) {
+      const folder = join(home, parent, 'skills', name);
+      await cp(join(SKILLS, name), folder, { recursive: true });
+      removed.push(folder);
+    }
+  }
+  await rm(join(home, '.claude', 'skills', 'answer-hand-over', OWNERSHIP_MARKER));
+  await mkdir(join(home, '.agents', 'skills', 'mine'));
+  await writeFile(join(home, '.agents', 'skills', 'mine', 'SKILL.md'), 'mine');
+  const stderr = await startWithSkills(t, root, home);
+  for (const folder of removed) {
+    assert.match(stderr, new RegExp(`^removed ${folder}$`, 'm'));
+  }
+  assert.deepEqual(await readdir(join(home, '.claude', 'skills')), []);
+  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), ['mine']);
+  for (const parent of ['.claude', '.agents']) {
+    for (const name of ['create-issue', 'answer-hand-over']) {
+      await assertShipped(join(root, parent, 'skills', name), name);
+    }
+  }
 });
 
 test('a user with neither copy of a skill who runs start gets it installed in .claude/skills and .agents/skills of the main worktree and sees wrote with each folder', async (t) => {
@@ -328,7 +339,7 @@ for (const [own, sibling] of [
   ['.claude', '.agents'],
   ['.agents', '.claude'],
 ]) {
-  test(`a user with their own create-issue skill in ~/${own}/skills who runs start keeps it unchanged, sees kept with its folder, gets the shipped copy in ~/${sibling}/skills and no project copy of it`, async (t) => {
+  test(`a user with their own create-issue skill in ~/${own}/skills who runs start keeps it unchanged, sees kept with its folder, gets no copy in ~/${sibling}/skills and gets the skills in the main worktree`, async (t) => {
     const root = await repository(ORIGIN);
     const home = await tempDir();
     const user = join(home, own, 'skills', 'create-issue');
@@ -339,10 +350,10 @@ for (const [own, sibling] of [
     assert.deepEqual(await readdir(user), ['SKILL.md']);
     assert.equal(await readFile(join(user, 'SKILL.md'), 'utf8'), mine);
     assert.match(stderr, new RegExp(`^kept ${user}: not a next-issue skill$`, 'm'));
-    assert.doesNotMatch(stderr, /^updated /m);
-    await assertShipped(join(home, sibling, 'skills', 'create-issue'), 'create-issue');
+    assert.doesNotMatch(stderr, /^(updated|removed) /m);
+    assert.deepEqual(await readdir(home), [own]);
     for (const folder of [own, sibling]) {
-      assert.deepEqual(await readdir(join(root, folder, 'skills')), ['answer-hand-over']);
+      await assertShipped(join(root, folder, 'skills', 'create-issue'), 'create-issue');
     }
   });
 }
@@ -634,15 +645,13 @@ test('a user who runs start in a terminal in a repository that tracks no next-is
   assert.equal(fake.calls.length, 1);
 });
 
-async function shippedInEveryFolder(root: string, home: string): Promise<string[]> {
+async function shippedInEveryFolder(root: string): Promise<string[]> {
   const folders = [];
-  for (const base of [home, root]) {
-    for (const parent of ['.claude', '.agents']) {
-      for (const name of ['create-issue', 'answer-hand-over']) {
-        const folder = join(base, parent, 'skills', name);
-        await cp(join(SKILLS, name), folder, { recursive: true });
-        folders.push(folder);
-      }
+  for (const parent of ['.claude', '.agents']) {
+    for (const name of ['create-issue', 'answer-hand-over']) {
+      const folder = join(root, parent, 'skills', name);
+      await cp(join(SKILLS, name), folder, { recursive: true });
+      folders.push(folder);
     }
   }
   return folders;
@@ -651,7 +660,7 @@ async function shippedInEveryFolder(root: string, home: string): Promise<string[
 test('a user whose copies of the skills match the shipped ones who runs start keeps them as they are and sees nothing about them', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
-  const folders = await shippedInEveryFolder(root, home);
+  const folders = await shippedInEveryFolder(root);
   const before = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
   const stderr = await startWithSkills(t, root, home);
   const after = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
@@ -662,7 +671,7 @@ test('a user whose copies of the skills match the shipped ones who runs start ke
 test('a user whose next-issue skill copies match the shipped ones apart from a Finder .DS_Store who runs start keeps them as they are and sees nothing about them', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
-  const folders = await shippedInEveryFolder(root, home);
+  const folders = await shippedInEveryFolder(root);
   for (const folder of folders) {
     await writeFile(join(folder, '.DS_Store'), 'finder');
   }

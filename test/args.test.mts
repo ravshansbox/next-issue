@@ -64,7 +64,7 @@ test('a user who passes start, init, serve, stop, logs, watch or hunt first gets
   assert.throws(() => parseArgs(['--watch', 'on', 'start']), /Unknown argument: `start`/);
   assert.equal(parseArgs(['stop']).command, 'stop');
   assert.equal(parseArgs(['init']).command, 'init');
-  assert.throws(() => parseArgs(['--scope', 'user', 'init']), /Unknown argument: `init`/);
+  assert.throws(() => parseArgs(['--watch', 'on', 'init']), /Unknown argument: `init`/);
   assert.throws(() => parseArgs(['run']), /Unknown command: `run`/);
   assert.equal(parseArgs(['serve']).command, 'serve');
 });
@@ -140,25 +140,16 @@ test('a user who passes a run flag to another command gets an error that names t
   }
 });
 
-test('a user who runs init with --scope user or project gets that scope, and with no --scope gets none', () => {
-  assert.equal(parseArgs(['init']).scope, undefined);
-  assert.equal(parseArgs(['init', '--scope', 'user']).scope, 'user');
-  assert.equal(parseArgs(['init', '--scope', 'project']).scope, 'project');
-});
-
 test('a user who passes update gets an unknown command error and a usage text that does not list it', () => {
   assert.throws(() => parseArgs(['update']), /Unknown command: `update`/);
   assert.doesNotMatch(USAGE, /update/);
-  assert.match(USAGE, /init[^\n]*\n(\s+--[^\n]*\n)*\s+--scope user\|project/);
 });
 
-test('a user who passes --scope with no value or another value gets an error that says it takes user or project', () => {
-  for (const rest of [[], ['all'], ['--help']]) {
-    assert.throws(
-      () => parseArgs(['init', '--scope', ...rest]),
-      /`--scope` takes `user` or `project`/,
-    );
+test('a user who passes --scope to init, with or without a value, gets the unknown argument error and a usage text that does not list it', () => {
+  for (const rest of [['user'], ['project'], []]) {
+    assert.throws(() => parseArgs(['init', '--scope', ...rest]), /Unknown argument: `--scope`/);
   }
+  assert.doesNotMatch(USAGE, /--scope/);
 });
 
 test('a user who passes --force to any command gets the unknown argument error', () => {
@@ -166,15 +157,6 @@ test('a user who passes --force to any command gets the unknown argument error',
     assert.throws(() => parseArgs([...argv, '--force']), /Unknown argument: `--force`/);
   }
   assert.doesNotMatch(USAGE, /--force/);
-});
-
-test('a user who passes --scope to another command gets an error that says it belongs to init', () => {
-  for (const command of ['start', 'serve', 'stop', 'logs', 'status']) {
-    assert.throws(
-      () => parseArgs([command, '--scope', 'user']),
-      new RegExp(`\`${command}\` does not take \`--scope\`: it belongs to \`init\``),
-    );
-  }
 });
 
 test('a user who passes --cli pi, claude or codex to start gets a run with that CLI, and with no --cli gets none', () => {

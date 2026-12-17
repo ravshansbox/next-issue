@@ -1,19 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import type { Scope } from '../shared/args.mts';
 import { CHECKS, COMMAND_NAMES, type Commands } from '../shared/config.mts';
 import { hasCode } from '../shared/errors.mts';
-
-const SCOPE_QUESTION =
-  'Install the skills for the user, in ~/.claude/skills and ~/.agents/skills, or for the project, in .claude/skills and .agents/skills of the main worktree? (user/project) ';
-
-const SCOPES = new Map<string, Scope>([
-  ['user', 'user'],
-  ['u', 'user'],
-  ['project', 'project'],
-  ['p', 'project'],
-]);
 
 const COMMAND_QUESTIONS: Commands = {
   setup:
@@ -49,10 +38,7 @@ type Package = { packageJson: PackageJson; lockfiles: string[] };
 
 type Ask = (question: string) => Promise<string>;
 
-export async function askInit(
-  root: string,
-  scope: Scope | undefined,
-): Promise<{ scope: Scope; commands: Commands }> {
+export async function askInit(root: string): Promise<Commands> {
   if (process.stdin.isTTY !== true) {
     throw new Error('`init` needs a terminal to ask for the commands of the config');
   }
@@ -72,23 +58,10 @@ export async function askInit(
     return line.value.trim();
   };
   try {
-    const chosenScope = scope ?? (await askScope(ask));
-    return {
-      scope: chosenScope,
-      commands: await askCommands(ask, await suggestCommands(ask, found)),
-    };
+    return await askCommands(ask, await suggestCommands(ask, found));
   } finally {
     prompt.close();
   }
-}
-
-async function askScope(ask: Ask): Promise<Scope> {
-  const answer = (await ask(SCOPE_QUESTION)).toLowerCase();
-  const scope = SCOPES.get(answer);
-  if (scope === undefined) {
-    throw new Error(`answer user or project, not ${JSON.stringify(answer)}`);
-  }
-  return scope;
 }
 
 async function readPackageJson(root: string): Promise<PackageJson | undefined> {

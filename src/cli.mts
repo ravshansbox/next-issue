@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { type Args, parseArgs, USAGE } from './shared/args.mts';
+import { parseArgs, USAGE } from './shared/args.mts';
 import {
   configValueText,
   loadConfig,
@@ -51,7 +51,7 @@ async function main(): Promise<number> {
   }
   const root = await repoRoot(process.cwd());
   if (args.command === 'init') {
-    return init(root, args);
+    return init(root);
   }
   await rejectOldConfig(root);
   if (args.command === 'stop') {
@@ -105,8 +105,8 @@ async function logs(root: string): Promise<number> {
   return followLog(root, file, { tail }, (text) => write(process.stdout, text));
 }
 
-async function init(root: string, args: Args): Promise<number> {
-  const { scope, commands } = await askInit(root, args.scope);
+async function init(root: string): Promise<number> {
+  const commands = await askInit(root);
   const moved = await moveOldConfig(root);
   if (moved === undefined) {
     await write(process.stdout, `wrote ${await writeDefaultConfig(root, commands)}\n`);
@@ -116,7 +116,7 @@ async function init(root: string, args: Args): Promise<number> {
   }
   await loadConfig(root);
   await excludeStateDirectories(root, process.stdout);
-  for (const note of await installSkills(scope)) {
+  for (const note of await installSkills(root)) {
     await write(process.stdout, `${note}\n`);
   }
   return 0;

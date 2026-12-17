@@ -23,14 +23,10 @@ function initCommand(
   imports: string[] = [],
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const child = spawn(
-    process.execPath,
-    [TERMINAL_STDIN, ...imports, CLI, 'init', '--scope', 'user'],
-    {
-      cwd: root,
-      env: { ...process.env, ...env, HOME: home },
-    },
-  );
+  const child = spawn(process.execPath, [TERMINAL_STDIN, ...imports, CLI, 'init'], {
+    cwd: root,
+    env: { ...process.env, ...env, HOME: home },
+  });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -86,23 +82,24 @@ fs.cp = async (...args) => {
 syncBuiltinESMExports();
 `;
 
-test('two users who run init --scope user at the same time in one home get exit code 0 for both, each skill installed and no temporary folders left', async (t) => {
+test('two users who run init at the same time in one repository get exit code 0 for both, each skill installed and no temporary folders left', async (t) => {
   const home = await tempDir();
+  const root = await repository();
   const barrier = await tempDir();
   const imports = [preload(CONCURRENT_CP)];
   const env = { SKILL_BARRIER: barrier };
-  const first = initCommand(t, await repository(), home, imports, env);
-  const second = initCommand(t, await repository(), home, imports, env);
+  const first = initCommand(t, root, home, imports, env);
+  const second = initCommand(t, root, home, imports, env);
   assert.equal(await first.exited, 0, first.stderr());
   assert.equal(await second.exited, 0, second.stderr());
   for (const parent of ['.claude', '.agents']) {
-    const folder = join(home, parent, 'skills');
+    const folder = join(root, parent, 'skills');
     assert.deepEqual((await readdir(folder)).sort(), ['answer-hand-over', 'create-issue']);
     await assertShipped(join(folder, 'create-issue'), 'create-issue');
     await assertShipped(join(folder, 'answer-hand-over'), 'answer-hand-over');
   }
   for (const parent of ['.claude', '.agents']) {
-    assert.deepEqual(await readdir(join(home, parent)), ['skills']);
+    assert.deepEqual(await readdir(join(root, parent)), ['skills']);
   }
 });
 
@@ -137,39 +134,41 @@ fs.cp = async (from, to, ...rest) => {
 syncBuiltinESMExports();
 `;
 
-test('a user who runs init --scope user when copying the new skill fails keeps the previous skill in place, has no temporary folder left and gets an error and exit code 1', async (t) => {
+test('a user who runs init when copying the new skill fails keeps the previous skill in place, has no temporary folder left and gets an error and exit code 1', async (t) => {
   const home = await tempDir();
-  const folder = join(home, '.claude', 'skills');
+  const root = await repository();
+  const folder = join(root, '.claude', 'skills');
   const target = join(folder, 'create-issue');
   await mkdir(target, { recursive: true });
   await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
   await writeFile(join(target, 'SKILL.md'), 'old\n');
-  const started = initCommand(t, await repository(), home, [preload(FAIL_COPY)]);
+  const started = initCommand(t, root, home, [preload(FAIL_COPY)]);
   assert.equal(await started.exited, 1);
   assert.match(started.stderr(), /^EIO/m);
   assert.deepEqual(await readdir(folder), ['create-issue']);
   assert.deepEqual((await readdir(target)).sort(), ['.next-issue-skill', 'SKILL.md']);
   assert.equal(await readFile(join(target, 'SKILL.md'), 'utf8'), 'old\n');
-  assert.deepEqual(await readdir(join(home, '.claude')), ['skills']);
+  assert.deepEqual(await readdir(join(root, '.claude')), ['skills']);
 });
 
-test('a user whose init --scope user is killed after staging the new skill keeps the previous skill, and the next init removes the leftover staging folder', async (t) => {
+test('a user whose init is killed after staging the new skill keeps the previous skill, and the next init removes the leftover staging folder', async (t) => {
   const home = await tempDir();
-  const folder = join(home, '.claude', 'skills');
+  const root = await repository();
+  const folder = join(root, '.claude', 'skills');
   const target = join(folder, 'create-issue');
   await mkdir(target, { recursive: true });
   await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
   await writeFile(join(target, 'SKILL.md'), 'old\n');
-  const started = initCommand(t, await repository(), home, [preload(INTERRUPT_COPY)]);
+  const started = initCommand(t, root, home, [preload(INTERRUPT_COPY)]);
   assert.equal(await started.exited, null);
   assert.deepEqual((await readdir(target)).sort(), ['.next-issue-skill', 'SKILL.md']);
   assert.equal(await readFile(join(target, 'SKILL.md'), 'utf8'), 'old\n');
-  const leftover = (await readdir(join(home, '.claude'))).filter((name) =>
+  const leftover = (await readdir(join(root, '.claude'))).filter((name) =>
     name.startsWith('next-issue-skill-'),
   );
   assert.equal(leftover.length, 1);
-  const retry = initCommand(t, await repository(), home);
+  const retry = initCommand(t, root, home);
   assert.equal(await retry.exited, 0, retry.stderr());
-  assert.deepEqual(await readdir(join(home, '.claude')), ['skills']);
+  assert.deepEqual(await readdir(join(root, '.claude')), ['skills']);
   await assertShipped(target, 'create-issue');
 });

@@ -75,11 +75,10 @@ function alive(pid: number): boolean {
 const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
 
 async function initCommand(cwd: string, home?: string) {
-  const child = promisify(execFile)(
-    process.execPath,
-    [TERMINAL_STDIN, CLI, 'init', '--scope', 'user'],
-    { cwd, env: { ...process.env, HOME: home ?? (await tempDir()) } },
-  );
+  const child = promisify(execFile)(process.execPath, [TERMINAL_STDIN, CLI, 'init'], {
+    cwd,
+    env: { ...process.env, HOME: home ?? (await tempDir()) },
+  });
   child.child.stdin?.end(`${Object.values(COMMANDS).join('\n')}\n`);
   return child;
 }

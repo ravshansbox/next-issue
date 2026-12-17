@@ -44,7 +44,7 @@ Give an issue the `status:todo` label to have it picked up. See [Issue format](h
 
 ### Skills
 
-`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It asks whether to install them for your user or for the project; `--scope user|project` answers in advance. In a repository that tracks files in `.claude/skills/`, use `--scope user`, since project skills do not load in its linked worktrees. `start` updates an outdated copy and installs a missing skill for the project. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
+`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It installs them for the project only, in the main worktree, and removes next-issue copies from `~/.claude/skills/` and `~/.agents/skills/`. Run your Claude Code session from the main worktree, or from a linked worktree with `claude --add-dir <main-worktree>`, since a linked worktree may not load them. `start` updates an outdated copy and installs a missing skill. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
 
 ## Configuration
 
@@ -99,7 +99,6 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `--watch on\|off`         | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`          | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
 | `--cli pi\|claude\|codex` | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
-| `--scope user\|project`   | With `init`: install for the user (`~/.claude/skills/` and `~/.agents/skills/`) or the project |
 | `--help`                  | Show the option list                                                                           |
 | `--version`               | Show the next-issue version                                                                    |
 

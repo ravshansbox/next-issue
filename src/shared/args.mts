@@ -14,8 +14,6 @@ type Command =
   | 'get'
   | 'set';
 
-export type Scope = 'user' | 'project';
-
 export type Args = {
   command?: Command;
   help: boolean;
@@ -24,7 +22,6 @@ export type Args = {
   hunt: boolean;
   cli?: Cli;
   on?: boolean;
-  scope?: Scope;
   key?: string;
   change?: ConfigChange;
 };
@@ -76,8 +73,6 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   watch on|off      switch watching of the going run; off also turns hunting off
   hunt on|off       switch hunting of the going run; on also turns watching on
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills
-    --scope user|project
-                    user: in ~/.claude/skills; project: in .claude/skills of the main worktree (asks when not given)
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
@@ -101,9 +96,6 @@ export function parseArgs(argv: string[]): Args {
   }
   if (args.command !== undefined && args.command !== 'start' && runFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${runFlag}\`: it belongs to \`start\``);
-  }
-  if (args.command !== undefined && args.command !== 'init' && args.scope !== undefined) {
-    throw new Error(`\`${args.command}\` does not take \`--scope\`: it belongs to \`init\``);
   }
   if (args.command !== undefined && args.command !== 'set' && changeFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${changeFlag}\`: it belongs to \`set\``);
@@ -138,13 +130,6 @@ function cliValue(value: string | undefined): Cli {
     throw new Error(`\`--cli\` takes ${oneOf(CLIS.map((cli) => `\`${cli}\``))}`);
   }
   return found;
-}
-
-function scopeValue(value: string | undefined): Scope {
-  if (value !== 'user' && value !== 'project') {
-    throw new Error('`--scope` takes `user` or `project`');
-  }
-  return value;
 }
 
 type RunFlags = Partial<Record<RunFlag, boolean>> & { cli?: Cli };
@@ -203,9 +188,6 @@ function readArgs(passed: string[]): {
       changes.push({ kind: LIST_FLAGS.get(arg)!, value: argv[index]! });
     } else if (SWITCHES.has(arg)) {
       args[SWITCHES.get(arg)!] = true;
-    } else if (arg === '--scope') {
-      index += 1;
-      args.scope = scopeValue(argv[index]);
     } else if (arg === '--cli') {
       runFlag ??= arg;
       index += 1;
@@ -246,9 +228,6 @@ function readStartArgs(argv: string[]): { args: Args; given: RunFlags } {
   }
   if (changeFlag !== undefined) {
     throw new Error(`\`start\` does not take \`${changeFlag}\``);
-  }
-  if (args.scope !== undefined) {
-    throw new Error('`start` does not take `--scope`');
   }
   const refused = OUTPUT_ONLY.find((name) => args[name]);
   if (refused !== undefined) {

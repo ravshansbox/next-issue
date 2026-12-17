@@ -5,9 +5,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
-import type { Scope } from '../shared/args.mts';
 import { hasCode } from '../shared/errors.mts';
-import { git, repoRoot, succeeds } from '../shared/git.mts';
+import { git, succeeds } from '../shared/git.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
 
 const SKILLS = join(import.meta.dirname, '..', '..', 'skills');
@@ -48,8 +47,27 @@ function skillsFolders(base: string): string[] {
   return SKILL_PARENTS.map((parent) => join(base, parent, 'skills'));
 }
 
-async function scopeFolders(scope: Scope): Promise<string[]> {
-  return skillsFolders(scope === 'user' ? homedir() : await repoRoot(process.cwd()));
+async function removeUserSkills(root: string): Promise<string[]> {
+  if (homedir() === root) {
+    return [];
+  }
+  const notes: string[] = [];
+  for (const folder of skillsFolders(homedir())) {
+    for (const name of OWN_SKILLS) {
+      const target = join(folder, name);
+      const hash = await skillHash(target);
+      if (hash === undefined) {
+        continue;
+      }
+      if (await isOwnSkill(target, hash)) {
+        await rm(target, { recursive: true, force: true });
+        notes.push(`removed ${target}`);
+      } else {
+        notes.push(`kept ${target}: not a next-issue skill`);
+      }
+    }
+  }
+  return notes;
 }
 
 const EXCHANGE = `
@@ -127,9 +145,9 @@ async function replaceSkill(folder: string, name: string): Promise<string> {
   return target;
 }
 
-export async function installSkills(scope: Scope): Promise<string[]> {
+export async function installSkills(root: string): Promise<string[]> {
   const notes: string[] = [];
-  for (const folder of await scopeFolders(scope)) {
+  for (const folder of skillsFolders(root)) {
     for (const name of OWN_SKILLS) {
       const target = join(folder, name);
       if ((await skillHash(target)) !== undefined && !(await isOwnSkill(target))) {
@@ -139,7 +157,7 @@ export async function installSkills(scope: Scope): Promise<string[]> {
       }
     }
   }
-  return notes;
+  return [...notes, ...(await removeUserSkills(root))];
 }
 
 async function skillHash(folder: string): Promise<string | undefined> {
@@ -185,7 +203,7 @@ async function isTracked(root: string, folder: string): Promise<boolean> {
   return (await git(root, ['ls-files', '--', folder])) !== '';
 }
 
-async function refreshScope(folders: string[], name: string, shipped: string | undefined) {
+async function refreshFolders(folders: string[], name: string, shipped: string | undefined) {
   const notes: string[] = [];
   const hashes = await Promise.all(folders.map((folder) => skillHash(join(folder, name))));
   if (hashes.every((hash) => hash === undefined)) {
@@ -209,25 +227,19 @@ async function refreshScope(folders: string[], name: string, shipped: string | u
 
 export async function refreshSkills(root: string): Promise<string[]> {
   const project = skillsFolders(root);
-  const scopes = homedir() === root ? [project] : [skillsFolders(homedir()), project];
   const notes: string[] = [];
   for (const name of OWN_SKILLS) {
     const shipped = await skillHash(join(SKILLS, name));
-    let installed = false;
-    for (const folders of scopes) {
-      const scopeNotes = await refreshScope(folders, name, shipped);
-      if (scopeNotes !== undefined) {
-        installed = true;
-        notes.push(...scopeNotes);
-      }
-    }
-    if (!installed) {
+    const projectNotes = await refreshFolders(project, name, shipped);
+    if (projectNotes !== undefined) {
+      notes.push(...projectNotes);
+    } else {
       for (const folder of project) {
         notes.push(`wrote ${await replaceSkill(folder, name)}`);
       }
     }
   }
-  return notes;
+  return [...notes, ...(await removeUserSkills(root))];
 }
 
 export async function untrackSkills(root: string): Promise<string[]> {
