@@ -133,7 +133,7 @@ async function updateBase(repo: Repo, base: string, remote: string): Promise<boo
   const remoteBase = remoteRef(remote, base);
   const args =
     (await currentBranch(repo.root)) === base
-      ? ['merge', '--ff-only', remoteBase]
+      ? ['merge', '--ff-only', '--no-overwrite-ignore', remoteBase]
       : ['fetch', '.', `${remoteBase}:${base}`];
   return oneFetchAtATime(() => succeeds(repo.root, args));
 }

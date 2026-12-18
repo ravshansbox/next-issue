@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName, isDirty, revision } from '../src/shared/git.mts';
@@ -524,4 +524,27 @@ test('a user whose local base holds its own commit keeps it after a change lands
   await git(other, 'push', '-q', 'origin', 'main');
   assert.equal(await fastForwardBase(repo, 'main', 'origin'), false);
   assert.equal(await git(repo.root, 'rev-parse', 'main'), local);
+});
+
+test('a user keeps their ignored local settings when starting an issue after the remote base adds that file', async () => {
+  const { repo, other } = await clones();
+  const local = await revision(repo.root);
+  const name = 'settings.json';
+  const settings = '{"port": 8080}\n';
+  const file = join(repo.root, name);
+  await appendFile(join(repo.root, '.git', 'info', 'exclude'), `\n${name}\n`);
+  await writeFile(file, settings);
+  await git(repo.root, 'check-ignore', name);
+  await writeFile(join(other, name), '{"port": 3000}\n');
+  await git(other, 'add', name);
+  await git(other, 'commit', '-q', '-m', 'Add default settings');
+  const remote = await revision(other);
+  await git(other, 'push', '-q', 'origin', 'main');
+
+  const { path, baseUpdated } = await addWorktree(repo, 3, '3', 'main', 'origin', true);
+
+  assert.equal(await readFile(file, 'utf8'), settings);
+  assert.equal(await revision(repo.root), local);
+  assert.equal(baseUpdated, false);
+  assert.equal(await revision(path), remote);
 });
