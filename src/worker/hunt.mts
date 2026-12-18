@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CODING } from './agents.mts';
 import { parseIssues } from './agent-reply.mts';
-import { HUNT_SEVERITIES } from '../shared/config.mts';
+import { HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
@@ -18,7 +18,7 @@ import { huntPath } from '../shared/worktree.mts';
 
 type HuntWorktree = { path: string; commit: string };
 
-type HuntMemory = { emptyAt?: string };
+type HuntMemory = { emptyAt?: { commit: string; severity: HuntSeverity } };
 
 export async function huntWorktree(
   repo: Repo,
@@ -69,7 +69,12 @@ export async function hunt(
     (ready) => ready.commit,
     () => undefined,
   );
-  if (commit !== undefined && commit === memory.emptyAt) {
+  const severity = context.huntSeverity();
+  if (
+    commit !== undefined &&
+    commit === memory.emptyAt?.commit &&
+    severity === memory.emptyAt.severity
+  ) {
     recorder.event('hunt.skip', { reason: 'base unchanged' });
     return false;
   }
@@ -88,14 +93,7 @@ export async function hunt(
       cwd,
       prompt: await withNotes(
         context,
-        huntPrompt(
-          instructions,
-          config.labels.ready,
-          config.labels.hunt,
-          count,
-          repo,
-          context.huntSeverity(),
-        ),
+        huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repo, severity),
         false,
       ),
       profile: CODING,
@@ -108,7 +106,7 @@ export async function hunt(
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });
     }
-    memory.emptyAt = urls.length > 0 ? undefined : commit;
+    memory.emptyAt = urls.length > 0 || commit === undefined ? undefined : { commit, severity };
     return urls.length > 0;
   });
 }

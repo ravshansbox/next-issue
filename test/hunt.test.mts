@@ -786,3 +786,15 @@ test('a user whose issues hold the ready label in another case sees the hunter c
     [7, 8],
   );
 });
+
+test('a user who lowers the hunt severity after a hunt that filed nothing sees the hunter hunt again at the new level on an unchanged base', async (t) => {
+  const target = await harness(t);
+  let severity: 'high' | 'medium' | 'low' = 'high';
+  target.context.huntSeverity = () => severity;
+  const watched = hunter(target.context);
+  assert.equal(await watched.hunt(1), false);
+  severity = 'low';
+  assert.equal(await watched.hunt(1), false);
+  assert.deepEqual(roles(target), ['hunter', 'hunter']);
+  assert.match(target.prompts[1]!.prompt, /File high, medium and low findings\./);
+});
