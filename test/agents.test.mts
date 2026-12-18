@@ -291,6 +291,23 @@ test('a user who sets a model in the old provider/model form gets an error that 
   assert.equal(bodies.length, 0);
 });
 
+test('a user who sets a model with a thinking level sees claude run with the model and that effort', async (t) => {
+  const { recorder, request, bodies } = await claude(t, [text('done')]);
+  const result = await runAgent(recorder, { ...request, model: 'opus:max' });
+  assert.equal(result.model, 'opus');
+  const body = JSON.parse(bodies[0]!) as { output_config?: { effort?: string } };
+  assert.equal(body.output_config?.effort, 'max');
+});
+
+test('a user who sets a thinking level that claude does not support gets an error that names the level and claude', async (t) => {
+  const { recorder, request, bodies } = await claude(t, [text('done')]);
+  await assert.rejects(runAgent(recorder, { ...request, model: 'opus:minimal' }), {
+    message:
+      'The thinking level minimal of the model opus:minimal is not supported by claude. Use one of: low, medium, high, xhigh, max.',
+  });
+  assert.equal(bodies.length, 0);
+});
+
 test('a user without claude on PATH gets an agent error that says claude was not found', async (t) => {
   const { recorder, request } = await claude(t);
   const runtime = { env: { ...request.runtime.env, PATH: join(request.cwd, 'empty') } };

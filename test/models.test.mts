@@ -38,3 +38,12 @@ test('a user who sets no model sees each agent run with the default model of Cla
   const used = await modelsOf(t, {});
   assert.deepEqual(used, { implementer: undefined, reviewer: undefined, hunter: undefined });
 });
+
+test('a user who sets models.default with a thinking level sees each agent without its own model use both, and an agent with its own model use only its own', async (t) => {
+  const used = await modelsOf(t, { default: 'opus:high', reviewer: 'fable' });
+  assert.deepEqual(used, {
+    implementer: 'opus:high',
+    reviewer: 'fable',
+    hunter: 'opus:high',
+  });
+});

@@ -63,6 +63,23 @@ test('the worker runs a codex agent with the model, the prompt and no saved code
   assert.equal(existsSync(join(codexHome, 'sessions')), false);
 });
 
+test('a user who sets a codex model with a thinking level sees codex run with the model and that reasoning effort', async (t) => {
+  const { recorder, request, sent } = await codex(t, [text('done')]);
+  await runAgent(recorder, { ...request, model: 'gpt-other:high' });
+  const body = sent()[0] as Body & { reasoning?: { effort?: string } };
+  assert.equal(body.model, 'gpt-other');
+  assert.equal(body.reasoning?.effort, 'high');
+});
+
+test('a user who sets a thinking level that codex does not support gets an error that names the level and codex', async (t) => {
+  const { recorder, request, sent } = await codex(t, [text('done')]);
+  await assert.rejects(runAgent(recorder, { ...request, model: 'gpt-other:off' }), {
+    message:
+      'The thinking level off of the model gpt-other:off is not supported by codex. Use one of: none, minimal, low, medium, high, xhigh, max, ultra.',
+  });
+  assert.equal(sent().length, 0);
+});
+
 test('the worker runs a codex agent with no model set on the default model of the codex setup', async (t) => {
   const { recorder, request, sent } = await codex(t, [text('done')]);
   await runAgent(recorder, request);

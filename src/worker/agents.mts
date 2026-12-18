@@ -212,7 +212,8 @@ const CODEX_TOOL_FAILURES: ReadonlySet<string> = new Set(['failed', 'declined'])
 
 type Engine = {
   command: string;
-  arguments: (request: AgentRequest) => string[];
+  arguments: (request: AgentRequest, thinking?: string) => string[];
+  thinkingLevels: string[];
   observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
 };
 
@@ -220,16 +221,19 @@ const ENGINES: Record<Cli, Engine> = {
   claude: {
     command: 'claude',
     arguments: claudeArguments,
+    thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
     observe: (log, session, message, cwd) => observe(log, session, message as StreamMessage, cwd),
   },
   pi: {
     command: 'pi',
     arguments: piArguments,
+    thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     observe: (log, session, message, cwd) => observePi(log, session, message as PiEvent, cwd),
   },
   codex: {
     command: 'codex',
     arguments: codexArguments,
+    thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     observe: (log, session, message) => observeCodex(log, session, message as CodexEvent),
   },
 };
@@ -247,15 +251,17 @@ type Session = {
   final?: Usage;
 };
 
-export async function runAgent(recorder: Recorder, request: AgentRequest): Promise<AgentResult> {
-  const cli = request.cli ?? 'claude';
+export async function runAgent(recorder: Recorder, setting: AgentRequest): Promise<AgentResult> {
+  const cli = setting.cli ?? 'claude';
   const engine = ENGINES[cli];
+  const { model, thinking } = splitModel(setting.model, cli, engine.thinkingLevels);
+  const request = { ...setting, model };
   if (cli === 'claude') {
     checkModel(request.model);
   }
   const log = recorder.scope({ role: request.name });
   const started = Date.now();
-  log.event('agent.start', { model: request.model, timeoutMs: request.timeoutMs });
+  log.event('agent.start', { model: setting.model, timeoutMs: request.timeoutMs });
   let ended = false;
   let stderr = '';
   let child: ChildProcess | undefined;
@@ -278,7 +284,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
     refuseWhenStopped();
     let result: AgentResult;
     try {
-      child = spawn(engine.command, engine.arguments(request), {
+      child = spawn(engine.command, engine.arguments(request, thinking), {
         cwd: request.cwd,
         env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
         detached: true,
@@ -366,7 +372,7 @@ export async function runAgent(recorder: Recorder, request: AgentRequest): Promi
   }
 }
 
-function claudeArguments(request: AgentRequest): string[] {
+function claudeArguments(request: AgentRequest, thinking?: string): string[] {
   return [
     '-p',
     '--output-format',
@@ -380,10 +386,11 @@ function claudeArguments(request: AgentRequest): string[] {
       ? []
       : ['--disallowedTools', request.profile.disallowedTools.join(',')]),
     ...(request.model === undefined ? [] : ['--model', request.model]),
+    ...(thinking === undefined ? [] : ['--effort', thinking]),
   ];
 }
 
-function piArguments(request: AgentRequest): string[] {
+function piArguments(request: AgentRequest, thinking?: string): string[] {
   const excluded = request.profile.disallowedTools.flatMap((tool) => PI_TOOLS[tool] ?? []);
   return [
     '--mode',
@@ -391,10 +398,11 @@ function piArguments(request: AgentRequest): string[] {
     '--no-session',
     ...(excluded.length === 0 ? [] : ['--exclude-tools', excluded.join(',')]),
     ...(request.model === undefined ? [] : ['--model', request.model]),
+    ...(thinking === undefined ? [] : ['--thinking', thinking]),
   ];
 }
 
-function codexArguments(request: AgentRequest): string[] {
+function codexArguments(request: AgentRequest, thinking?: string): string[] {
   return [
     'exec',
     '--json',
@@ -403,8 +411,27 @@ function codexArguments(request: AgentRequest): string[] {
       ? ['--sandbox', 'read-only', '--config', 'approval_policy="never"']
       : ['--dangerously-bypass-approvals-and-sandbox']),
     ...(request.model === undefined ? [] : ['--model', request.model]),
+    ...(thinking === undefined ? [] : ['--config', `model_reasoning_effort="${thinking}"`]),
     '-',
   ];
+}
+
+function splitModel(
+  setting: string | undefined,
+  cli: Cli,
+  levels: string[],
+): { model?: string; thinking?: string } {
+  const colon = setting?.lastIndexOf(':') ?? -1;
+  if (setting === undefined || colon === -1) {
+    return { model: setting };
+  }
+  const thinking = setting.slice(colon + 1);
+  if (!levels.includes(thinking)) {
+    throw new Error(
+      `The thinking level ${thinking} of the model ${setting} is not supported by ${cli}. Use one of: ${levels.join(', ')}.`,
+    );
+  }
+  return { model: setting.slice(0, colon), thinking };
 }
 
 function checkModel(model: string | undefined): void {

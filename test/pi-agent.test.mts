@@ -50,6 +50,26 @@ test('the worker runs a pi agent with the model, the prompt and no saved pi sess
   assert.equal(existsSync(join(agentDir, 'sessions')), false);
 });
 
+test('a user who sets a pi model with a thinking level sees pi run with the model and that thinking level', async (t) => {
+  const { recorder, request, sent } = await pi(t, [text('done')]);
+  await runAgent(recorder, { ...request, model: 'anthropic/claude-opus-4-5:low' });
+  const body = sent()[0] as Body & { thinking?: { type?: string; budget_tokens?: number } };
+  assert.equal(body.model, 'claude-opus-4-5');
+  assert.deepEqual(
+    { type: body.thinking?.type, budget: body.thinking?.budget_tokens },
+    { type: 'enabled', budget: 2048 },
+  );
+});
+
+test('a user who sets a thinking level that pi does not support gets an error that names the level and pi', async (t) => {
+  const { recorder, request, sent } = await pi(t, [text('done')]);
+  await assert.rejects(runAgent(recorder, { ...request, model: 'claude-opus-4-5:ultra' }), {
+    message:
+      'The thinking level ultra of the model claude-opus-4-5:ultra is not supported by pi. Use one of: off, minimal, low, medium, high, xhigh, max.',
+  });
+  assert.equal(sent().length, 0);
+});
+
 test('the worker runs a pi agent with no model set on the default model of the pi setup', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, request);
