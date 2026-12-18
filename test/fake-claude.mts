@@ -136,6 +136,7 @@ export async function fakeClaude(steps: Step[]) {
       cwd: root,
       prompt: 'hi',
       profile: CODING,
+      cli: 'claude' as const,
       model: 'opus',
       runtime: {
         env: {

@@ -26,7 +26,7 @@ export type AgentRequest = {
   cwd: string;
   prompt: string;
   profile: Profile;
-  cli?: Cli;
+  cli: Cli;
   model?: string;
   timeoutMs?: number;
   runtime?: Runtime;
@@ -252,7 +252,7 @@ type Session = {
 };
 
 export async function runAgent(recorder: Recorder, setting: AgentRequest): Promise<AgentResult> {
-  const cli = setting.cli ?? 'claude';
+  const { cli } = setting;
   const engine = ENGINES[cli];
   const { model, thinking } = splitModel(setting.model, cli, engine.thinkingLevels);
   const request = { ...setting, model };

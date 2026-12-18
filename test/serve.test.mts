@@ -1134,6 +1134,7 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
     name: 'coder',
     cwd: root,
     prompt: 'hi',
+    cli: 'claude',
     model: 'opus',
     runtime: { env: { PATH: `${bin}:${process.env.PATH}` } },
   };
