@@ -159,19 +159,20 @@ test('a user who passes --force to any command gets the unknown argument error',
   assert.doesNotMatch(USAGE, /--force/);
 });
 
-test('a user who passes --cli pi, claude or codex to start gets a run with that CLI, and with no --cli gets none', () => {
+test('a user who passes --cli pi, claude, codex or agy to start gets a run with that CLI, and with no --cli gets none', () => {
   assert.equal(parseArgs(['start', '--cli', 'pi']).cli, 'pi');
   assert.equal(parseArgs(['start', '--cli', 'claude']).cli, 'claude');
   assert.equal(parseArgs(['start', '--cli', 'codex']).cli, 'codex');
+  assert.equal(parseArgs(['start', '--cli', 'agy']).cli, 'agy');
   assert.equal(parseArgs(['start']).cli, undefined);
 });
 
-test('a user who passes --cli with no value or another value gets an error that says it takes pi, claude or codex', () => {
+test('a user who passes --cli with no value or another value gets an error that says it takes pi, claude, codex or agy', () => {
   for (const argv of [
     ['start', '--cli'],
     ['start', '--cli', 'gemini'],
   ]) {
-    assert.throws(() => parseArgs(argv), /^Error: `--cli` takes `pi`, `claude` or `codex`$/);
+    assert.throws(() => parseArgs(argv), /^Error: `--cli` takes `pi`, `claude`, `codex` or `agy`$/);
   }
 });
 

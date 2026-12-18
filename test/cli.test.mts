@@ -979,12 +979,12 @@ test('a user who runs --help start sees the same usage as start --help and exit 
   assert.equal(helpStart.stdout, startHelp.stdout);
 });
 
-test('a user who runs --help sees the npx usage line first, start as a command with the on|off run flags and --cli pi|claude|codex under it, then the watch and hunt commands', async () => {
+test('a user who runs --help sees the npx usage line first, start as a command with the on|off run flags and --cli pi|claude|codex|agy under it, then the watch and hunt commands', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
   assert.match(stdout, /^npx -y next-issue@latest <command> \[options\]\n/);
   assert.match(
     stdout,
-    /^ {2}start {13}.*\n {4}--watch on\|off {2}.*default on.*\n {4}--hunt on\|off {3}.*default off.*\n {4}--cli pi\|claude\|codex\n {20}.*pi, Claude Code or Codex CLI.*\n {2}watch on\|off {6}.*\n {2}hunt on\|off {7}.*\n {2}init /m,
+    /^ {2}start {13}.*\n {4}--watch on\|off {2}.*default on.*\n {4}--hunt on\|off {3}.*default off.*\n {4}--cli pi\|claude\|codex\|agy\n {20}.*pi, Claude Code, Codex CLI or Antigravity CLI.*\n {2}watch on\|off {6}.*\n {2}hunt on\|off {7}.*\n {2}init /m,
   );
 });
 

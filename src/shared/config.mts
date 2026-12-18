@@ -20,7 +20,7 @@ export const COMMAND_NAMES = ['setup', 'format', ...CHECKS] as const;
 
 export type Commands = Record<(typeof COMMAND_NAMES)[number], string>;
 
-export const CLIS = ['pi', 'claude', 'codex'] as const;
+export const CLIS = ['pi', 'claude', 'codex', 'agy'] as const;
 
 export type Cli = (typeof CLIS)[number];
 

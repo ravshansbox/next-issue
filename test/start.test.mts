@@ -1597,7 +1597,7 @@ test('a user who runs start with --cli and no value or another value sees an err
   for (const args of [['--cli'], ['--cli', 'gemini']]) {
     const started = startCommand(t, root, args);
     assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /`--cli` takes `pi`, `claude` or `codex`/);
+    assert.match(started.stderr(), /`--cli` takes `pi`, `claude`, `codex` or `agy`/);
   }
 });
 

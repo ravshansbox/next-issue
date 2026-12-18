@@ -210,10 +210,37 @@ const CODEX_TOOLS: ReadonlySet<string> = new Set([
 
 const CODEX_TOOL_FAILURES: ReadonlySet<string> = new Set(['failed', 'declined']);
 
+type AgyUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+};
+
+type AgyEvent =
+  | { event: 'init'; conversation_id: string }
+  | {
+      event: 'step_update';
+      step_update: {
+        step_index: number;
+        step_type: string;
+        state: string;
+        tool_name?: string;
+        tool_info?: { parameters?: Record<string, unknown> };
+        usage?: AgyUsage;
+      };
+    }
+  | {
+      event: 'result';
+      result: { status: string; response?: string; error?: string; usage: AgyUsage };
+    };
+
+const AGY_REVIEW_SETTINGS = JSON.stringify({ permissions: { deny: ['write_file(*)'] } });
+
 type Engine = {
   command: string;
   arguments: (request: AgentRequest, thinking?: string) => string[];
   thinkingLevels: string[];
+  input?: (prompt: string) => string;
   observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
 };
 
@@ -235,6 +262,13 @@ const ENGINES: Record<Cli, Engine> = {
     arguments: codexArguments,
     thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     observe: (log, session, message) => observeCodex(log, session, message as CodexEvent),
+  },
+  agy: {
+    command: 'agy',
+    arguments: agyArguments,
+    thinkingLevels: [],
+    input: (prompt) => `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`,
+    observe: (log, session, message, cwd) => observeAgy(log, session, message as AgyEvent, cwd),
   },
 };
 
@@ -322,7 +356,7 @@ export async function runAgent(recorder: Recorder, setting: AgentRequest): Promi
         endTree(child);
       }
       child.stdin?.on('error', () => undefined);
-      child.stdin?.end(request.prompt);
+      child.stdin?.end(engine.input?.(request.prompt) ?? request.prompt);
       try {
         for await (const line of createInterface({ input: child.stdout! })) {
           if (line.trim() !== '') {
@@ -416,13 +450,26 @@ function codexArguments(request: AgentRequest, thinking?: string): string[] {
   ];
 }
 
+function agyArguments(request: AgentRequest): string[] {
+  return [
+    '--output-format',
+    'stream-json',
+    '--input-format',
+    'stream-json',
+    '--dangerously-skip-permissions',
+    '--no-server',
+    ...(request.profile.readOnly ? ['--settings', AGY_REVIEW_SETTINGS] : []),
+    ...(request.model === undefined ? [] : ['--model', request.model]),
+  ];
+}
+
 function splitModel(
   setting: string | undefined,
   cli: Cli,
   levels: string[],
 ): { model?: string; thinking?: string } {
   const colon = setting?.lastIndexOf(':') ?? -1;
-  if (setting === undefined || colon === -1) {
+  if (setting === undefined || colon === -1 || levels.length === 0) {
     return { model: setting };
   }
   const thinking = setting.slice(colon + 1);
@@ -570,6 +617,63 @@ function observeCodex(log: Recorder, session: Session, event: CodexEvent): void 
       log.event('tool.error', { tool: item.type });
     }
   }
+}
+
+function observeAgy(log: Recorder, session: Session, event: AgyEvent, cwd: string): void {
+  session.messages.push(event);
+  if (event.event === 'init') {
+    session.sessionId = event.conversation_id;
+  } else if (event.event === 'step_update') {
+    const step = event.step_update;
+    const key = String(step.step_index);
+    if (step.step_type === 'tool' && !session.tools.has(key)) {
+      const name = step.tool_name ?? '';
+      session.toolCalls += 1;
+      session.tools.set(key, name);
+      log.event('tool', agyToolFields(name, step.tool_info?.parameters, cwd));
+    }
+    if (step.step_type === 'tool' && step.state === 'ERROR') {
+      log.event('tool.error', { tool: session.tools.get(key) });
+    } else if (
+      step.step_type === 'agent_response' &&
+      step.state === 'DONE' &&
+      step.usage !== undefined
+    ) {
+      session.usages.set(key, agyUsage(step.usage));
+    }
+  } else if (event.event === 'result') {
+    const { status, response, error, usage } = event.result;
+    session.final = agyUsage(usage);
+    if (status === 'SUCCESS') {
+      session.text = response ?? '';
+    } else {
+      session.failure = error ?? status;
+      session.accountError = passingError(session.failure);
+    }
+  }
+}
+
+function agyUsage(usage: AgyUsage): Usage {
+  return {
+    ...emptyUsage(),
+    input: usage.input_tokens,
+    output: usage.output_tokens,
+    cacheRead: usage.cache_read_tokens,
+  };
+}
+
+function agyToolFields(name: string, parameters: unknown, cwd: string): Fields {
+  if (!isRecord(parameters)) {
+    return { tool: name };
+  }
+  const { CommandLine: command, Path: path } = parameters;
+  if (typeof command === 'string') {
+    return { tool: name, command };
+  }
+  if (typeof path === 'string') {
+    return { tool: name, path: shortPath(path, cwd) };
+  }
+  return { tool: name };
 }
 
 function totalOf(usage: Usage): Usage {
