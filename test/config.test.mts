@@ -86,6 +86,7 @@ test('a user whose config file sets only the commands gets the defaults', async 
   assert.equal(config.maxCommitFixes, 10);
   assert.equal(config.concurrency, 1);
   assert.equal(config.huntCap, 1);
+  assert.equal(config.huntSeverity, 'medium');
   assert.equal(config.agentTimeoutMinutes, 30);
   assert.equal(config.setupTimeoutMinutes, 15);
   assert.equal(config.commandTimeoutMinutes, 10);
@@ -358,6 +359,17 @@ test('a user who sets another cli in the config file gets an error that names th
   }
 });
 
+test('a user who sets huntSeverity to high, medium or low gets it, and another value gets an error that names the field and the allowed values', async () => {
+  assert.equal((await parse({ huntSeverity: 'high' })).huntSeverity, 'high');
+  assert.equal((await parse({ huntSeverity: 'medium' })).huntSeverity, 'medium');
+  assert.equal((await parse({ huntSeverity: 'low' })).huntSeverity, 'low');
+  for (const huntSeverity of ['critical', 'High', '', 1, null]) {
+    await assert.rejects(parse({ huntSeverity }), {
+      message: `${CONFIG_FILE}: huntSeverity must be high, medium or low.`,
+    });
+  }
+});
+
 const SET_FILE = {
   commands: COMMANDS,
   concurrency: 3,
@@ -394,6 +406,14 @@ test('a user who gets a key sees its value, with the default for a key not in th
   assert.equal(await configValueText(dir, 'models.default'), 'null\n');
   assert.equal(await configValueText(dir, 'commands.test'), `${COMMANDS.test}\n`);
   assert.equal(await configValueText(dir, 'ignoredChecks'), '[\n  "build"\n]\n');
+});
+
+test('a user who gets huntSeverity sees medium by default, and after setting it to high sees high', async () => {
+  const dir = await setRoot();
+  assert.equal(await configValueText(dir, 'huntSeverity'), 'medium\n');
+  await setConfigValue(dir, 'huntSeverity', { kind: 'value', value: 'high' });
+  assert.equal(await configValueText(dir, 'huntSeverity'), 'high\n');
+  assert.deepEqual(await fileOf(dir), { ...SET_FILE, huntSeverity: 'high' });
 });
 
 test('a user who gets no key sees the whole config with the defaults filled in', async () => {

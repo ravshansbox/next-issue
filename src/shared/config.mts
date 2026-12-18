@@ -24,12 +24,17 @@ export const CLIS = ['pi', 'claude', 'codex', 'agy'] as const;
 
 export type Cli = (typeof CLIS)[number];
 
+export const HUNT_SEVERITIES = ['high', 'medium', 'low'] as const;
+
+export type HuntSeverity = (typeof HUNT_SEVERITIES)[number];
+
 export type Config = {
   cli: Cli;
   remote: string;
   issueLimit: number;
   concurrency: number;
   huntCap: number;
+  huntSeverity: HuntSeverity;
   maxCiFixes: number;
   maxCommitFixes: number;
   maxReviewRounds: number;
@@ -73,6 +78,7 @@ const DEFAULTS: Defaults = {
   issueLimit: 100,
   concurrency: 1,
   huntCap: 1,
+  huntSeverity: 'medium',
   maxCiFixes: 5,
   maxCommitFixes: 10,
   maxReviewRounds: 5,
@@ -230,6 +236,9 @@ export function parseConfig(value: unknown): Config {
   if (file.cli !== undefined) {
     config.cli = cliName(file.cli);
   }
+  if (file.huntSeverity !== undefined) {
+    config.huntSeverity = huntSeverity(file.huntSeverity);
+  }
   if (file.remote !== undefined) {
     config.remote = text(file.remote, 'remote', false);
   }
@@ -268,6 +277,14 @@ function cliName(value: unknown): Cli {
   const found = CLIS.find((cli) => cli === value);
   if (found === undefined) {
     throw new Error(`${CONFIG_FILE}: cli must be ${oneOf(CLIS)}.`);
+  }
+  return found;
+}
+
+function huntSeverity(value: unknown): HuntSeverity {
+  const found = HUNT_SEVERITIES.find((severity) => severity === value);
+  if (found === undefined) {
+    throw new Error(`${CONFIG_FILE}: huntSeverity must be ${oneOf(HUNT_SEVERITIES)}.`);
   }
   return found;
 }

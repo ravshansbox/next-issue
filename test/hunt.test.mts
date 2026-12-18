@@ -52,7 +52,10 @@ test('a user who hunts with the old hunt file only in the repository root sees t
   assert.match(prompt, /File only a finding that a user hits in normal use\./);
 });
 
-test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file only high-severity bugs of normal use and to simplify code that an earlier fix added', async (t) => {
+const SEVERITY_LINE =
+  /Start the `## Problem` section with a `Severity: high`, `Severity: medium` or `Severity: low` line\./;
+
+test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file bugs of normal use and to simplify code that an earlier fix added', async (t) => {
   const target = await harness(t);
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
@@ -61,11 +64,44 @@ test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file 
     prompt,
     /Leave out a finding that needs an unusual mix of signals, timings, stops or failures\./,
   );
-  assert.match(
-    prompt,
-    /Start the `## Problem` section with a `Severity: high`, `Severity: medium` or `Severity: low` line, and file only high findings\./,
-  );
   assert.match(prompt, /propose to remove or simplify that code instead of adding another guard/);
+});
+
+test('a user who hunts with no huntSeverity sees the hunter told to start each issue with a Severity line and file medium and high findings, not low ones', async (t) => {
+  const target = await harness(t);
+  await hunt(target.context, 1);
+  const prompt = target.prompts[0]!.prompt;
+  assert.match(prompt, SEVERITY_LINE);
+  assert.match(prompt, /A finding is high when /);
+  assert.match(prompt, /A finding is medium when /);
+  assert.match(prompt, /A finding is low when /);
+  assert.match(prompt, /File only high and medium findings, not low ones\./);
+});
+
+test('a user who sets huntSeverity to high sees the hunter told to file only high findings', async (t) => {
+  const target = await harness(t, { config: { huntSeverity: 'high' } });
+  await hunt(target.context, 1);
+  assert.match(target.prompts[0]!.prompt, /File only high findings\./);
+});
+
+test('a user who sets huntSeverity to low sees the hunter told to file high, medium and low findings', async (t) => {
+  const target = await harness(t, { config: { huntSeverity: 'low' } });
+  await hunt(target.context, 1);
+  assert.match(target.prompts[0]!.prompt, /File high, medium and low findings\./);
+});
+
+test('a user who hunts with .next-issue/hunt.md and huntSeverity high sees the hunter still told the Severity line rule and to file only high findings', async (t) => {
+  const target = await harness(t, { config: { huntSeverity: 'high' } });
+  await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });
+  await writeFile(
+    join(target.context.repo.root, '.next-issue', 'hunt.md'),
+    'Look only at the parser.\n',
+  );
+  await hunt(target.context, 1);
+  const prompt = target.prompts[0]!.prompt;
+  assert.match(prompt, /## Instructions\nLook only at the parser\./);
+  assert.match(prompt, SEVERITY_LINE);
+  assert.match(prompt, /File only high findings\./);
 });
 
 test('a user who hunts with one free place sees the hunter told to file at most one issue with the ready and source labels, in the issue format after a search for duplicates, with each bug reproduced by a failing test and no commit or push', async (t) => {

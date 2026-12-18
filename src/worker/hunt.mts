@@ -86,7 +86,14 @@ export async function hunt(
       cwd,
       prompt: await withNotes(
         context,
-        huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repo),
+        huntPrompt(
+          instructions,
+          config.labels.ready,
+          config.labels.hunt,
+          count,
+          repo,
+          config.huntSeverity,
+        ),
         false,
       ),
       profile: CODING,
