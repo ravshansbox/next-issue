@@ -98,6 +98,6 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
      gh issue edit --repo <repo> <number> --remove-label "<needs-human>" --add-label "<skip>"
      ```
 
-10. After a retry, with or without guidance, tell the user what you did. Run no next-issue command and ask nothing about a run.
+10. After a retry, with or without guidance, tell the user what you did, then run `npx -y next-issue@latest start` once. It starts a run when none is going, and joins a going run, so the issue resumes without waiting for the next scan. Tell the user the outcome of `start`. When `start` fails with `the run is stopping`, the run is stopping, so the issue waits for the next run: report this as the outcome, and do not retry `start`. Ask nothing about a run. After give-up, run no next-issue command, since the issue carries the `<skip>` label and a run would find nothing new.
 
 11. When an issue is left in the list, go back to step 4 for the next one. After the last issue, stop.

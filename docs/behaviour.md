@@ -384,7 +384,7 @@ To drop an issue instead, close it. The next run that finds a saved state for an
 
 ## Skills
 
-The package ships two skills for pi, Claude Code, Codex and `agy`: `create-issue` writes an issue that the worker can claim, and `answer-hand-over` helps you answer a hand-over. `create-issue` starts the run once it files an issue. `answer-hand-over` runs no next-issue command: a watching run picks up a retried issue at its next read of the open issues. Both skills run any next-issue command as `npx -y next-issue@latest <command>`, never from the `PATH`, a global install or a local build. Both skills read `.next-issue/config.json` of the main worktree (the first `worktree` entry of `git worktree list --porcelain`), also when they run in a linked worktree, so `remote` and `labels` hold there too.
+The package ships two skills for pi, Claude Code, Codex and `agy`: `create-issue` writes an issue that the worker can claim, and `answer-hand-over` helps you answer a hand-over. `create-issue` starts the run once it files an issue. `answer-hand-over` runs `npx -y next-issue@latest start` after each retry, with or without guidance, and runs no next-issue command after give-up: a run picks up a retried issue at its next read of the open issues, sooner when `start` starts or joins a run. Both skills run any next-issue command as `npx -y next-issue@latest <command>`, never from the `PATH`, a global install or a local build. Both skills read `.next-issue/config.json` of the main worktree (the first `worktree` entry of `git worktree list --porcelain`), also when they run in a linked worktree, so `remote` and `labels` hold there too.
 
 `npx -y next-issue@latest init` installs them for the project only, in `.claude/skills/`, which Claude Code reads, and `.agents/skills/`, which pi, Codex and `agy` read, of the main worktree of the repository it runs in, also from a linked worktree. The skills read the config of the main worktree, so they belong to the project, not to your user. `init` fails outside a git repository.
 
@@ -407,7 +407,7 @@ Ask Claude to answer a question or a hand-over, or run `/answer-hand-over`. Clau
 3. explains the blocker in plain words;
 4. asks numbered questions, with lettered options and a recommendation, until it knows whether to retry, retry with guidance or give up;
 5. answers on GitHub: Retry swaps the `needsHuman` label for the `ready` label in one `gh issue edit` (with an empty `labels.ready`, it only takes the label off), Retry with guidance posts one comment that does not start with a heading of the harness and then swaps the labels the same way, and Give up takes the label off and adds the `skip` label, which it creates first when the repository lacks it and reuses when it differs only in case;
-6. after a retry, tells you what it did. It runs no next-issue command and asks nothing about a run.
+6. after a retry, tells you what it did, runs `npx -y next-issue@latest start` once and tells you its outcome, so the issue resumes without waiting for the next scan of a watching run; when `start` fails with `the run is stopping`, it reports that as the outcome and does not retry. After give-up it runs no next-issue command.
 
 Claude finds the repository as the `create-issue` skill does and passes `--repo` to every `gh` command but `gh api`, which gets the host instead. It does not fix the code of the issue.
 

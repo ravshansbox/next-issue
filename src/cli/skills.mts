@@ -25,6 +25,7 @@ const LEGACY_SKILL_HASHES = new Set([
   'f497ea4d08da6425b0548d580f19259101c817f5944c467260da4efc2beacd04',
   'dfcc369ad8bb14473195d8e11f32ab5d6308fe1bb2f6f9cedc50a926a8579456',
   '01425eab6db51e79692fe00d8dd0bfb4c90aaa09c49776659fb209e791f9b0ad',
+  'e5766e59d31ce0b3d4aa2f3830b6a1fb247d1aded84dbabf5888eec8f7758e2d',
 ]);
 
 export const PROJECT_SKILL_FOLDERS = SKILL_PARENTS.flatMap((parent) =>
