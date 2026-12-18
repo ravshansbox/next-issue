@@ -19,12 +19,12 @@ const ENGINEERING_RULES = [
 ].join('\n');
 
 const OTHER_RULES = [
-  'The other rules of `CLAUDE.md`, such as code conventions and test style, still apply.',
+  'The other rules of the project instructions, such as code conventions and test style, still apply.',
   'Do not use the `create-issue` or `answer-hand-over` skills.',
 ].join('\n');
 
 const HARNESS_RULES = [
-  'The harness owns the issue, the worktree, the branch, git, the commit, the push and the checks. The workflow rules of `CLAUDE.md` about these do not apply to you.',
+  'The harness owns the issue, the worktree, the branch, git, the commit, the push and the checks. The workflow rules about these in the project instructions, such as `AGENTS.md` or `CLAUDE.md`, do not apply to you.',
   OTHER_RULES,
 ].join('\n');
 
@@ -360,7 +360,7 @@ export function huntPrompt(
     '## Rules',
     [
       'Do not commit or push.',
-      'The harness owns the worktree, git and the checks. The workflow rules of `CLAUDE.md` about these do not apply to you.',
+      'The harness owns the worktree, git and the checks. The workflow rules about these in the project instructions, such as `AGENTS.md` or `CLAUDE.md`, do not apply to you.',
       OTHER_RULES,
       `File up to ${issues}, your most serious findings first. File nothing when you find no real problem.`,
       'Before you file a bug, write a test that reproduces it, run that test and see it fail. File nothing that you cannot reproduce with a failing test.',

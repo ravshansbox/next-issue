@@ -237,7 +237,7 @@ test('the implementer, every fixer kind and the first reviewer are told to keep 
   }
 });
 
-test('each editing and reviewing agent is told that the harness owns the workflow rules of CLAUDE.md', () => {
+test('each editing and reviewing agent is told to follow the project instructions of AGENTS.md or CLAUDE.md except the workflow rules that the harness owns', () => {
   const prompts = [
     implementPrompt(ISSUE, []),
     hookPrompt(ISSUE, [], 'implementer', 'hook output'),
@@ -247,11 +247,11 @@ test('each editing and reviewing agent is told that the harness owns the workflo
   for (const prompt of prompts) {
     assert.match(
       prompt,
-      /The harness owns the issue, the worktree, the branch, git, the commit, the push and the checks\. The workflow rules of `CLAUDE\.md` about these do not apply to you\./,
+      /The harness owns the issue, the worktree, the branch, git, the commit, the push and the checks\. The workflow rules about these in the project instructions, such as `AGENTS\.md` or `CLAUDE\.md`, do not apply to you\./,
     );
     assert.match(
       prompt,
-      /The other rules of `CLAUDE\.md`, such as code conventions and test style, still apply\./,
+      /The other rules of the project instructions, such as code conventions and test style, still apply\./,
     );
   }
 });
@@ -290,15 +290,15 @@ test('the reviewer checks the engineering rules and asks for the evidence of eac
   }
 });
 
-test('the hunter is told that the harness owns the worktree, git and the checks and still files issues with gh', () => {
+test('the hunter is told to follow the project instructions of AGENTS.md or CLAUDE.md except the workflow rules that the harness owns, and still files issues with gh', () => {
   const prompt = huntPrompt(undefined, '', '', 1, REPO);
   assert.match(
     prompt,
-    /The harness owns the worktree, git and the checks\. The workflow rules of `CLAUDE\.md` about these do not apply to you\./,
+    /The harness owns the worktree, git and the checks\. The workflow rules about these in the project instructions, such as `AGENTS\.md` or `CLAUDE\.md`, do not apply to you\./,
   );
   assert.match(
     prompt,
-    /The other rules of `CLAUDE\.md`, such as code conventions and test style, still apply\./,
+    /The other rules of the project instructions, such as code conventions and test style, still apply\./,
   );
   assert.match(prompt, /gh issue create --repo owner\/repo/);
 });
