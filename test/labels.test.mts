@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type CommandRecord, setCommandObserver } from '../src/shared/exec.mts';
-import { ensureLabel, setLabel, staleLabels } from '../src/shared/labels.mts';
+import {
+  ensureLabel,
+  machineLabel,
+  setLabel,
+  setMachineLabel,
+  staleLabels,
+} from '../src/shared/labels.mts';
+import { lines } from '../src/shared/text.mts';
 import { installGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -179,4 +187,60 @@ test('the worker replaces the old status label on an issue with the new one', as
   const repo = { owner: 'acme', name: 'add-works', root: dir };
   await setLabel(repo, 1, 'status:in-review', MANAGED);
   assert.equal(await readFile(join(dir, 'held'), 'utf8'), 'status:in-review\n');
+});
+
+test('the worker derives the machine label from the hostname in lower case', () => {
+  assert.equal(machineLabel('Ravshans-MacBook-Pro.local'), 'machine:ravshans-macbook-pro.local');
+});
+
+async function machineGh(t: TestContext): Promise<string> {
+  const dir = await tempDir();
+  const held = join(dir, 'held');
+  const labels = join(dir, 'labels');
+  await writeFile(held, 'status:todo\nmachine:other-worker\n');
+  await writeFile(labels, 'status:todo\nstatus:in-progress\nstatus:in-review\nstatus:done\n');
+  const script = `#!/bin/sh
+case "$1 $2" in
+  "api --paginate") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
+  "label create") echo "$3" >> "${labels}" ;;
+  "issue view") jq -Rn '{labels: [inputs | {name: .}]}' "${held}" ;;
+  "issue edit")
+    shift 3
+    add=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --remove-label) grep -vx -- "$2" "${held}" > "${held}.new"; mv "${held}.new" "${held}" ;;
+        --add-label) add="$2" ;;
+      esac
+      shift 2
+    done
+    if [ -n "$add" ]; then echo "$add" >> "${held}"; fi ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`;
+  await installGh(t, dir, script);
+  return dir;
+}
+
+test('the worker that claims an issue held by another machine replaces that machine label with its own, created on first use', async (t) => {
+  const dir = await machineGh(t);
+  const repo = { owner: 'acme', name: 'machine', root: dir };
+  await setLabel(repo, 1, 'status:in-progress', MANAGED);
+  await setMachineLabel(repo, 1);
+  const own = `machine:${hostname().toLowerCase()}`;
+  assert.deepEqual(lines(await readFile(join(dir, 'held'), 'utf8')), ['status:in-progress', own]);
+  assert.deepEqual(lines(await readFile(join(dir, 'labels'), 'utf8')).at(-1), own);
+});
+
+test('the worker keeps the machine label when the issue moves on to in-review and done', async (t) => {
+  const dir = await machineGh(t);
+  const repo = { owner: 'acme', name: 'machine-kept', root: dir };
+  await setLabel(repo, 1, 'status:in-progress', MANAGED);
+  await setMachineLabel(repo, 1);
+  await setLabel(repo, 1, 'status:in-review', MANAGED);
+  await setLabel(repo, 1, 'status:done', MANAGED);
+  assert.deepEqual(lines(await readFile(join(dir, 'held'), 'utf8')), [
+    `machine:${hostname().toLowerCase()}`,
+    'status:done',
+  ]);
 });

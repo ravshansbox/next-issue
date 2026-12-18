@@ -1,9 +1,11 @@
+import { hostname } from 'node:os';
 import { asError } from './errors.mts';
 import { gh, ghApi, ghOnce, type Named, names, repoArg, viewJson } from './gh.mts';
 import type { Repo } from './git.mts';
 import { lines } from './text.mts';
 
 const KNOWN_LABELS = new Map<string, Set<string>>();
+const MACHINE_PREFIX = 'machine:';
 
 async function labelsOf(repo: Repo, issue: number): Promise<string[]> {
   const parsed = await viewJson<{ labels: Named[] }>(repo, issue, 'labels');
@@ -39,6 +41,20 @@ export async function setLabel(
   if (stale.length > 0) {
     await gh(repo, [...edit, ...stale.flatMap((name) => ['--remove-label', name])]);
   }
+}
+
+export function machineLabel(host: string): string {
+  return `${MACHINE_PREFIX}${host.toLowerCase()}`;
+}
+
+export async function setMachineLabel(repo: Repo, issue: number): Promise<void> {
+  const own = machineLabel(hostname());
+  const current = await labelsOf(repo, issue);
+  const other = current.filter(
+    (label) =>
+      label.toLowerCase().startsWith(MACHINE_PREFIX) && label.toLowerCase() !== own.toLowerCase(),
+  );
+  await setLabel(repo, issue, own, other);
 }
 
 export async function ensureLabel(repo: Repo, label: string): Promise<void> {

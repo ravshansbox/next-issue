@@ -25,6 +25,7 @@ export async function openJob(
   await log.step('claim', { label: config.labels.inProgress }, async () => {
     await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
     await setStatus(context, issue.number, config.labels.inProgress);
+    await context.ports.setMachineLabel(repo, issue.number);
   });
   await setNativeStatus(context, log, issue.number, 'In progress');
 
