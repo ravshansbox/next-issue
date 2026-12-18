@@ -1,4 +1,4 @@
-import type { Cli } from '../shared/config.mts';
+import type { Cli, HuntSeverity } from '../shared/config.mts';
 import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
 import { type Toggle, onOff } from './switch.mts';
@@ -85,7 +85,7 @@ export function runsMessage(
 
 export function joinRun(
   run: Run,
-  given: { watch?: boolean; hunt?: boolean; cli?: Cli },
+  given: { watch?: boolean; hunt?: boolean; cli?: Cli; huntSeverity?: HuntSeverity },
 ): string | undefined {
   if (run.stoppedByPerson === true) {
     return 'the run is stopping';
@@ -101,6 +101,9 @@ export function joinRun(
   }
   if (given.hunt !== undefined) {
     setHunting(run, given.hunt);
+  }
+  if (given.huntSeverity !== undefined) {
+    run.progress = { ...run.progress, huntSeverity: given.huntSeverity };
   }
   run.lookNow.abort();
   run.lookNow = new AbortController();
@@ -203,12 +206,17 @@ export function switchRefusal(run: Run | undefined, on: boolean): string | undef
   return on && run!.stoppedByPerson === true ? 'the run is stopping' : undefined;
 }
 
-export function setHunting(run: Run, on: boolean): void {
+export function setHunting(run: Run, on: boolean, severity?: HuntSeverity): void {
   if (on) {
     run.watching.set(true);
   }
   run.hunting.set(on);
-  run.progress = { ...run.progress, hunting: on, watching: run.watching.on() };
+  run.progress = {
+    ...run.progress,
+    hunting: on,
+    watching: run.watching.on(),
+    ...(severity === undefined ? {} : { huntSeverity: severity }),
+  };
 }
 
 export function setWatching(run: Run, on: boolean): void {
@@ -241,6 +249,7 @@ export function runControls(run: Run, update: (next: Progress) => void): RunCont
     watching: run.watching,
     lookNow: () => run.lookNow.signal,
     claimCli: () => run.progress.nextCli ?? run.progress.cli,
+    huntSeverity: () => run.progress.huntSeverity,
     onEvent: (record) => {
       if (record['kind'] === 'run.start') {
         run.log = { file: String(record['log']), runId: String(record['runId']) };

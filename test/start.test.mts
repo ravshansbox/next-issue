@@ -1743,3 +1743,80 @@ test('a user who runs start --cli pi while a run started without --cli has not r
   assert.equal(fake.controls().watching.on(), true);
   fake.finish();
 });
+
+test('a user who runs start --hunt-severity high gets the run started hunting at high, and status shows hunt severity: high', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, ['--hunt', 'on', '--hunt-severity', 'high']);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.equal(fake.calls[0]?.args.huntSeverity, 'high');
+  assert.equal(fake.controls().huntSeverity?.(), 'high');
+  const status = cliCommand(t, root, ['status']);
+  assert.equal(await status.exited, 0, status.stderr());
+  assert.match(status.stdout(), /^hunting: on\nhunt severity: high$/m);
+  fake.finish();
+});
+
+test('a user who runs start with --hunt-severity and another value sees an error that names the flag, exit code 1 and no run started', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, ['--hunt-severity', 'critical']);
+  assert.equal(await started.exited, 1);
+  assert.match(started.stderr(), /`--hunt-severity` takes `high`, `medium` or `low`/);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('a user who runs start --hunt-severity low while a run hunting at high is going sees the run switch to low, hunt severity: low in the status and exit code 0', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--hunt', 'on', '--hunt-severity', 'high']);
+  const started = startCommand(t, root, ['--hunt-severity', 'low']);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.match(started.stderr(), /^a run is going already$/m);
+  assert.match(started.stderr(), /^hunting: on\nhunt severity: low$/m);
+  assert.equal(fake.controls().huntSeverity?.(), 'low');
+  assert.equal(fake.calls.length, 1);
+  fake.finish();
+});
+
+test('a user who runs hunt on --severity low with a run going sees the run hunt at low and the severity printed, and a later hunt on keeps low', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--hunt-severity', 'high']);
+  for (const argv of [
+    ['hunt', 'on', '--severity', 'low'],
+    ['hunt', 'on'],
+  ]) {
+    const switched = cliCommand(t, root, argv);
+    assert.equal(await switched.exited, 0, switched.stderr());
+    assert.equal(switched.stdout(), 'watching on, hunting on, hunt severity low\n');
+    assert.equal(fake.controls().hunting?.on(), true);
+    assert.equal(fake.controls().huntSeverity?.(), 'low');
+  }
+  fake.finish();
+});
+
+test('a user who runs hunt on --severity with another value sees an error that names the flag, exit code 1 and the run unchanged', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await goingRun(t, root, ['--hunt-severity', 'high']);
+  const switched = cliCommand(t, root, ['hunt', 'on', '--severity', 'critical']);
+  assert.equal(await switched.exited, 1);
+  assert.match(switched.stderr(), /`--severity` takes `high`, `medium` or `low`/);
+  assert.equal(fake.controls().hunting?.on(), false);
+  assert.equal(fake.controls().huntSeverity?.(), 'high');
+  fake.finish();
+});
+
+test('a user who runs hunt on --severity low while a worker older than next-issue has a run going sees that the worker cannot switch the hunt severity, exit code 1 and hunting still off', async (t) => {
+  const root = await repository(ORIGIN);
+  await olderToggleWorker(t, root, true);
+  const switched = cliCommand(t, root, ['hunt', 'on', '--severity', 'low']);
+  assert.equal(await switched.exited, 1);
+  assert.match(
+    switched.stderr(),
+    /the worker of the going run is older than next-issue, so it cannot switch the hunt severity\. Stop the run, then start it again/,
+  );
+  const status = cliCommand(t, root, ['status']);
+  assert.equal(await status.exited, 0, status.stderr());
+  assert.match(status.stdout(), /^hunting: off$/m);
+});

@@ -86,23 +86,24 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 
 ## Commands and options
 
-| Argument                       | Effect                                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `start`                        | Start a run: claim issues, fix them and push them to the base branch                           |
-| `watch on\|off`                | Switch watching of the going run                                                               |
-| `hunt on\|off`                 | Switch hunting of the going run                                                                |
-| `init`                         | Ask for the commands, write the config file with them and the defaults, and install the skills |
-| `stop`                         | Stop the going run after its current issues                                                    |
-| `status`                       | Show the versions, the going run and the waiting and running issues                            |
-| `logs`                         | Show the latest run log and follow it                                                          |
-| `workers`                      | Show the workers of all your repositories and their runs; works outside a repository           |
-| `get [key]`                    | Print the value of a config key, such as `labels.ready`, or the whole config                   |
-| `set <key> <value>`            | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
-| `--watch on\|off`              | With `start`: read the open issues again after each pass. On by default                        |
-| `--hunt on\|off`               | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli pi\|claude\|codex\|agy` | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
-| `--help`                       | Show the option list                                                                           |
-| `--version`                    | Show the next-issue version                                                                    |
+| Argument                                      | Effect                                                                                         |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `start`                                       | Start a run: claim issues, fix them and push them to the base branch                           |
+| `watch on\|off`                               | Switch watching of the going run                                                               |
+| `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                           |
+| `init`                                        | Ask for the commands, write the config file with them and the defaults, and install the skills |
+| `stop`                                        | Stop the going run after its current issues                                                    |
+| `status`                                      | Show the versions, the going run and the waiting and running issues                            |
+| `logs`                                        | Show the latest run log and follow it                                                          |
+| `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository           |
+| `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |
+| `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
+| `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
+| `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
+| `--cli pi\|claude\|codex\|agy`                | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
+| `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
+| `--help`                                      | Show the option list                                                                           |
+| `--version`                                   | Show the next-issue version                                                                    |
 
 See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
 

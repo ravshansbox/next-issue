@@ -3,6 +3,7 @@ import { rename, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { dirname, join, parse } from 'node:path';
 import type { WebSocketServer } from 'ws';
+import { HUNT_SEVERITIES } from '../shared/config.mts';
 import type { HeldLock } from '../shared/lock.mts';
 import type { ClientMessage, Launch, WorkerMessage } from '../shared/protocol.mts';
 import { isRecord } from '../shared/records.mts';
@@ -28,7 +29,14 @@ function isClientMessage(value: unknown): value is ClientMessage {
   if (value['id'] !== undefined && typeof value['id'] !== 'string') {
     return false;
   }
-  if (value['type'] === 'hunt' || value['type'] === 'watch') {
+  if (value['type'] === 'hunt') {
+    return (
+      typeof value['on'] === 'boolean' &&
+      (value['severity'] === undefined ||
+        HUNT_SEVERITIES.some((severity) => severity === value['severity']))
+    );
+  }
+  if (value['type'] === 'watch') {
     return typeof value['on'] === 'boolean';
   }
   return value['type'] !== 'start' || value['args'] === undefined || isStringArray(value['args']);

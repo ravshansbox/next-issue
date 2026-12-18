@@ -1,6 +1,6 @@
 import type { Args } from '../shared/args.mts';
 import { recordCommands } from './command-records.mts';
-import { type Cli, type Config, loadConfig } from '../shared/config.mts';
+import { type Cli, type Config, type HuntSeverity, loadConfig } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { withDefaultTimeout } from '../shared/exec.mts';
@@ -34,6 +34,7 @@ export type RunControls = {
   watching: Switch;
   lookNow?: () => AbortSignal;
   claimCli?: () => Cli | undefined;
+  huntSeverity?: () => HuntSeverity | undefined;
   beforeClaim?: () => Promise<void>;
   beforeHunt?: () => Promise<void>;
   beforePass?: () => Promise<void>;
@@ -42,7 +43,11 @@ export type RunControls = {
 
 export async function runRepo(root: string, args: Args, controls: RunControls): Promise<number> {
   const loaded = await loadConfig(root, { sortFile: true });
-  const config = { ...loaded, cli: args.cli ?? loaded.cli };
+  const config = {
+    ...loaded,
+    cli: args.cli ?? loaded.cli,
+    huntSeverity: args.huntSeverity ?? loaded.huntSeverity,
+  };
   return withDefaultTimeout(minutesToMs(config.commandTimeoutMinutes), () =>
     runWithConfig(root, args, controls, config),
   );
@@ -158,10 +163,12 @@ async function startRun(
   controls: RunControls,
 ): Promise<Context> {
   const claimCli = (): Cli => controls.claimCli?.() ?? config.cli;
+  const huntSeverity = (): HuntSeverity => controls.huntSeverity?.() ?? config.huntSeverity;
   const base = await defaultBranch(repo);
   recorder.event('run.start', {
     version: await packageVersion(),
     cli: claimCli(),
+    huntSeverity: huntSeverity(),
     repo: slug(repo),
     base,
     log: recorder.logFile,
@@ -175,6 +182,7 @@ async function startRun(
     repo,
     config,
     claimCli,
+    huntSeverity,
     base,
     stopAfterRound: controls.interrupts.afterRound,
     halted: false,

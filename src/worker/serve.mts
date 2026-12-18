@@ -306,7 +306,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       refuse(message(error));
       return;
     }
-    const run = newRun({ ...startProgress(args.hunt), watching: args.watch, cli: args.cli });
+    const run = newRun({
+      ...startProgress(args.hunt),
+      watching: args.watch,
+      cli: args.cli,
+      huntSeverity: args.huntSeverity,
+    });
     lastRun = run;
     runLogFailed = false;
     const update = (next: Progress): void => {
@@ -431,7 +436,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     } else if (value.type === 'stop') {
       stop(socket, refuse, value.root, value.after, value.id);
     } else if (value.type === 'hunt') {
-      toggle(socket, refuse, value.on, setHunting, value.id);
+      toggle(socket, refuse, value.on, (run, on) => setHunting(run, on, value.severity), value.id);
     } else if (value.type === 'watch') {
       toggle(socket, refuse, value.on, setWatching, value.id);
     }
@@ -500,6 +505,9 @@ function resumeArgs(run: Run): string[] {
     '--hunt',
     run.progress.hunting ? 'on' : 'off',
     ...(cli === undefined ? [] : ['--cli', cli]),
+    ...(run.progress.huntSeverity === undefined
+      ? []
+      : ['--hunt-severity', run.progress.huntSeverity]),
   ];
 }
 

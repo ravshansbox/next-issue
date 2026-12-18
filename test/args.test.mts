@@ -254,3 +254,63 @@ test('a user who reads the usage sees get and set with their options', () => {
     /^ {2}set <key> <value>\|--null\|--default\|--append <value>\|--remove <value>/m,
   );
 });
+
+test('a user who passes --hunt-severity high, medium or low to start gets a run with that severity, and with no --hunt-severity gets none', () => {
+  for (const severity of ['high', 'medium', 'low']) {
+    assert.equal(parseArgs(['start', '--hunt-severity', severity]).huntSeverity, severity);
+  }
+  assert.equal(parseArgs(['start']).huntSeverity, undefined);
+});
+
+test('a user who passes --hunt-severity with no value or another value gets an error that names the flag and says it takes high, medium or low', () => {
+  for (const argv of [
+    ['start', '--hunt-severity'],
+    ['start', '--hunt-severity', 'critical'],
+  ]) {
+    assert.throws(
+      () => parseArgs(argv),
+      /^Error: `--hunt-severity` takes `high`, `medium` or `low`$/,
+    );
+  }
+});
+
+test('a user who passes --hunt-severity to another command gets an error that says it belongs to start', () => {
+  for (const argv of [['init'], ['stop'], ['status'], ['logs'], ['hunt', 'on'], ['watch', 'on']]) {
+    assert.throws(
+      () => parseArgs([...argv, '--hunt-severity', 'high']),
+      new RegExp(
+        `^Error: \`${argv[0]}\` does not take \`--hunt-severity\`: it belongs to \`start\`$`,
+      ),
+    );
+  }
+});
+
+test('a user who runs hunt on --severity high, medium or low gets that severity, and hunt on with no --severity gets none', () => {
+  for (const severity of ['high', 'medium', 'low']) {
+    const args = parseArgs(['hunt', 'on', '--severity', severity]);
+    assert.equal(args.command, 'hunt');
+    assert.equal(args.on, true);
+    assert.equal(args.severity, severity);
+  }
+  assert.equal(parseArgs(['hunt', 'on']).severity, undefined);
+});
+
+test('a user who passes --severity with no value or another value gets an error that names the flag and says it takes high, medium or low', () => {
+  for (const argv of [
+    ['hunt', 'on', '--severity'],
+    ['hunt', 'on', '--severity', 'High'],
+  ]) {
+    assert.throws(() => parseArgs(argv), /^Error: `--severity` takes `high`, `medium` or `low`$/);
+  }
+});
+
+test('a user who passes --severity to anything other than hunt on gets an error that says it belongs to hunt on', () => {
+  for (const argv of [['start'], ['hunt', 'off'], ['watch', 'on'], ['stop'], ['status']]) {
+    assert.throws(
+      () => parseArgs([...argv, '--severity', 'high']),
+      new RegExp(
+        `^Error: \`${argv.join(' ')}\` does not take \`--severity\`: it belongs to \`hunt on\`$`,
+      ),
+    );
+  }
+});

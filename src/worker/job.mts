@@ -1,6 +1,6 @@
 import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
 import { failIssue, runStopped } from '../shared/children.mts';
-import { type Cli, type Config, managedLabels } from '../shared/config.mts';
+import { type Cli, type Config, type HuntSeverity, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { readTextIfPresent } from '../shared/files.mts';
@@ -18,6 +18,7 @@ export type Context = {
   repo: Repo;
   config: Config;
   claimCli: () => Cli;
+  huntSeverity: () => HuntSeverity;
   base: string;
   stopAfterRound: () => boolean;
   halted: boolean;

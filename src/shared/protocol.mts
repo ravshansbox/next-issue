@@ -1,4 +1,4 @@
-import type { Cli } from './config.mts';
+import type { Cli, HuntSeverity } from './config.mts';
 import { isRecord } from './records.mts';
 import type { RunSummary } from './summary.mts';
 
@@ -20,6 +20,7 @@ export type Progress = {
   watching?: boolean;
   cli?: Cli;
   nextCli?: Cli;
+  huntSeverity?: HuntSeverity;
   waiting?: number[];
   upgrade?: Upgrade;
   error?: string;
@@ -45,7 +46,7 @@ export type ClientMessage =
       id?: string;
     }
   | { type: 'stop'; root: string; after?: StopPoint; id?: string }
-  | { type: 'hunt'; root: string; on: boolean; id?: string }
+  | { type: 'hunt'; root: string; on: boolean; severity?: HuntSeverity; id?: string }
   | { type: 'watch'; root: string; on: boolean; id?: string };
 
 export type WorkerMessage =
@@ -89,6 +90,7 @@ function isProgress(value: unknown): boolean {
     isOptional(value['watching'], 'boolean') &&
     isOptional(value['cli'], 'string') &&
     isOptional(value['nextCli'], 'string') &&
+    isOptional(value['huntSeverity'], 'string') &&
     (value['waiting'] === undefined ||
       (Array.isArray(value['waiting']) &&
         value['waiting'].every((issue) => typeof issue === 'number'))) &&

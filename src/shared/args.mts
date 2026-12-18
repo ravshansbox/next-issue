@@ -1,5 +1,11 @@
 import { CONFIG_FILE } from './config-fields.mts';
-import { type Cli, CLIS, type ConfigChange } from './config.mts';
+import {
+  type Cli,
+  CLIS,
+  type ConfigChange,
+  HUNT_SEVERITIES,
+  type HuntSeverity,
+} from './config.mts';
 import { oneOf } from './text.mts';
 
 type Command =
@@ -23,7 +29,9 @@ export type Args = {
   watch: boolean;
   hunt: boolean;
   cli?: Cli;
+  huntSeverity?: HuntSeverity;
   on?: boolean;
+  severity?: HuntSeverity;
   key?: string;
   change?: ConfigChange;
 };
@@ -74,8 +82,11 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --hunt on|off   hunt the repository for bugs and file issues alongside the issues, needs watching (default off)
     --cli pi|claude|codex|agy
                     run the agents with pi, Claude Code, Codex CLI or Antigravity CLI for this run (default: cli in ${CONFIG_FILE}, else pi)
+    --hunt-severity high|medium|low
+                    file only hunt findings of this severity or higher for this run (default: huntSeverity in ${CONFIG_FILE})
   watch on|off      switch watching of the going run; off also turns hunting off
-  hunt on|off       switch hunting of the going run; on also turns watching on
+  hunt on|off [--severity high|medium|low]
+                    switch hunting of the going run; on also turns watching on; --severity changes the hunt severity of the run
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
@@ -101,6 +112,12 @@ export function parseArgs(argv: string[]): Args {
   }
   if (args.command !== undefined && args.command !== 'start' && runFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${runFlag}\`: it belongs to \`start\``);
+  }
+  if (args.severity !== undefined && (args.command !== 'hunt' || args.on !== true)) {
+    const command = [args.command, ...(args.on === undefined ? [] : [args.on ? 'on' : 'off'])];
+    throw new Error(
+      `\`${command.join(' ')}\` does not take \`--severity\`: it belongs to \`hunt on\``,
+    );
   }
   if (args.command !== undefined && args.command !== 'set' && changeFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${changeFlag}\`: it belongs to \`set\``);
@@ -137,7 +154,17 @@ function cliValue(value: string | undefined): Cli {
   return found;
 }
 
-type RunFlags = Partial<Record<RunFlag, boolean>> & { cli?: Cli };
+function severityValue(name: string, value: string | undefined): HuntSeverity {
+  const found = HUNT_SEVERITIES.find((severity) => severity === value);
+  if (found === undefined) {
+    throw new Error(
+      `\`${name}\` takes ${oneOf(HUNT_SEVERITIES.map((severity) => `\`${severity}\``))}`,
+    );
+  }
+  return found;
+}
+
+type RunFlags = Partial<Record<RunFlag, boolean>> & { cli?: Cli; huntSeverity?: HuntSeverity };
 
 function readArgs(passed: string[]): {
   args: Args;
@@ -197,6 +224,13 @@ function readArgs(passed: string[]): {
       runFlag ??= arg;
       index += 1;
       given.cli = cliValue(argv[index]);
+    } else if (arg === '--hunt-severity') {
+      runFlag ??= arg;
+      index += 1;
+      given.huntSeverity = severityValue(arg, argv[index]);
+    } else if (arg === '--severity') {
+      index += 1;
+      args.severity = severityValue(arg, argv[index]);
     } else if (RUN_FLAGS.has(arg)) {
       runFlag ??= arg;
       index += 1;
@@ -212,6 +246,9 @@ function readArgs(passed: string[]): {
   args.hunt = given.hunt ?? false;
   if (given.cli !== undefined) {
     args.cli = given.cli;
+  }
+  if (given.huntSeverity !== undefined) {
+    args.huntSeverity = given.huntSeverity;
   }
   return { args, flag, runFlag, changeFlag, changes, given };
 }
@@ -233,6 +270,9 @@ function readStartArgs(argv: string[]): { args: Args; given: RunFlags } {
   }
   if (changeFlag !== undefined) {
     throw new Error(`\`start\` does not take \`${changeFlag}\``);
+  }
+  if (args.severity !== undefined) {
+    throw new Error('`start` does not take `--severity`: it belongs to `hunt on`');
   }
   const refused = OUTPUT_ONLY.find((name) => args[name]);
   if (refused !== undefined) {

@@ -638,6 +638,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     repo,
     config,
     claimCli: () => config.cli,
+    huntSeverity: () => config.huntSeverity,
     base: 'main',
     stopAfterRound: () => pressed,
     halted: false,

@@ -94,7 +94,7 @@ export async function hunt(
           config.labels.hunt,
           count,
           repo,
-          config.huntSeverity,
+          context.huntSeverity(),
         ),
         false,
       ),

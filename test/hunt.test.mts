@@ -94,6 +94,13 @@ test('a user who sets huntSeverity to low sees the hunter told to file high, med
   assert.match(target.prompts[0]!.prompt, /File high, medium and low findings\./);
 });
 
+test('a user whose run hunts at high while huntSeverity is low sees the hunter told to file only high findings', async (t) => {
+  const target = await harness(t, { config: { huntSeverity: 'low' } });
+  target.context.huntSeverity = () => 'high';
+  await hunt(target.context, 1);
+  assert.match(target.prompts[0]!.prompt, /File only high findings\./);
+});
+
 test('a user who hunts with .next-issue/hunt.md and huntSeverity high sees the hunter still told the Severity line and label rules and to file only high findings', async (t) => {
   const target = await harness(t, { config: { huntSeverity: 'high' } });
   await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });

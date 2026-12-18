@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { HuntSeverity } from '../shared/config.mts';
 import { going, isNewer, type Progress, type RunningIssue } from '../shared/protocol.mts';
 import { packageVersion } from '../shared/version.mts';
 import { allOf } from '../shared/text.mts';
@@ -28,11 +29,24 @@ export function cannotSwitch(what: string): Error {
   );
 }
 
-export function switchInWorker(root: string, name: SwitchName, on: boolean): Promise<string> {
+export function switchInWorker(
+  root: string,
+  name: SwitchName,
+  on: boolean,
+  severity?: HuntSeverity,
+): Promise<string> {
   return inWorker(root, async (connection) => {
     const olderWorker = isNewer(await packageVersion(), connection.version);
-    const progress = await switched(connection, root, name, on, olderWorker);
-    return `watching ${onOffText(progress.watching)}, hunting ${onOffText(progress.hunting)}\n`;
+    if (olderWorker && severity !== undefined) {
+      throw cannotSwitch('the hunt severity');
+    }
+    const progress = await switched(connection, root, name, on, olderWorker, severity);
+    const state = [
+      `watching ${onOffText(progress.watching)}`,
+      `hunting ${onOffText(progress.hunting)}`,
+      ...(progress.huntSeverity === undefined ? [] : [`hunt severity ${progress.huntSeverity}`]),
+    ];
+    return `${state.join(', ')}\n`;
   });
 }
 
@@ -61,6 +75,7 @@ export function switched(
   name: SwitchName,
   on: boolean,
   olderWorker = false,
+  severity?: HuntSeverity,
 ): Promise<Progress> {
   const id = randomUUID();
   let sent = false;
@@ -86,7 +101,7 @@ export function switched(
       clearTimeout(timer);
       reject(new Error(CLOSED));
     });
-    connection.send({ type: name, root, on, id });
+    connection.send({ type: name, root, on, id, ...(severity === undefined ? {} : { severity }) });
     sent = true;
   });
 }
@@ -184,6 +199,7 @@ export function runLines(progress: Progress): string[] {
     `state: ${progress.status}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,
+    ...(progress.huntSeverity === undefined ? [] : [`hunt severity: ${progress.huntSeverity}`]),
   ];
   if (progress.upgrade !== undefined) {
     lines.push(`upgrade: stopping for ${progress.upgrade.to}`);

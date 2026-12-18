@@ -72,7 +72,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (args.command === 'watch' || args.command === 'hunt') {
-    await write(process.stdout, await switchInWorker(root, args.command, args.on!));
+    await write(process.stdout, await switchInWorker(root, args.command, args.on!, args.severity));
     return 0;
   }
   if (args.command === 'get') {
