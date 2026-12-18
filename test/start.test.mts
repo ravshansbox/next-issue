@@ -1513,6 +1513,60 @@ test('a user who runs start --watch off while an older worker refuses the start 
   assert.ok(Date.now() - startedAt < 15_000);
 });
 
+async function olderToggleWorker(t: TestContext, root: string, answers: boolean): Promise<void> {
+  const { socketPath } = workerPaths(root);
+  await mkdir(dirname(socketPath), { recursive: true });
+  const progress = { status: 'running', watching: true, hunting: false, issues: [] };
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
+    socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
+    socket.on('message', (data) => {
+      const value = JSON.parse(String(data));
+      if (!answers) {
+        return;
+      }
+      if (value.type === 'hunt') {
+        Object.assign(progress, value.on ? { hunting: true, watching: true } : { hunting: false });
+      } else if (value.type === 'watch') {
+        Object.assign(
+          progress,
+          value.on ? { watching: true } : { watching: false, hunting: false },
+        );
+      } else {
+        return;
+      }
+      socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
+    });
+  });
+}
+
+test('a user who runs hunt or watch while a worker older than request ids has a run going sees the run switch, the new setting printed and exit code 0', async (t) => {
+  const root = await repository(ORIGIN);
+  await olderToggleWorker(t, root, true);
+  for (const [argv, printed] of [
+    [['hunt', 'on'], 'watching on, hunting on\n'],
+    [['hunt', 'off'], 'watching on, hunting off\n'],
+    [['watch', 'off'], 'watching off, hunting off\n'],
+    [['watch', 'on'], 'watching on, hunting off\n'],
+  ] as const) {
+    const switched = cliCommand(t, root, [...argv]);
+    assert.equal(await switched.exited, 0, switched.stderr());
+    assert.equal(switched.stdout(), printed);
+  }
+});
+
+test('a user who runs hunt on while an older worker never answers the switch sees the worker did not answer and exit code 1', async (t) => {
+  const root = await repository(ORIGIN);
+  await olderToggleWorker(t, root, false);
+  const switched = cliCommand(t, root, ['hunt', 'on']);
+  assert.equal(await switched.exited, 1);
+  assert.equal(switched.stdout(), '');
+  assert.match(switched.stderr(), /^the next-issue worker did not answer$/m);
+});
+
 test('a user who runs stop while the run stops for an upgrade with no issue held and no hunt going sees that it is stopping and will not start again', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();

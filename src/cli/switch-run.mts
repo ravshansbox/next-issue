@@ -30,10 +30,8 @@ export function cannotSwitch(what: string): Error {
 
 export function switchInWorker(root: string, name: SwitchName, on: boolean): Promise<string> {
   return inWorker(root, async (connection) => {
-    if (isNewer(await packageVersion(), connection.version)) {
-      throw cannotSwitch(FIELDS[name]);
-    }
-    const progress = await switched(connection, root, name, on);
+    const olderWorker = isNewer(await packageVersion(), connection.version);
+    const progress = await switched(connection, root, name, on, olderWorker);
     return `watching ${onOffText(progress.watching)}, hunting ${onOffText(progress.hunting)}\n`;
   });
 }
