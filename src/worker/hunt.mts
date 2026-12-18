@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CODING } from './agents.mts';
 import { parseIssues } from './agent-reply.mts';
+import { HUNT_SEVERITIES } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
@@ -75,7 +76,8 @@ export async function hunt(
   const cli = context.claimCli();
   return recorder.step('hunt', {}, async () => {
     const { path: cwd } = await worktree;
-    for (const label of [config.labels.ready, config.labels.hunt]) {
+    const severityLabels = HUNT_SEVERITIES.map((severity) => `severity:${severity}`);
+    for (const label of [config.labels.ready, config.labels.hunt, ...severityLabels]) {
       if (label.length > 0) {
         await ports.ensureLabel(repo, label);
       }

@@ -55,6 +55,9 @@ test('a user who hunts with the old hunt file only in the repository root sees t
 const SEVERITY_LINE =
   /Start the `## Problem` section with a `Severity: high`, `Severity: medium` or `Severity: low` line\./;
 
+const SEVERITY_LABEL =
+  /Add the one `severity:high`, `severity:medium` or `severity:low` label that matches the `Severity:` line of the issue, such as `--label "severity:high"`\./;
+
 test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file bugs of normal use and to simplify code that an earlier fix added', async (t) => {
   const target = await harness(t);
   await hunt(target.context, 1);
@@ -72,6 +75,7 @@ test('a user who hunts with no huntSeverity sees the hunter told to start each i
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
   assert.match(prompt, SEVERITY_LINE);
+  assert.match(prompt, SEVERITY_LABEL);
   assert.match(prompt, /A finding is high when /);
   assert.match(prompt, /A finding is medium when /);
   assert.match(prompt, /A finding is low when /);
@@ -90,7 +94,7 @@ test('a user who sets huntSeverity to low sees the hunter told to file high, med
   assert.match(target.prompts[0]!.prompt, /File high, medium and low findings\./);
 });
 
-test('a user who hunts with .next-issue/hunt.md and huntSeverity high sees the hunter still told the Severity line rule and to file only high findings', async (t) => {
+test('a user who hunts with .next-issue/hunt.md and huntSeverity high sees the hunter still told the Severity line and label rules and to file only high findings', async (t) => {
   const target = await harness(t, { config: { huntSeverity: 'high' } });
   await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });
   await writeFile(
@@ -101,6 +105,7 @@ test('a user who hunts with .next-issue/hunt.md and huntSeverity high sees the h
   const prompt = target.prompts[0]!.prompt;
   assert.match(prompt, /## Instructions\nLook only at the parser\./);
   assert.match(prompt, SEVERITY_LINE);
+  assert.match(prompt, SEVERITY_LABEL);
   assert.match(prompt, /File only high findings\./);
 });
 
@@ -133,7 +138,7 @@ test('a user who hunts sees the hunter told to write the approach it chose under
   );
 });
 
-test('a user who hunts in a repository without the ready label sees the harness create the ready and source labels before the hunter runs', async (t) => {
+test('a user who hunts in a repository without the ready label sees the harness create the ready, source and severity labels before the hunter runs', async (t) => {
   const target = await harness(t);
   const order: string[] = [];
   const ports = target.context.ports;
@@ -146,7 +151,14 @@ test('a user who hunts in a repository without the ready label sees the harness 
     return runAgent(recorder, request);
   };
   await hunt(target.context, 1);
-  assert.deepEqual(order, ['ensure status:todo', 'ensure source:hunt', 'hunter']);
+  assert.deepEqual(order, [
+    'ensure status:todo',
+    'ensure source:hunt',
+    'ensure severity:high',
+    'ensure severity:medium',
+    'ensure severity:low',
+    'hunter',
+  ]);
 });
 
 test('a user whose hunter files an issue sees the watch claim it with no person adding a label', async (t) => {
@@ -186,7 +198,7 @@ test('a user whose labels.hunt holds a double quote and a dollar sees the hunter
   assert.ok(target.prompts[0]!.prompt.includes('--label "say \\"hi\\" \\$HOME"'));
 });
 
-test('a user who sets an empty labels.ready sees the hunter add only the source label, and the harness create only that label', async (t) => {
+test('a user who sets an empty labels.ready sees the hunter add only the source label, and the harness create that label and the severity labels', async (t) => {
   const defaults = await harness(t);
   const target = await harness(t, {
     config: { labels: { ...defaults.context.config.labels, ready: '' } },
@@ -196,7 +208,7 @@ test('a user who sets an empty labels.ready sees the hunter add only the source 
     ensured.push(label);
   };
   await hunt(target.context, 1);
-  assert.deepEqual(ensured, ['source:hunt']);
+  assert.deepEqual(ensured, ['source:hunt', 'severity:high', 'severity:medium', 'severity:low']);
   assert.match(
     target.prompts[0]!.prompt,
     /gh issue create --repo acme\/tool --label "source:hunt" --title/,
@@ -709,7 +721,10 @@ test('a user whose repository holds the ready and hunt labels in another case se
   assert.equal(await hunter(target.context).hunt(1), true);
   assert.equal(target.prompts.length, 1);
   assert.ok(!target.events.some((record) => record.kind === 'hunt.error'));
-  assert.equal(await readFile(file, 'utf8'), 'Status:Todo\nSource:Hunt\n');
+  assert.equal(
+    await readFile(file, 'utf8'),
+    'Status:Todo\nSource:Hunt\nseverity:high\nseverity:medium\nseverity:low\n',
+  );
 });
 
 test('a user whose repository holds over 1,000 labels, with the ready and hunt labels last, sees the hunter run and file an issue, with no hunt.error event', async (t) => {
@@ -741,7 +756,10 @@ test('a user who deletes the ready and hunt labels after the harness read the la
     return runAgent(...args);
   };
   assert.equal(await hunter(target.context).hunt(1), true);
-  assert.equal(labelsAtHunt, 'status:todo\nsource:hunt\n');
+  assert.equal(
+    labelsAtHunt,
+    'status:todo\nsource:hunt\nseverity:high\nseverity:medium\nseverity:low\n',
+  );
   assert.ok(!target.events.some((record) => record.kind === 'hunt.error'));
 });
 
