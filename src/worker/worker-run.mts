@@ -99,11 +99,8 @@ export function joinRun(
   if (given.watch !== undefined) {
     setWatching(run, given.watch);
   }
-  if (given.hunt !== undefined) {
-    setHunting(run, given.hunt);
-  }
-  if (given.huntSeverity !== undefined) {
-    run.progress = { ...run.progress, huntSeverity: given.huntSeverity };
+  if (given.hunt !== undefined || given.huntSeverity !== undefined) {
+    setHunting(run, given.hunt ?? run.hunting.on(), given.huntSeverity);
   }
   run.lookNow.abort();
   run.lookNow = new AbortController();
@@ -210,13 +207,14 @@ export function setHunting(run: Run, on: boolean, severity?: HuntSeverity): void
   if (on) {
     run.watching.set(true);
   }
-  run.hunting.set(on);
+  const severityChanged = severity !== undefined && severity !== run.progress.huntSeverity;
   run.progress = {
     ...run.progress,
     hunting: on,
     watching: run.watching.on(),
     ...(severity === undefined ? {} : { huntSeverity: severity }),
   };
+  run.hunting.set(on, on && severityChanged);
 }
 
 export function setWatching(run: Run, on: boolean): void {

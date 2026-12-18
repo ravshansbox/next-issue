@@ -3,7 +3,7 @@ export type Switch = {
   changed: () => AbortSignal;
 };
 
-export type Toggle = Switch & { set: (on: boolean) => void };
+export type Toggle = Switch & { set: (on: boolean, notifyIfUnchanged?: boolean) => void };
 
 export function onOff(initial: boolean): Toggle {
   let on = initial;
@@ -11,8 +11,8 @@ export function onOff(initial: boolean): Toggle {
   return {
     on: () => on,
     changed: () => controller.signal,
-    set: (next) => {
-      if (next === on) {
+    set: (next, notifyIfUnchanged = false) => {
+      if (next === on && !notifyIfUnchanged) {
         return;
       }
       on = next;
