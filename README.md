@@ -1,6 +1,6 @@
 # next-issue
 
-A small harness that works through the open issues of a GitHub repository with the pi, Claude Code, Codex or Antigravity CLI you have installed. Run it inside a git repository.
+A small harness that works through the open issues of a GitHub repository with the pi, Claude Code or Codex CLI you have installed. Run it inside a git repository.
 
 ## Overview
 
@@ -32,7 +32,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`, or Antigravity CLI, logged in, with `cli` set to `agy`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
@@ -56,33 +56,33 @@ npx -y next-issue@latest init
 
 It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests `<pm> install` for `setup` and `<pm> run <name>` for `format`, `typecheck`, `lint` and `test` when the script is there), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. To read or change one key, use `get` and `set`. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
 
-| Field                   | Default         | Effect                                                                                             |
-| ----------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                                       |
-| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                                             |
-| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                                           |
-| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                              |
-| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                                  |
-| `cli`                   | `pi`            | What runs the agents: `pi`, `claude` (Claude Code), `codex` (Codex CLI) or `agy` (Antigravity CLI) |
-| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `test`                               |
-| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                                            |
-| `concurrency`           | `1`             | The most issues that an agent works on at the same time                                            |
-| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                                             |
-| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                                        |
-| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts                                    |
-| `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files                              |
-| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                                               |
-| `issueLimit`            | `100`           | The most open issues to read, oldest first                                                         |
-| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                                       |
-| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`                        |
-| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                                          |
-| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                               |
-| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                               |
-| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                             |
-| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                                                 |
-| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                            |
-| `remote`                | `origin`        | The git remote for the repository and the branches                                                 |
-| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                                    |
+| Field                   | Default         | Effect                                                                      |
+| ----------------------- | --------------- | --------------------------------------------------------------------------- |
+| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                |
+| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                      |
+| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                    |
+| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                       |
+| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                           |
+| `cli`                   | `pi`            | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)   |
+| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `test`        |
+| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                     |
+| `concurrency`           | `1`             | The most issues that an agent works on at the same time                     |
+| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                      |
+| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                 |
+| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts             |
+| `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files       |
+| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                        |
+| `issueLimit`            | `100`           | The most open issues to read, oldest first                                  |
+| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                |
+| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"` |
+| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                   |
+| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                        |
+| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped        |
+| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                      |
+| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                          |
+| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                     |
+| `remote`                | `origin`        | The git remote for the repository and the branches                          |
+| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                             |
 
 ## Commands and options
 
@@ -100,7 +100,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
 | `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli pi\|claude\|codex\|agy`                | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
+| `--cli pi\|claude\|codex`                     | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
 | `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
 | `--help`                                      | Show the option list                                                                           |
 | `--version`                                   | Show the next-issue version                                                                    |

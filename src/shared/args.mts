@@ -80,8 +80,8 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   start             start a run: claim issues, fix them and push them to the base branch
     --watch on|off  on: read the issues again after each pass; off: do one pass and end (default on)
     --hunt on|off   hunt the repository for bugs and file issues alongside the issues, needs watching (default off)
-    --cli pi|claude|codex|agy
-                    run the agents with pi, Claude Code, Codex CLI or Antigravity CLI for this run (default: cli in ${CONFIG_FILE}, else pi)
+    --cli pi|claude|codex
+                    run the agents with pi, Claude Code or Codex CLI for this run (default: cli in ${CONFIG_FILE}, else pi)
     --hunt-severity high|medium|low
                     file only hunt findings of this severity or higher for this run (default: huntSeverity in ${CONFIG_FILE})
   watch on|off      switch watching of the going run; off also turns hunting off

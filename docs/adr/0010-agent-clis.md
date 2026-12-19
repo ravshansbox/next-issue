@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Replaces ADR 1.
+Accepted. Replaces ADR 1. Amended by [ADR 14](0014-remove-antigravity-cli.md).
 
 ## Context
 

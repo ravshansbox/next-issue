@@ -343,18 +343,17 @@ test('a user who runs init finds the keys of the config file sorted at every lev
   ]);
 });
 
-test('a user with no cli in the config file gets the CLI pi, and one who sets pi, claude, codex or agy gets that CLI', async () => {
+test('a user with no cli in the config file gets the CLI pi, and one who sets pi, claude or codex gets that CLI', async () => {
   assert.equal((await parse({})).cli, 'pi');
   assert.equal((await parse({ cli: 'claude' })).cli, 'claude');
   assert.equal((await parse({ cli: 'pi' })).cli, 'pi');
   assert.equal((await parse({ cli: 'codex' })).cli, 'codex');
-  assert.equal((await parse({ cli: 'agy' })).cli, 'agy');
 });
 
 test('a user who sets another cli in the config file gets an error that names the allowed values', async () => {
-  for (const cli of ['gemini', '', 1, null]) {
+  for (const cli of ['gemini', 'agy', '', 1, null]) {
     await assert.rejects(parse({ cli }), {
-      message: `${CONFIG_FILE}: cli must be pi, claude, codex or agy.`,
+      message: `${CONFIG_FILE}: cli must be pi, claude or codex.`,
     });
   }
 });
