@@ -47,14 +47,16 @@ export function machineLabel(host: string): string {
   return `${MACHINE_PREFIX}${host.toLowerCase()}`;
 }
 
-export async function setMachineLabel(repo: Repo, issue: number): Promise<void> {
+export function hasForeignMachineLabel(labels: string[]): boolean {
   const own = machineLabel(hostname());
-  const current = await labelsOf(repo, issue);
-  const other = current.filter(
-    (label) =>
-      label.toLowerCase().startsWith(MACHINE_PREFIX) && label.toLowerCase() !== own.toLowerCase(),
-  );
-  await setLabel(repo, issue, own, other);
+  return labels.some((label) => {
+    const name = label.toLowerCase();
+    return name.startsWith(MACHINE_PREFIX) && name !== own;
+  });
+}
+
+export async function setMachineLabel(repo: Repo, issue: number): Promise<void> {
+  await setLabel(repo, issue, machineLabel(hostname()), []);
 }
 
 export async function ensureLabel(repo: Repo, label: string): Promise<void> {

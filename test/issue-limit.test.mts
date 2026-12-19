@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { hostname } from 'node:os';
 import { test, type TestContext } from 'node:test';
-import type { Issue } from '../src/shared/github.mts';
+import type { Issue, IssueSearchStart } from '../src/shared/github.mts';
 import { hunter } from '../src/worker/hunt.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
@@ -27,17 +28,28 @@ const HAND_OVER_NOTE = {
   body: '### next-issue · Hand-over: needs help\n\nNo fix commit.',
 };
 
-function search(issues: Issue[]): Ports['openIssues'] {
-  return async (_repo, limit, labels, without = [], every = []) =>
+function search(issues: Issue[]) {
+  return async (
+    _repo: Parameters<Ports['openIssues']>[0],
+    limit: number,
+    labels: string[],
+    without: string[] = [],
+    every: string[] = [],
+    _blocked?: boolean,
+    created?: IssueSearchStart,
+  ) =>
     issues
       .filter(
         (issue) =>
+          (created === undefined ||
+            issue.createdAt > created.at ||
+            (!created.exclusive && issue.createdAt === created.at)) &&
           (labels.length === 0 || labels.some((label) => issue.labels.includes(label))) &&
           every.every((label) => issue.labels.includes(label)) &&
           !without.some((label) => issue.labels.includes(label)),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(0, limit);
+      .slice(0, Math.min(limit, 1_000));
 }
 
 async function limited(t: TestContext, open: Issue[], plan: Plan = {}): Promise<Harness> {
@@ -100,6 +112,62 @@ test('a user who hunts with given-up and waiting issues filling the issue limit 
   assert.deepEqual(
     ready.map((issue) => issue.number),
     [7],
+  );
+});
+
+const FOREIGN: Issue = {
+  ...ISSUE,
+  number: 3,
+  createdAt: '2025-12-01T00:00:00Z',
+  labels: [...ISSUE.labels, `machine:${hostname()}-other`],
+};
+
+test('the worker claims a newer ready issue when an older foreign issue fills the search limit', async (t) => {
+  const target = await limited(t, [FOREIGN, ISSUE], { config: { issueLimit: 1 } });
+  assert.deepEqual(await outcomes(target), [[ISSUE.number, 'done']]);
+});
+
+test('the worker claims an answered hand-over when an older foreign hand-over fills the search limit', async (t) => {
+  const waiting = { ...WAITING, labels: [...ISSUE.labels, 'status:needs-human'] };
+  const foreign = { ...FOREIGN, labels: [...FOREIGN.labels, 'status:needs-human'] };
+  const target = await limited(t, [foreign, waiting], {
+    config: { issueLimit: 1 },
+    thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+    writers: ['owner', 'bot'],
+  });
+  assert.deepEqual(await outcomes(target), [[waiting.number, 'done']]);
+});
+
+for (const handOver of [false, true]) {
+  const candidate = handOver ? 'an answered hand-over' : 'a ready issue';
+  test(`the worker claims ${candidate} beyond GitHub's search cap`, async (t) => {
+    const extraLabels = handOver ? ['status:needs-human'] : [];
+    const eligible = {
+      ...ISSUE,
+      createdAt: WAITING.createdAt,
+      labels: [...ISSUE.labels, ...extraLabels],
+    };
+    const foreign = Array.from({ length: 1_000 }, (_, index) => ({
+      ...FOREIGN,
+      number: 100 + index,
+      createdAt: handOver && index === 999 ? eligible.createdAt : FOREIGN.createdAt,
+      labels: [...FOREIGN.labels, ...extraLabels],
+    }));
+    const target = await limited(t, [...foreign, eligible], {
+      config: { issueLimit: 1 },
+      thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+      writers: ['owner', 'bot'],
+    });
+    assert.deepEqual(await outcomes(target), [[eligible.number, 'done']]);
+  });
+}
+
+test('the hunter excludes foreign ready issues from the count that limits hunting', async (t) => {
+  const target = await limited(t, [FOREIGN], { config: { issueLimit: 1, huntCap: 1 } });
+  target.context.ports.openBlockers = async () => [];
+  assert.deepEqual(
+    (await hunter(target.context).ready(new Set(), new Set())).map((issue) => issue.number),
+    [],
   );
 });
 

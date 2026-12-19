@@ -2,7 +2,7 @@ import type { Config } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
 import type { Context } from './job.mts';
-import { hasLabel } from '../shared/labels.mts';
+import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
 import { listedIssues, waitingIssues } from './skip.mts';
 import { type IssueState, readState, savedIssues, writeState } from '../shared/state.mts';
 import { blocksLanding, heldOnBase } from './unsettled.mts';
@@ -27,7 +27,7 @@ export async function pendingIssues(context: Context): Promise<Issue[]> {
       continue;
     }
     const { open, issue } = await savedIssue(context, number, state);
-    if (issue === undefined) {
+    if (issue === undefined || hasForeignMachineLabel(issue.labels)) {
       continue;
     }
     if (open) {

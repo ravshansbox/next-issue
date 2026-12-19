@@ -67,6 +67,8 @@ function blockedFilter(blocked: boolean | undefined): string {
   return blocked ? ' is:blocked' : ' -is:blocked';
 }
 
+export type IssueSearchStart = { at: string; exclusive?: boolean };
+
 export async function openIssues(
   repo: Repo,
   limit: number,
@@ -74,14 +76,17 @@ export async function openIssues(
   without: string[] = [],
   every: string[] = [],
   blocked?: boolean,
+  created?: IssueSearchStart,
 ): Promise<Issue[]> {
+  const comparison = created?.exclusive ? '>' : '>=';
+  const dateFilter = created === undefined ? '' : ` created:${comparison}${created.at}`;
   const parsed = await ghJson<RawIssue[]>(repo, [
     'issue',
     'list',
     '--state',
     'open',
     '--search',
-    `sort:created-asc${labelFilter(labels, without, every)}${blockedFilter(blocked)}`,
+    `sort:created-asc${labelFilter(labels, without, every)}${blockedFilter(blocked)}${dateFilter}`,
     '--limit',
     String(limit),
     '--json',

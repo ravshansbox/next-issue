@@ -15,11 +15,12 @@ import {
 import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
 import type { Context, Run } from './job.mts';
+import type { IssueResult } from './loop.mts';
 import type { Recorder } from './observe.mts';
 import { openJob } from './open-job.mts';
 import { reviewRound, settleReview } from './review.mts';
-import { closedReport, skipReport, unclaimedError } from './skip.mts';
-import { hasLabel } from '../shared/labels.mts';
+import { closedReport, silentSkip, skipReport, unclaimedError } from './skip.mts';
+import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
 import {
   type IssueState,
   type PendingHandOver,
@@ -32,7 +33,7 @@ import { beforeBaseSettled } from './unsettled.mts';
 import type { Slot } from './slots.mts';
 import { setUp } from './worktree-setup.mts';
 
-export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueReport> {
+export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueResult> {
   return withIssueScope(() => processInScope(context, issue, slot));
 }
 
@@ -40,7 +41,10 @@ async function processInScope(
   context: Context,
   issue: Issue,
   slot: Slot | undefined,
-): Promise<IssueReport> {
+): Promise<IssueResult> {
+  if (hasForeignMachineLabel(issue.labels)) {
+    return silentSkip(issue);
+  }
   const { repo } = context;
   const started = Date.now();
   const log = context.recorder.scope({ issue: issue.number });
@@ -55,10 +59,9 @@ async function processInScope(
   if (issue.closed === true && !closing) {
     return dropClosed(context, log, issue, saved);
   }
-  const skip = closing
-    ? undefined
-    : ((await skipReport(context, log, issue, saved, started)) ??
-      (await closedReport(context, log, issue, saved, started)));
+  const skip =
+    (closing ? undefined : await skipReport(context, log, issue, saved, started)) ??
+    (await closedReport(context, log, issue, saved, started, closing));
   if (skip !== undefined) {
     return skip;
   }

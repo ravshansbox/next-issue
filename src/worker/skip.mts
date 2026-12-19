@@ -3,11 +3,12 @@ import { runStopped } from '../shared/children.mts';
 import { elapsedMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import type { Repo } from '../shared/git.mts';
-import type { Issue } from '../shared/github.mts';
+import type { Issue, IssueSearchStart } from '../shared/github.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { dropClosed, stopNow } from './handover.mts';
 import type { Context } from './job.mts';
-import { hasLabel } from '../shared/labels.mts';
+import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
+import type { IssueResult } from './loop.mts';
 import type { Recorder } from './observe.mts';
 import type { Ports } from './ports.mts';
 import { heldByPerson, type IssueState, writeState } from '../shared/state.mts';
@@ -24,16 +25,19 @@ export async function listedIssues(
 ): Promise<Issue[]> {
   const { ready, needsHuman, skip } = config.labels;
   const search = (blocked: boolean) =>
-    ready.length === 0
-      ? ports.openIssues(repo, config.issueLimit, [], [], [], blocked)
-      : ports.openIssues(
-          repo,
-          config.issueLimit,
-          [ready, ...labels],
-          [needsHuman, skip],
-          [],
-          blocked,
-        );
+    machineEligibleIssues(config.issueLimit, (limit, created) =>
+      ready.length === 0
+        ? ports.openIssues(repo, limit, [], [], [], blocked, created)
+        : ports.openIssues(
+            repo,
+            limit,
+            [ready, ...labels],
+            [needsHuman, skip],
+            [],
+            blocked,
+            created,
+          ),
+    );
   const issues = new Map<number, Issue>();
   for (const issue of [...(await search(false)), ...(await search(true))]) {
     issues.set(issue.number, issue);
@@ -50,7 +54,37 @@ export function waitingIssues(
   if (ready.length === 0) {
     return Promise.resolve([]);
   }
-  return ports.openIssues(repo, config.issueLimit, [needsHuman], [skip], [ready]);
+  return machineEligibleIssues(config.issueLimit, (limit, created) =>
+    ports.openIssues(repo, limit, [needsHuman], [skip], [ready], undefined, created),
+  );
+}
+
+const SEARCH_CAP = 1_000;
+
+async function machineEligibleIssues(
+  limit: number,
+  search: (limit: number, created?: IssueSearchStart) => Promise<Issue[]>,
+): Promise<Issue[]> {
+  const eligible = new Map<number, Issue>();
+  let searchLimit = Math.min(limit, SEARCH_CAP);
+  let created: IssueSearchStart | undefined;
+  while (true) {
+    const found = await search(searchLimit, created);
+    for (const issue of found) {
+      if (!hasForeignMachineLabel(issue.labels)) {
+        eligible.set(issue.number, issue);
+      }
+    }
+    const last = found.at(-1);
+    if (eligible.size >= limit || found.length < searchLimit || last === undefined) {
+      return [...eligible.values()].slice(0, limit);
+    }
+    if (searchLimit < SEARCH_CAP) {
+      searchLimit = Math.min(searchLimit * 2, SEARCH_CAP);
+    } else {
+      created = { at: last.createdAt, exclusive: created?.at === last.createdAt };
+    }
+  }
 }
 
 export function skipReason(
@@ -126,12 +160,19 @@ export async function closedReport(
   issue: Issue,
   saved: IssueState | undefined,
   started: number,
-): Promise<IssueReport | undefined> {
+  closing: boolean,
+): Promise<IssueResult | undefined> {
   let fresh: Issue & { open: boolean };
   try {
     fresh = await context.ports.viewIssue(context.repo, issue.number);
   } catch (error) {
     return readError(log, issue, saved, error, started);
+  }
+  if (hasForeignMachineLabel(fresh.labels)) {
+    return silentSkip(issue);
+  }
+  if (closing) {
+    return undefined;
   }
   if (!fresh.open) {
     return dropClosed(context, log, issue, saved);
@@ -213,6 +254,10 @@ export function logIssueError(
   const ms = elapsedMs(started);
   log.event('issue.error', { error: reason, ms });
   return { reason, ms };
+}
+
+export function silentSkip(issue: Issue): IssueResult {
+  return { ...skipped(issue), silent: true };
 }
 
 function skipped(issue: Issue): IssueReport {

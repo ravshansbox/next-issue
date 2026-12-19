@@ -197,7 +197,7 @@ async function machineGh(t: TestContext): Promise<string> {
   const dir = await tempDir();
   const held = join(dir, 'held');
   const labels = join(dir, 'labels');
-  await writeFile(held, 'status:todo\nmachine:other-worker\n');
+  await writeFile(held, 'status:todo\n');
   await writeFile(labels, 'status:todo\nstatus:in-progress\nstatus:in-review\nstatus:done\n');
   const script = `#!/bin/sh
 case "$1 $2" in
@@ -222,7 +222,7 @@ esac
   return dir;
 }
 
-test('the worker that claims an issue held by another machine replaces that machine label with its own, created on first use', async (t) => {
+test('the worker that claims an untagged issue adds its own machine label, created on first use', async (t) => {
   const dir = await machineGh(t);
   const repo = { owner: 'acme', name: 'machine', root: dir };
   await setLabel(repo, 1, 'status:in-progress', MANAGED);

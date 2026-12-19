@@ -2,9 +2,11 @@ import type { Issue } from '../shared/github.mts';
 import { type Slot, Slots } from './slots.mts';
 import type { IssueReport } from '../shared/summary.mts';
 
+export type IssueResult = IssueReport & { silent?: true };
+
 export type Loop = {
   issues: () => Promise<Issue[]>;
-  process: (issue: Issue, slot?: Slot) => Promise<IssueReport>;
+  process: (issue: Issue, slot?: Slot) => Promise<IssueResult>;
   stop: () => boolean;
   beforeClaim?: () => Promise<void>;
   concurrency?: number;
@@ -17,7 +19,7 @@ export type LoopResult = {
   crash?: { failure: unknown };
 };
 
-type Settled = { issue: number; slot: Slot; report?: IssueReport; failure?: unknown };
+type Settled = { issue: number; slot: Slot; report?: IssueResult; failure?: unknown };
 
 type Tried = { ended: Set<number>; labels: Map<number, string | undefined>; blocked: Set<number> };
 
@@ -65,6 +67,10 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
       crash ??= { failure };
       claiming = false;
       stopped = false;
+      continue;
+    }
+    if (report.silent === true) {
+      tried.ended.add(issue);
       continue;
     }
     reports.push(report);
