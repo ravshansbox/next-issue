@@ -100,7 +100,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
 | `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli pi\|claude\|codex`                     | With `start`: run with this CLI, whatever the config says; a going run takes it for new issues |
+| `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win |
 | `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
 | `--help`                                      | Show the option list                                                                           |
 | `--version`                                   | Show the next-issue version                                                                    |

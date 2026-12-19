@@ -83,10 +83,8 @@ test('a user whose fixer commits a fix for failed local checks gets a comment on
 test('a user whose hook fixer commits gets a comment on the issue with the linked commit and the summary of the hook fix after the comment of the implementer', async (t) => {
   const target = await harness(t, {
     commits: ['oxlint: x is never used', true],
-    implementerText: [
-      'summary: Adds the flag.\ncommit: feat: add the flag',
-      'summary: Drops the unused x.\ncommit: feat: add the flag',
-    ],
+    implementerText: ['summary: Adds the flag.\ncommit: feat: add the flag'],
+    fixerText: 'summary: Drops the unused x.\ncommit: feat: add the flag',
   });
   assert.equal((await target.run()).outcome, 'done');
   assert.deepEqual(target.comments.slice(0, 2), [

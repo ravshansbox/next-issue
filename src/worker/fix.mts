@@ -295,7 +295,7 @@ async function hookFix(
       : hookPrompt(issue, comments, role, output, job.reply);
   const fix = await refundIfCut(job, 'commitFixes', () =>
     log.step('commit-fix', { role, round: state.commitFixes, limit: config.maxCommitFixes }, () =>
-      runRole(job, role, prompt, CODING),
+      runRole(job, 'fixer', prompt, CODING),
     ),
   );
   return {

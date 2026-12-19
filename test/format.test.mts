@@ -17,12 +17,13 @@ import {
 } from './harness.mts';
 import { pushBase, remoteMain, useGit } from './real-git.mts';
 
-test('an implementer whose work the format command fails on gets the format output, and the harness formats and commits its fix', async (t) => {
+test('a fixer repairing the implementer’s work gets the format output, and the harness formats and commits its fix', async (t) => {
   const target = await harness(t, { formatCodes: [1] });
   const report = await target.run();
   assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'implementer', 'reviewer']);
+  assert.deepEqual(roles(target), ['implementer', 'fixer', 'reviewer']);
   const prompt = target.prompts[1]!.prompt;
+  assert.match(prompt, /^You are the fixer\. The harness could not commit the implementer’s work/m);
   assert.match(prompt, /the format command `npm run format` failed with code 1/);
   assert.match(prompt, /npm run format: syntax error in src\/a\.ts/);
   assert.doesNotMatch(prompt, /git hook/);
@@ -40,14 +41,14 @@ test('a fixer whose work the format command fails on gets the format output, and
   assert.match(target.prompts[3]!.prompt, /the format command `npm run format` failed/);
 });
 
-test('an implementer whose format command runs past formatTimeoutMinutes gets the timeout named in its prompt', async (t) => {
+test('a fixer repairing a format timeout gets the timeout named in its prompt', async (t) => {
   const target = await harness(t, {
     config: { formatTimeoutMinutes: 2 },
     formatCodes: ['timeout'],
   });
   const report = await target.run();
   assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target).slice(0, 2), ['implementer', 'implementer']);
+  assert.deepEqual(roles(target).slice(0, 2), ['implementer', 'fixer']);
   assert.match(
     target.prompts[1]!.prompt,
     /the format command `npm run format` did not finish in 2 minutes/,
@@ -59,7 +60,7 @@ test('the worker hands the issue to a person once maxCommitFixes runs out on wor
   const report = await target.run();
   assert.equal(report.outcome, 'error');
   assert.match(report.reason!, /syntax error in src\/a\.ts/);
-  assert.deepEqual(roles(target), ['implementer', 'implementer']);
+  assert.deepEqual(roles(target), ['implementer', 'fixer']);
   assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
   assert.deepEqual(target.landed, []);
 });

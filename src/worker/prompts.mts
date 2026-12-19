@@ -111,7 +111,7 @@ export function hookPrompt(
   reply: string[] = [],
 ): string {
   return paragraphs([
-    `You are the ${role}. The harness could not commit your work for the issue below, because a git hook failed.`,
+    `You are the fixer. The harness could not commit the ${role}’s work for the issue below, because a git hook failed.`,
     issueBlock(issue, comments),
     `## Hook output\n${untrusted(output)}`,
     replyBlock(reply),
@@ -130,7 +130,7 @@ export function formatPrompt(
   reply: string[] = [],
 ): string {
   return paragraphs([
-    `You are the ${role}. The harness could not commit your work for the issue below, because ${failure}`,
+    `You are the fixer. The harness could not commit the ${role}’s work for the issue below, because ${failure}`,
     issueBlock(issue, comments),
     `## Format output\n${untrusted(output)}`,
     replyBlock(reply),

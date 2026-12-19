@@ -122,8 +122,8 @@ test('a user whose fixer of the failed checks on main fails with an account erro
 test('a user whose commit fix agent fails with an account error in the last allowed try gets the commit fix given back, and the next run runs that commit fix', async (t) => {
   const config = { maxCommitFixes: 1 };
   const first = await harness(t, { config, commits: ['lint fails'] });
-  await failAgent(t, first, { role: 'implementer', call: 2 });
-  await assert.rejects(first.run(), { message: accountError('implementer') });
+  await failAgent(t, first, { role: 'fixer' });
+  await assert.rejects(first.run(), { message: accountError('fixer') });
   assertNoHandOver(first);
   const saved = (await first.state())!;
   assert.equal(saved.commitFixes ?? 0, 0);
@@ -135,7 +135,7 @@ test('a user whose commit fix agent fails with an account error in the last allo
   });
   const report = await next.run();
   assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(next).slice(0, 2), ['implementer', 'implementer']);
+  assert.deepEqual(roles(next).slice(0, 2), ['implementer', 'fixer']);
   assertNoHandOver(next);
 });
 

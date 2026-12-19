@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
-import type { Cli } from '../shared/config.mts';
+import { CLIS, type Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import { hasCode, message } from '../shared/errors.mts';
 import type { Recorder } from './observe.mts';
@@ -249,10 +249,9 @@ type Session = {
 };
 
 export async function runAgent(recorder: Recorder, setting: AgentRequest): Promise<AgentResult> {
-  const { cli } = setting;
+  const { cli, model, thinking } = selectModel(setting.cli, setting.model);
   const engine = ENGINES[cli];
-  const { model, thinking } = splitModel(setting.model, cli, engine.thinkingLevels);
-  const request = { ...setting, model };
+  const request = { ...setting, cli, model };
   if (cli === 'claude') {
     checkModel(request.model);
   }
@@ -411,6 +410,23 @@ function codexArguments(request: AgentRequest, thinking?: string): string[] {
     ...(thinking === undefined ? [] : ['--config', `model_reasoning_effort="${thinking}"`]),
     '-',
   ];
+}
+
+function selectModel(
+  fallback: Cli,
+  setting: string | undefined,
+): { cli: Cli; model?: string; thinking?: string } {
+  if (setting === undefined) {
+    return { cli: fallback };
+  }
+  const firstColon = setting.indexOf(':');
+  const prefix =
+    firstColon < setting.lastIndexOf(':')
+      ? CLIS.find((cli) => cli === setting.slice(0, firstColon))
+      : undefined;
+  const cli = prefix ?? fallback;
+  const model = prefix === undefined ? setting : setting.slice(firstColon + 1);
+  return { cli, ...splitModel(model, cli, ENGINES[cli].thinkingLevels) };
 }
 
 function splitModel(
