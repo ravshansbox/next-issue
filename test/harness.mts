@@ -87,7 +87,7 @@ export type Plan = {
   changedFiles?: string[];
   setupCode?: number;
   setupTimedOut?: boolean;
-  selfCommit?: boolean;
+  selfCommit?: 'implementer' | 'fixer';
   fail?: keyof Ports;
   fixerText?: string | string[];
   implementerText?: string[];
@@ -514,7 +514,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (request.name === 'hunter') {
         return result(plan.hunterText ?? 'Nothing found.\nissue: none');
       }
-      if (plan.selfCommit === true) {
+      if (plan.selfCommit === request.name) {
         head += 1;
       }
       if (request.name === 'fixer' && plan.fixerThrows === true) {

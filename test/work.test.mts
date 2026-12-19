@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { processIssue } from '../src/worker/pipeline.mts';
-import { harness, ISSUE, roles } from './harness.mts';
+import { clones, git } from './clones.mts';
+import { changes, harness, ISSUE, roles } from './harness.mts';
+import { useGit, writeFiles } from './real-git.mts';
 
 test('the worker implements, reviews and finishes a clean issue', async (t) => {
   const target = await harness(t);
@@ -11,6 +15,7 @@ test('the worker implements, reviews and finishes a clean issue', async (t) => {
   assert.equal(report.reviewRounds, 1);
   assert.equal(report.ciFixes, 0);
   assert.deepEqual(roles(target), ['implementer', 'reviewer']);
+  assert.ok(target.pushed.some(({ head }) => head === '1'));
   assert.deepEqual(target.landed, ['2']);
   assert.deepEqual(target.closed, [7]);
   assert.equal(await target.state(), undefined);
@@ -82,9 +87,52 @@ test('the worker starts the worktree of a new issue from the base branch', async
   assert.deepEqual(target.starts, [true]);
 });
 
-test('an agent that commits its own work counts as progress', async (t) => {
-  const target = await harness(t, { commits: [false], selfCommit: true });
-  const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.landed.length, 1);
+test('an implementer that leaves only its own commit gets a hand-over without a push', async (t) => {
+  const target = await harness(t, { commits: [false], selfCommit: 'implementer' });
+  assert.equal((await target.run()).outcome, 'needs-human');
+  assert.deepEqual(target.pushed, []);
+  assert.deepEqual(target.landed, []);
 });
+
+for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
+  test(`the ${role} that changes HEAD gets a hand-over with its commit and edits intact`, async (t) => {
+    const { repo } = await clones();
+    await git(repo.root, 'config', 'user.name', 't');
+    await git(repo.root, 'config', 'user.email', 't@t');
+    const target = await harness(t, { root: repo.root, verdicts: [changes('Fix the count.')] });
+    useGit(target, async () => undefined);
+    const { ports } = target.context;
+    const runAgent = ports.runAgent;
+    let worktree = '';
+    let head = '';
+    let status = '';
+    let pushes = 0;
+    ports.runAgent = async (log, request) => {
+      const result = await runAgent(log, request);
+      if (request.name !== role) {
+        return result;
+      }
+      worktree = request.cwd;
+      pushes = target.pushed.length;
+      await writeFiles(worktree, { 'agent.txt': 'committed\n' });
+      await git(worktree, 'add', '-A');
+      await git(worktree, 'commit', '-qm', 'agent commit');
+      head = await git(worktree, 'rev-parse', 'HEAD');
+      await writeFiles(worktree, { 'agent.txt': 'staged\n' });
+      await git(worktree, 'add', 'agent.txt');
+      await writeFiles(worktree, { 'agent.txt': 'unstaged\n', 'untracked.txt': 'untracked\n' });
+      status = await git(worktree, 'status', '--porcelain');
+      return result;
+    };
+    assert.equal((await target.run()).outcome, 'needs-human');
+    assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
+    assert.ok(target.comments.at(-1)?.includes(`The ${role} changed HEAD`));
+    assert.equal(target.pushed.length, pushes);
+    assert.deepEqual(target.landed, []);
+    assert.equal(await git(worktree, 'rev-parse', 'HEAD'), head);
+    assert.equal(await git(worktree, 'status', '--porcelain'), status);
+    assert.equal(await git(worktree, 'show', ':agent.txt'), 'staged');
+    assert.equal(await readFile(join(worktree, 'agent.txt'), 'utf8'), 'unstaged\n');
+    assert.equal(await readFile(join(worktree, 'untracked.txt'), 'utf8'), 'untracked\n');
+  });
+}

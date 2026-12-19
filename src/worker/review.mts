@@ -5,6 +5,7 @@ import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import {
+  AgentChangedHead,
   ROUND_CONTINUE,
   type Round,
   type Run,
@@ -146,7 +147,7 @@ export async function undoingReview<T>(
   try {
     result = await review();
   } catch (error) {
-    if (!runStopped()) {
+    if (!(error instanceof AgentChangedHead) && !runStopped()) {
       await undoReview(job, before).catch((cleanup: unknown) => {
         job.log.event('review.discard.error', { error: message(cleanup) });
       });

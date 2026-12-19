@@ -68,6 +68,14 @@ export async function withNotes(
   return paragraphs([notesBlock(path, notes, writable, context.config.notesMaxChars), prompt]);
 }
 
+export class AgentChangedHead extends Error {
+  constructor(role: string) {
+    super(
+      `The ${role} changed HEAD. The harness stopped without pushing or changing the worktree.`,
+    );
+  }
+}
+
 export async function runRole(
   job: Run,
   role: 'implementer' | 'reviewer' | 'fixer',
@@ -88,7 +96,11 @@ export async function runRole(
   };
   const took = (await job.slot?.take()) === true;
   try {
+    const before = await ports.revision(job.worktree);
     const result = await ports.runAgent(job.log, request);
+    if (!runStopped() && (await ports.revision(job.worktree)) !== before) {
+      throw new AgentChangedHead(role);
+    }
     context.availableAgentCalls += 1;
     return result;
   } catch (error) {

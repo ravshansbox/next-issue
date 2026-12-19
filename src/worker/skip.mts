@@ -124,7 +124,7 @@ export async function skipReport(
   } catch (error) {
     return readError(log, issue, saved, error, started);
   }
-  const skip = skipReason(issue, context.config, saved !== undefined, answered);
+  const skip = savedSkipReason(issue, context.config, saved, answered);
   if (skip !== undefined) {
     log.event('issue.skip', { title: issue.title, reason: skip });
     if (saved?.halted === true && hasLabel(issue.labels, context.config.labels.skip)) {
@@ -184,7 +184,7 @@ export async function closedReport(
   } catch (error) {
     return readError(log, issue, saved, error, started);
   }
-  const skip = skipReason(fresh, context.config, saved !== undefined, answered);
+  const skip = savedSkipReason(fresh, context.config, saved, answered);
   if (skip === undefined) {
     return undefined;
   }
@@ -204,12 +204,28 @@ async function skippedByWriter(context: Context, issue: Issue): Promise<boolean>
   return login !== undefined && (await ports.canWrite(repo, login));
 }
 
+function needsAnswer(saved: IssueState | undefined): boolean {
+  const pending = saved?.pendingHandOver;
+  return pending?.preserveWorktree === true && pending.labelled !== true;
+}
+
+function savedSkipReason(
+  issue: Issue,
+  config: Config,
+  saved: IssueState | undefined,
+  answered: boolean,
+): Skip | undefined {
+  return needsAnswer(saved) && !answered
+    ? 'stop-label'
+    : skipReason(issue, config, saved !== undefined, answered);
+}
+
 async function hasAnswer(
   context: Context,
   issue: Issue,
   saved: IssueState | undefined,
 ): Promise<boolean> {
-  if (!hasLabel(issue.labels, context.config.labels.needsHuman)) {
+  if (!needsAnswer(saved) && !hasLabel(issue.labels, context.config.labels.needsHuman)) {
     return false;
   }
   if (heldByPerson(saved)) {

@@ -5,7 +5,7 @@ import { PUSH_TRIES } from './git-land.mts';
 import { updateLocalBase } from './local-base.mts';
 import { localChecks } from './local-checks.mts';
 import { escalateAndFinish, finishDone, stop } from './handover.mts';
-import type { Finished, Run } from './job.mts';
+import { AgentChangedHead, type Finished, type Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
 import { message } from '../shared/errors.mts';
@@ -69,7 +69,14 @@ function inLandingLock(job: Run, work: () => Promise<Finished>): Promise<Finishe
     if (job.context.halted) {
       return holdBack(job, 'run halted');
     }
-    return work();
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof AgentChangedHead) || runStopped()) {
+        throw error;
+      }
+      return escalateAndFinish(job, error.message, 'agent changed HEAD', true);
+    }
   });
 }
 

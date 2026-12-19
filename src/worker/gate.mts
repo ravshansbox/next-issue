@@ -6,7 +6,14 @@ import { asError, message } from '../shared/errors.mts';
 import { untrusted } from './prompts.mts';
 import { escalateCheckFix, type Fix, fixRound } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
-import { type Finished, type Gate, GATE_FIXED, GATE_PASSED, type Run } from './job.mts';
+import {
+  AgentChangedHead,
+  type Finished,
+  type Gate,
+  GATE_FIXED,
+  GATE_PASSED,
+  type Run,
+} from './job.mts';
 import { revertOrReport, sentence } from './revert.mts';
 import { writeState } from '../shared/state.mts';
 import { HALT_NOTE } from './unsettled.mts';
@@ -261,7 +268,7 @@ export async function escalateError(
   note: string,
   reason: string,
 ): Promise<Finished> {
-  if (runStopped()) {
+  if (error instanceof AgentChangedHead || runStopped()) {
     throw error;
   }
   const reverted = await revertOrReport(job);

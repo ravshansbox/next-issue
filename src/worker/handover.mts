@@ -15,9 +15,14 @@ import type { IssueReport, Outcome } from '../shared/summary.mts';
 import { COMMENT_CUT, fitComment } from '../shared/text.mts';
 import { blocksLanding, heldOnBase, UnsettledBase } from './unsettled.mts';
 
-export async function escalateAndFinish(job: Run, note: string, reason: string): Promise<Finished> {
-  const reverted = await revertFailedFix(job);
-  if (!job.handedOver) {
+export async function escalateAndFinish(
+  job: Run,
+  note: string,
+  reason: string,
+  preserveWorktree = false,
+): Promise<Finished> {
+  const reverted = preserveWorktree ? '' : await revertFailedFix(job);
+  if (!preserveWorktree && !job.handedOver) {
     await putBackBeforeHandOver(job.context, job.log, job.issue, job.state, job.worktree);
   }
   try {
@@ -28,19 +33,25 @@ export async function escalateAndFinish(job: Run, note: string, reason: string):
       job.state,
       `${note}${savedIn(job.asides)}${reverted}`,
       job.earlierHandOver,
+      preserveWorktree,
     );
   } catch (error) {
-    if (!job.mainBroken || runStopped()) {
+    if ((!preserveWorktree && !job.mainBroken) || runStopped()) {
       throw error;
     }
     const failure = message(error);
     job.log.event('hand-over.error', { reason, error: failure });
     return {
       done: true,
-      report: await finish(job, 'error', `${reason}; the hand-over failed: ${failure}`),
+      report: await finish(
+        job,
+        'error',
+        `${reason}; the hand-over failed: ${failure}`,
+        preserveWorktree,
+      ),
     };
   }
-  return { done: true, report: await finish(job, 'needs-human', reason) };
+  return { done: true, report: await finish(job, 'needs-human', reason, preserveWorktree) };
 }
 
 function savedIn(asides: string[]): string {
@@ -172,10 +183,17 @@ function issueReport(
   };
 }
 
-export async function finish(job: Run, outcome: Outcome, reason?: string): Promise<IssueReport> {
+export async function finish(
+  job: Run,
+  outcome: Outcome,
+  reason?: string,
+  preserveWorktree = false,
+): Promise<IssueReport> {
   const { context, issue, log, branch } = job;
   const { repo } = context;
-  await cleanUp(context, log, issue.number, branch);
+  if (!preserveWorktree) {
+    await cleanUp(context, log, issue.number, branch);
+  }
   if (outcome === 'done') {
     await deleteBranches(context, log, job.state);
     await dropState(repo, issue.number);
@@ -275,15 +293,21 @@ async function handOver(
   state: IssueState,
   reason: string,
   earlier?: PendingHandOver,
+  preserveWorktree = false,
 ): Promise<void> {
   const { repo, ports, config } = context;
-  const first = earlier ?? state.pendingHandOver;
+  const first = preserveWorktree
+    ? { reason, preserveWorktree }
+    : (earlier ?? state.pendingHandOver);
   const keptReason = first?.reason ?? reason;
   log.event('hand-over', { reason: keptReason });
   const { pendingHandOver: _pending, closing: _closing, ...taken } = state;
   let pending: PendingHandOver | undefined = first;
   try {
-    const since = first?.since ?? (await threadEnd(context, issue));
+    const since =
+      first?.since ??
+      (await threadEnd(context, issue)) ??
+      (preserveWorktree ? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined);
     pending = { ...first, reason: keptReason, ...(since === undefined ? {} : { since }) };
     await writeState(repo, { ...taken, pendingHandOver: pending });
     if (config.labels.ready.length > 0) {

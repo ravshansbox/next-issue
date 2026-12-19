@@ -80,7 +80,7 @@ function earlierPending(pending: PendingHandOver | undefined): PendingHandOver |
   if (pending === undefined) {
     return undefined;
   }
-  const { labelled: _labelled, ...earlier } = pending;
+  const { labelled: _labelled, preserveWorktree: _preserveWorktree, ...earlier } = pending;
   return earlier;
 }
 

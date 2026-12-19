@@ -7,6 +7,7 @@ import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts
 import {
   claimedError,
   dropClosed,
+  escalateAndFinish,
   finishClosing,
   putBackBeforeHandOver,
   stop,
@@ -14,7 +15,7 @@ import {
 } from './handover.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
-import type { Context, Run } from './job.mts';
+import { AgentChangedHead, type Context, type Run } from './job.mts';
 import type { IssueResult } from './loop.mts';
 import type { Recorder } from './observe.mts';
 import { openJob } from './open-job.mts';
@@ -114,7 +115,11 @@ async function wasHandedOver(
   if (pending === undefined) {
     return false;
   }
-  if (pending.labelled === true || hasLabel(issue.labels, context.config.labels.needsHuman)) {
+  if (
+    pending.preserveWorktree === true ||
+    pending.labelled === true ||
+    hasLabel(issue.labels, context.config.labels.needsHuman)
+  ) {
     return true;
   }
   if (pending.since !== undefined) {
@@ -162,22 +167,29 @@ async function work(
     return untrusted.report;
   }
 
-  if (state.phase === 'claimed') {
-    const implemented = await implement(job);
-    if (implemented.done) {
-      return implemented.report;
+  try {
+    if (state.phase === 'claimed') {
+      const implemented = await implement(job);
+      if (implemented.done) {
+        return implemented.report;
+      }
     }
-  }
-  if (context.stopAfterRound()) {
-    return stop(job);
-  }
+    if (context.stopAfterRound()) {
+      return stop(job);
+    }
 
-  const reviewing = await enterReview(job);
-  if (reviewing.done) {
-    return reviewing.report;
-  }
+    const reviewing = await enterReview(job);
+    if (reviewing.done) {
+      return reviewing.report;
+    }
 
-  return reviewLoop(job);
+    return await reviewLoop(job);
+  } catch (error) {
+    if (!(error instanceof AgentChangedHead) || runStopped()) {
+      throw error;
+    }
+    return (await escalateAndFinish(job, error.message, 'agent changed HEAD', true)).report;
+  }
 }
 
 async function reviewLoop(job: Run): Promise<IssueReport> {

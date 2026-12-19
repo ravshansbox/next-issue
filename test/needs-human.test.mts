@@ -121,7 +121,6 @@ const ASKED = [
 test('an implementer that asks questions hands the issue to a person with the questions listed in order and nothing committed', async (t) => {
   const target = await harness(t, {
     implementerText: [QUESTIONS],
-    selfCommit: true,
     fresh: ISSUE,
   });
   const report = await target.run();

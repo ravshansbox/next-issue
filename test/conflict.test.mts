@@ -196,43 +196,21 @@ async function remoteMain(base: string): Promise<string> {
   return git(base, 'rev-parse', 'origin/main');
 }
 
-test('a user whose fixer commits the merge with a conflict marker left gets the merge undone, the issue handed over and nothing pushed', async (t) => {
-  const { target, base } = await realMerge(t, (worktree) =>
-    git(worktree, 'commit', '-qam', 'merge'),
-  );
-  const report = await target.run();
-  const before = await git(base, 'rev-parse', 'HEAD');
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
-  assert.equal(await remoteMain(base), before);
-});
-
-test('a user whose fixer aborts the merge and commits its own change gets the issue handed over and no base change reverted', async (t) => {
-  const { target, base } = await realMerge(t, async (worktree) => {
-    await git(worktree, 'merge', '--abort');
-    await writeFile(join(worktree, 'c.txt'), 'fixer\n');
-    await git(worktree, 'add', 'c.txt');
-    await git(worktree, 'commit', '-q', '-m', 'fixer');
+test('a conflict fixer that commits the merge gets a hand-over with the merge commit intact', async (t) => {
+  let worktree = '';
+  let head = '';
+  const { target, base } = await realMerge(t, async (cwd) => {
+    worktree = cwd;
+    await git(cwd, 'commit', '-qam', 'merge');
+    head = await revision(cwd);
   });
   const report = await target.run();
   const before = await git(base, 'rev-parse', 'HEAD');
   assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
+  assert.equal(report.reason, 'agent changed HEAD');
+  assert.equal(await revision(worktree), head);
+  assert.equal(target.pushed.length, 1);
   assert.equal(await remoteMain(base), before);
-});
-
-test('a user whose fixer commits a clean merge of the base gets the change landed as one commit on the base', async (t) => {
-  const { target, base } = await realMerge(t, async (worktree) => {
-    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
-    await git(worktree, 'commit', '-qam', 'merge');
-  });
-  const report = await target.run();
-  const before = await git(base, 'rev-parse', 'HEAD');
-  assert.equal(report.outcome, 'done');
-  const landed = await remoteMain(base);
-  assert.equal(await git(base, 'rev-parse', `${landed}^`), before);
-  assert.equal(await git(base, 'show', `${landed}:a.txt`), 'branch and base');
-  assert.equal(await git(base, 'show', `${landed}:b.txt`), 'base');
 });
 
 test('a user whose base branch moves while the fixer resolves a conflict gets the change landed on top of the moved base with its changes kept', async (t) => {
@@ -346,69 +324,6 @@ const MARKERLESS: Array<[string, Conflict, string]> = [
 
 const ISSUE_BRANCH = String(ISSUE.number);
 
-test('a user whose fixer commits the merge and checks out another branch that holds the base gets the resolution kept on the issue branch', async (t) => {
-  let otherHead = '';
-  const { target } = await realMerge(t, async (worktree) => {
-    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
-    await git(worktree, 'commit', '-qam', 'merge');
-    const targetCommit = await git(worktree, 'rev-parse', 'origin/main');
-    await git(worktree, 'checkout', '-q', '-b', 'other', targetCommit);
-    await writeFile(join(worktree, 'other.txt'), 'other\n');
-    await git(worktree, 'add', 'other.txt');
-    await git(worktree, 'commit', '-q', '-m', 'other');
-    otherHead = await git(worktree, 'rev-parse', 'HEAD');
-  });
-  const branchDuringOperation: Array<string | undefined> = [];
-  const { ports } = target.context;
-  const discardChanges = ports.discardChanges;
-  ports.discardChanges = async (cwd, sha, branch) => {
-    branchDuringOperation.push(await currentBranch(cwd));
-    return discardChanges(cwd, sha, branch);
-  };
-  const squashOnto = ports.squashOnto;
-  ports.squashOnto = async (cwd, sha, message, format) => {
-    branchDuringOperation.push(await currentBranch(cwd));
-    return squashOnto(cwd, sha, message, format);
-  };
-  const report = await target.run();
-  assert.ok(report.outcome === 'done' || report.outcome === 'needs-human');
-  assert.deepEqual(
-    branchDuringOperation.filter((branch) => branch !== ISSUE_BRANCH),
-    [],
-  );
-  assert.equal(await git(target.context.repo.root, 'rev-parse', 'other'), otherHead);
-});
-
-test('a user whose fixer commits the merge and checks out another branch that holds the base gets the worktree back on the issue branch', async (t) => {
-  let otherHead = '';
-  const { target } = await realMerge(t, async (worktree) => {
-    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
-    await git(worktree, 'commit', '-qam', 'merge');
-    const targetCommit = await git(worktree, 'rev-parse', 'origin/main');
-    await git(worktree, 'branch', 'other', targetCommit);
-    await git(worktree, 'checkout', '-q', 'other');
-    otherHead = await git(worktree, 'rev-parse', 'HEAD');
-  });
-  const { repo, ports } = target.context;
-  const runSetup = ports.runSetup;
-  const observed: Array<{ branch: string | undefined; found: string | undefined }> = [];
-  ports.runSetup = async (command, cwd, timeoutMs) => {
-    observed.push({
-      branch: await currentBranch(cwd),
-      found: await findWorktree(repo, ISSUE.number, ISSUE_BRANCH),
-    });
-    return runSetup(command, cwd, timeoutMs);
-  };
-  const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.ok(observed.length > 1);
-  for (const { branch, found } of observed) {
-    assert.equal(branch, ISSUE_BRANCH);
-    assert.notEqual(found, undefined);
-  }
-  assert.equal(await git(repo.root, 'rev-parse', 'other'), otherHead);
-});
-
 for (const [who, conflict, file] of MARKERLESS) {
   test(`a user ${who} gets the merge undone, the issue handed over with no fixer run and nothing pushed`, async (t) => {
     const { target, base } = await realMerge(
@@ -432,10 +347,8 @@ for (const [who, conflict, file] of MARKERLESS) {
       await git(root, 'merge-base', '--is-ancestor', before, ISSUE_BRANCH).catch(() => 'not held'),
       'not held',
     );
-    assert.match(
-      target.comments.at(-1)!,
-      new RegExp(`no conflict marker[^]*${file.replace('.', '\\.')}`),
-    );
+    assert.match(target.comments.at(-1)!, /no conflict marker/);
+    assert.ok(target.comments.at(-1)?.includes(file));
   });
 }
 
@@ -445,7 +358,7 @@ test('a user whose change conflicts with the base in a text file with a non-ASCI
     t,
     async (worktree) => {
       await writeFile(join(worktree, file), 'branch and base\n');
-      await git(worktree, 'commit', '-qam', 'merge');
+      await git(worktree, 'add', '--', file);
     },
     {
       start: async (other) => {
@@ -480,7 +393,7 @@ test('a user whose base deletes a file with a non-ASCII name that the branch cha
   assert.equal(report.reason, 'merge conflict');
   assert.deepEqual(roles(target), ['implementer', 'reviewer']);
   const comment = target.comments.at(-1)!;
-  assert.match(comment, /no conflict marker[^]*café\.txt/);
+  assert.match(comment, /no conflict marker.*café\.txt/s);
   assert.doesNotMatch(comment, /\\303/);
 });
 

@@ -4,7 +4,7 @@ import type { Format } from '../shared/git-commit.mts';
 import type { Merge } from './git-merge.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
-import { fallbackTitle, type Finished, type Run } from './job.mts';
+import { AgentChangedHead, fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
@@ -117,7 +117,9 @@ async function resolve(job: Run, merge: Merge): Promise<boolean> {
     };
     return await (files.length > 0 ? refundIfCut(job, 'ciFixes', fixAndCommit) : fixAndCommit());
   } catch (error) {
-    await ports.abortMerge(worktree, before, job.branch);
+    if (!(error instanceof AgentChangedHead)) {
+      await ports.abortMerge(worktree, before, job.branch);
+    }
     throw error;
   }
 }

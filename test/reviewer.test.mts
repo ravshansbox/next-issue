@@ -99,42 +99,6 @@ test('the reviewer can run commands in the worktree', async (t) => {
   assert.match(target.prompts.at(-1)!.prompt, /run commands to prove what you say/);
 });
 
-test('a reviewer that checks out another branch leaves that branch where it was and gets branch 7 put back, so the fixer commit moves branch 7', async (t) => {
-  const repo = await gitRepo();
-  await git(repo.root, 'branch', 'other', 'origin/main');
-  const other = await git(repo.root, 'rev-parse', 'other');
-  const target = await harness(t, {
-    root: repo.root,
-    pressDuring: 'reviewer',
-    verdicts: [changes('The count is wrong.')],
-  });
-  withGit(target, (worktree) => git(worktree, 'checkout', '-q', 'other'));
-  assert.equal((await target.run()).outcome, 'stopped');
-  const worktree = (await findWorktree(repo, 7, '7'))!;
-  assert.equal(await git(repo.root, 'rev-parse', 'other'), other);
-  assert.equal(await git(worktree, 'branch', '--show-current'), '7');
-  assert.equal(await git(repo.root, 'rev-parse', '7'), await revision(worktree));
-  await git(repo.root, 'cat-file', '-e', '7:fixer.txt');
-  assert.ok(target.events.some((record) => record.kind === 'review.discard'));
-});
-
-test('a user who stops and resumes issue 7 after a reviewer detached HEAD still has the fixer commit on branch 7', async (t) => {
-  const repo = await gitRepo();
-  const first = await harness(t, {
-    root: repo.root,
-    pressDuring: 'reviewer',
-    verdicts: [changes('The count is wrong.')],
-  });
-  withGit(first, (worktree) => git(worktree, 'checkout', '-q', '--detach', 'HEAD~1'));
-  assert.equal((await first.run()).outcome, 'stopped');
-  const resumed = await harness(t, { root: repo.root, stopNowDuring: 'reviewer' });
-  withGit(resumed, async () => undefined);
-  assert.equal((await resumed.run()).outcome, 'stopped');
-  const worktree = (await findWorktree(repo, 7, '7'))!;
-  assert.equal(await git(worktree, 'branch', '--show-current'), '7');
-  await git(worktree, 'cat-file', '-e', 'HEAD:fixer.txt');
-});
-
 test('a user who resumes issue 7 after a stop now during the fixer gets a reviewer that sees only the branch 7 commit, and the change that lands is what the reviewer saw', async (t) => {
   const repo = await gitRepo();
   const first = await harness(t, {
@@ -416,17 +380,6 @@ test('a diff that fits reaches the reviewer whole', async (t) => {
   const prompt = target.prompts.at(-1)!.prompt;
   assert.match(prompt, /the whole diff/);
   assert.equal(prompt.includes('cut here'), false);
-});
-
-test('a commit that the reviewer makes does not stay on the branch', async (t) => {
-  const target = await harness(t, {
-    reviewerCommits: true,
-    verdicts: [changes('The count is wrong.'), APPROVE],
-  });
-  const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.discards, 9);
-  assert.equal(await target.context.ports.revision('worktree'), '3');
 });
 
 test('the reviewer gets the reply of the implementer in its prompt', async (t) => {

@@ -29,6 +29,13 @@ async function watched(t: Parameters<typeof harness>[0], plan: Plan): Promise<Wa
           delay(WAIT_MS),
         ]);
   let running = 0;
+  const agentHeads = new Map<string, string>();
+  const revision = ports.revision;
+  ports.revision = async (worktree) => {
+    const head = agentHeads.get(worktree);
+    agentHeads.delete(worktree);
+    return head ?? revision(worktree);
+  };
   const runAgent = ports.runAgent;
   ports.runAgent = async (recorder, request) => {
     const issue = /# Issue #(\d+)/.exec(request.prompt)?.[1];
@@ -40,8 +47,11 @@ async function watched(t: Parameters<typeof harness>[0], plan: Plan): Promise<Wa
       waiter.resolve();
     }
     try {
+      const head = await revision(request.cwd);
       await delay(10);
-      return await runAgent(recorder, request);
+      const result = await runAgent(recorder, request);
+      agentHeads.set(request.cwd, head);
+      return result;
     } finally {
       running -= 1;
     }

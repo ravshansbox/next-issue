@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clones, git } from './clones.mts';
 import { APPROVE, changes, harness, roles } from './harness.mts';
-import { useGit, writeFiles } from './real-git.mts';
 
 const DISPUTE = 'unrelated: the count follows the convention in CONTRIBUTING.md';
 const DISPUTED = { verdicts: [changes('The count is wrong.'), APPROVE], fixerText: [DISPUTE] };
@@ -49,38 +47,6 @@ test('a fixer that disputes and leaves a change hands the issue to a person', as
     target.comments.at(-1)!,
     /disputed the findings: the count follows the convention in CONTRIBUTING.md The fixer left a change behind;/,
   );
-});
-
-test('a fixer that disputes after its own commit hands the issue to a person', async (t) => {
-  const target = await harness(t, {
-    selfCommit: true,
-    ...DISPUTED,
-  });
-  const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'dispute with changes');
-  assert.deepEqual(target.landed, []);
-});
-
-test('a fixer that disputes after its own commit gets the commit moved off the branch', async (t) => {
-  const target = await harness(t, {
-    selfCommit: true,
-    ...DISPUTED,
-  });
-  await target.run();
-  assert.deepEqual(target.asides, [{ target: '2', aside: '7-dispute-3' }]);
-  assert.equal(target.head(), '2');
-});
-
-test('a fixer that reports an unrelated failure on main after its own commit gets the commit moved off the branch', async (t) => {
-  const target = await harness(t, {
-    selfCommit: true,
-    baseChecks: ['fail'],
-    fixerText: 'unrelated: product-inventories fails on main too, the diff does not touch it',
-  });
-  const report = await target.run();
-  assert.equal(report.reason, 'unrelated failure');
-  assert.deepEqual(target.asides, [{ target: '3', aside: '7-dispute-4' }]);
 });
 
 test('a fixer that fixes the finding and writes a placeholder unrelated line keeps its fix', async (t) => {
@@ -130,16 +96,6 @@ test('a review fixer that disputes and leaves edits gets them saved in a dispute
   );
 });
 
-test('a review fixer that disputes after its own commit gets a hand-over that names the dispute branch', async (t) => {
-  const target = await harness(t, {
-    selfCommit: true,
-    ...DISPUTED,
-  });
-  await target.run();
-  assert.equal(target.saves, 0);
-  assert.match(target.comments.at(-1)!, /saved in the branch `7-dispute-3`\./);
-});
-
 test('the next reviewer reads the dispute of the fixer', async (t) => {
   const target = await harness(t, {
     ...DISPUTED,
@@ -180,15 +136,24 @@ test('a check fixer that reports an unrelated failure on main and leaves edits g
   );
 });
 
-test('a check fixer that reports an unrelated failure on main after its own commit gets a hand-over that names the dispute branch', async (t) => {
+test('a check fixer that changes HEAD gets a hand-over without a revert or another push', async (t) => {
   const target = await harness(t, {
-    selfCommit: true,
+    selfCommit: 'fixer',
     baseChecks: ['fail'],
     fixerText: 'unrelated: product-inventories fails on main too, the diff does not touch it',
   });
-  await target.run();
-  assert.equal(target.saves, 0);
-  assert.match(target.comments.at(-1)!, /saved in the branch `7-dispute-4`\./);
+  const report = await target.run();
+  assert.equal(report.outcome, 'needs-human');
+  assert.equal(report.reason, 'agent changed HEAD');
+  assert.equal(report.halt, true);
+  assert.equal(target.head(), '3');
+  assert.deepEqual(target.asides, []);
+  assert.deepEqual(target.landed, ['2']);
+  assert.equal(
+    target.pushed.some(({ head }) => head === '3'),
+    false,
+  );
+  assert.match(target.comments.at(-1)!, /The fixer changed HEAD/);
 });
 
 test('a check fixer that reports an unrelated failure on main and leaves nothing gets a hand-over that names no branch', async (t) => {
@@ -261,40 +226,4 @@ test('a check fixer whose unrelated claim is refused after it leaves edits gets 
     target.comments.at(-1)!,
     /The fixer left a change behind; it is saved in the branch `7-dispute-3`\./,
   );
-});
-
-test('a check fixer whose unrelated claim is refused after it switches to another branch and commits leaves the next check fixer on branch 7 at the commit from before the fix, with its commit kept in the dispute branch', async (t) => {
-  const { repo } = await clones();
-  await git(repo.root, 'config', 'user.name', 't');
-  await git(repo.root, 'config', 'user.email', 't@t');
-  const target = await harness(t, {
-    ...REFUSED,
-    fixerWrites: false,
-    root: repo.root,
-    baseChecks: ['fail', 'pass'],
-    fixerText: [REFUSED.fixerText, 'commit: fix: repair the test'],
-    config: { maxCiFixes: 2 },
-  });
-  let before = '';
-  let disputed = '';
-  let nextBranch = '';
-  let nextHead = '';
-  useGit(target, async (worktree, call) => {
-    if (call === 1) {
-      before = await git(worktree, 'rev-parse', 'HEAD');
-      await git(worktree, 'checkout', '-q', '-b', 'other');
-      await writeFiles(worktree, { 'fixer.txt': 'fixer\n' });
-      await git(worktree, 'add', '-A');
-      await git(worktree, 'commit', '-q', '-m', 'fixer');
-      disputed = await git(worktree, 'rev-parse', 'HEAD');
-      return;
-    }
-    nextBranch = await git(worktree, 'branch', '--show-current');
-    nextHead = await git(worktree, 'rev-parse', 'HEAD');
-    await writeFiles(worktree, { 'repair.txt': 'repair\n' });
-  });
-  await target.run();
-  assert.equal(nextBranch, '7');
-  assert.equal(nextHead, before);
-  assert.equal(await git(repo.root, 'rev-parse', `7-dispute-${disputed.slice(0, 7)}`), disputed);
 });

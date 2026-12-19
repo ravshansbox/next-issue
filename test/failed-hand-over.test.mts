@@ -27,6 +27,55 @@ function labelFails(target: Target) {
   };
 }
 
+test('the worker leaves an implementer commit untouched on retry when the hand-over label failed and no writer has answered', async (t) => {
+  const first = await harness(t, {
+    commits: [false],
+    selfCommit: 'implementer',
+    thread: OLD_THREAD,
+  });
+  labelFails(first);
+  assert.equal((await first.run()).outcome, 'error');
+  const retry = {
+    issue: { ...ISSUE, labels: ['status:in-progress'] },
+    saved: (await first.state())!,
+    head: Number(first.head()),
+    earlier: 'fix: agent commit',
+    commits: [false],
+    writers: ['owner', 'bot'],
+  };
+  const next = await harness(t, { ...retry, thread: OLD_THREAD });
+  assert.equal((await next.run()).outcome, 'skipped');
+  assert.deepEqual(roles(next), []);
+  assert.deepEqual(next.pushed, []);
+  assert.deepEqual(next.landed, []);
+  assert.equal(next.head(), first.head());
+
+  const answer = {
+    author: 'owner',
+    body: 'I inspected the commit; continue.',
+    createdAt: '2026-01-04T00:00:00Z',
+  };
+  const answered = await harness(t, { ...retry, thread: [...OLD_THREAD, answer] });
+  assert.equal((await answered.run()).outcome, 'done');
+  assert.match(
+    answered.prompts[0]!.prompt,
+    /Answer of a person to the hand-over\n\n[^]*I inspected the commit/,
+  );
+});
+
+test('the worker names the implementer and changed HEAD in a new hand-over instead of posting the pending reason', async (t) => {
+  const first = await harness(t, { commits: [false] });
+  labelFails(first);
+  assert.equal((await first.run()).outcome, 'error');
+  const next = await harness(t, {
+    saved: (await first.state())!,
+    commits: [false],
+    selfCommit: 'implementer',
+  });
+  assert.equal((await next.run()).outcome, 'needs-human');
+  assert.match(next.comments.at(-1)!, /The implementer changed HEAD/);
+});
+
 function firstCommentFails(target: Target) {
   const commentOnIssue = target.context.ports.commentOnIssue;
   let failed = false;

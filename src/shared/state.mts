@@ -9,7 +9,12 @@ export const STATE_DIR = '.next-issue';
 
 type Phase = 'claimed' | 'implemented' | 'review' | 'approved';
 
-export type PendingHandOver = { reason: string; since?: string; labelled?: boolean };
+export type PendingHandOver = {
+  reason: string;
+  since?: string;
+  labelled?: boolean;
+  preserveWorktree?: boolean;
+};
 
 export type IssueState = {
   issue: number;
@@ -109,7 +114,8 @@ function isPending(value: unknown): value is PendingHandOver {
     isRecord(value) &&
     typeof value.reason === 'string' &&
     isOptional(value.since, 'string') &&
-    isOptional(value.labelled, 'boolean')
+    isOptional(value.labelled, 'boolean') &&
+    isOptional(value.preserveWorktree, 'boolean')
   );
 }
 
