@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted. Supersedes [ADR 9](0009-fixed-check-scripts.md). Amended by [ADR 13](0013-format-before-each-commit.md).
+Accepted. Amended by [ADR 13](0013-format-before-each-commit.md).
 
 ## Context
 
-ADR 9 required a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` on the base branch, and guessed the package manager and the setup command from lock files. A project in another language, such as a Rust project with only `Cargo.toml`, could not use the harness without a `package.json` it does not need.
+The earlier design required a root `package.json` with the scripts `format`, `lint`, `typecheck` and `test` on the base branch, and guessed the package manager and the setup command from lock files. A project in another language, such as a Rust project with only `Cargo.toml`, could not use the harness without a `package.json` it does not need.
 
 ## Options
 
