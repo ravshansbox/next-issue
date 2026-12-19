@@ -32,10 +32,10 @@ An agent reviews each change in its worktree (ADR 2). A pull request would add a
 Option C.
 
 - Each issue gets its own worktree and branch, so several issues can be worked on at once (`concurrency`).
-- After the approval, the harness rebases the change onto the base branch as one commit, pushes it there and waits for its checks. Changes land one at a time, so each commit gets its own CI run.
+- After the approval, the harness merges the base branch into the change, squashes it into one commit on the base branch, pushes it there and waits for its checks. Changes land one at a time, so each commit gets its own CI run.
 - A red build goes to the fixer, and its fix lands the same way. When the fixer cannot fix it, the harness reverts the change and hands the issue over (ADR 5).
 
 ## Consequences
 
-- The local gate (ADR 9) always runs before the push.
+- The local gate (ADR 11) always runs before the push.
 - A direct push rules out GitHub branch protection with required reviews or required status checks.

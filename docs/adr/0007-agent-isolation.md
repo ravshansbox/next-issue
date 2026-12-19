@@ -32,7 +32,7 @@ The implementer and the fixer must edit files and run any command a project need
 Option C.
 
 - The implementer, the fixer and the hunter have every tool, with permission checks off. The hunter works in its own worktree, which the harness resets and cleans before each hunt.
-- The reviewer cannot write or edit files, but keeps a full shell. Its prompt tells it to change nothing.
+- The reviewer cannot write or edit files, but keeps a shell; with Codex, its read-only sandbox also blocks the network (ADR 10). Its prompt tells it to change nothing.
 - After each review, the harness resets the worktree to the commit from before the review.
 - The docs state the limits and advise running the whole harness in a container, which covers every agent at once.
 
