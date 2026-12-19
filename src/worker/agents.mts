@@ -42,15 +42,12 @@ export type AgentResult = {
   sessionId?: string;
 };
 
-export const REVIEWING: Profile = {
-  disallowedTools: ['Write', 'Edit', 'NotebookEdit'],
-  readOnly: true,
-};
-
 export const CODING: Profile = {
   disallowedTools: [],
   readOnly: false,
 };
+
+export const REVIEWING: Profile = CODING;
 
 type AssistantError =
   | 'authentication_failed'

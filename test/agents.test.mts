@@ -101,14 +101,14 @@ test('an agent runs git without optional locks', async (t) => {
   assert.equal(await readFile(mark, 'utf8'), '0');
 });
 
-test('a reviewer that calls the Write tool leaves no file', async (t) => {
+test('a reviewer that calls the Write tool writes the file like an implementer', async (t) => {
   const { recorder, request, steps } = await claude(t);
   steps.push(
     toolUse('Write', { file_path: join(request.cwd, 'note.txt'), content: 'hi' }),
     text('done'),
   );
   await runAgent(recorder, { ...request, profile: REVIEWING });
-  await assert.rejects(access(join(request.cwd, 'note.txt')));
+  assert.equal(await readFile(join(request.cwd, 'note.txt'), 'utf8'), 'hi');
 });
 
 test('an implementer that calls the Write tool writes the file', async (t) => {

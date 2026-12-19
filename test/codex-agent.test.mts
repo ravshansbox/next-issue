@@ -94,11 +94,11 @@ test('the worker runs a codex implementer, fixer or hunter with no sandbox and n
   assert.match(permissions, /Approval policy is currently never/);
 });
 
-test('the worker runs a codex reviewer in the read-only sandbox with no approvals', async (t) => {
+test('the worker runs a codex reviewer with no sandbox and no approvals like the implementer', async (t) => {
   const { recorder, request, sent } = await codex(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const permissions = texts(sent()[0]).join('\n');
-  assert.match(permissions, /`sandbox_mode` is `read-only`/);
+  assert.match(permissions, /`sandbox_mode` is `danger-full-access`/);
   assert.match(permissions, /Approval policy is currently never/);
 });
 

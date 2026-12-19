@@ -76,13 +76,13 @@ test('the worker runs a pi agent with no model set on the default model of the p
   assert.equal(sent()[0]?.model, PI_DEFAULT_MODEL);
 });
 
-test('the worker runs a pi reviewer with its write and edit tools excluded', async (t) => {
+test('the worker runs a pi reviewer with the same tools as the implementer', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const tools = sent()[0]?.tools.map((tool) => tool.name);
   assert.ok(tools?.includes('bash'));
-  assert.equal(tools?.includes('write'), false);
-  assert.equal(tools?.includes('edit'), false);
+  assert.ok(tools?.includes('write'));
+  assert.ok(tools?.includes('edit'));
 });
 
 test('the worker gets the text of the last assistant message, the tool calls, the turns and the model of a pi agent', async (t) => {
