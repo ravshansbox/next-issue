@@ -7,7 +7,7 @@ import { HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
-import { git, gitFetch, remoteRef, type Repo, resetHard, revision } from '../shared/git.mts';
+import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
@@ -26,8 +26,7 @@ export async function huntWorktree(
   remote: string,
 ): Promise<HuntWorktree> {
   const path = huntPath(repo);
-  const target = remoteRef(remote, base);
-  await gitFetch(repo.root, [remote]);
+  const target = await fetchBase(repo.root, base, remote);
   await git(repo.root, ['worktree', 'prune']);
   if (existsSync(join(path, '.git'))) {
     await resetHard(path, 'HEAD');
