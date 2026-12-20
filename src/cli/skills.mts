@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
-import { hasCode } from '../shared/errors.mts';
+import { hasCode, message } from '../shared/errors.mts';
 import { unlessMissing } from '../shared/files.mts';
 import { git, succeeds } from '../shared/git.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
@@ -127,7 +127,11 @@ async function stagingRoot(folder: string): Promise<string> {
   return mkdtemp(join(parent, `next-issue-skill-${process.pid}-`));
 }
 
-async function replaceSkill(folder: string, name: string): Promise<string> {
+async function replaceSkill(
+  folder: string,
+  name: string,
+  action: 'wrote' | 'updated' = 'wrote',
+): Promise<string> {
   const target = join(folder, name);
   const root = await stagingRoot(folder);
   const staging = join(root, name);
@@ -139,12 +143,21 @@ async function replaceSkill(folder: string, name: string): Promise<string> {
       if (!hasCode(error, 'EEXIST') && !hasCode(error, 'ENOTEMPTY')) {
         throw error;
       }
-      await exchangePaths(staging, target);
+      try {
+        await exchangePaths(staging, target);
+      } catch (error) {
+        if (action !== 'updated') {
+          throw error;
+        }
+        const stderr = error instanceof Error && 'stderr' in error ? error.stderr : undefined;
+        const reason = (typeof stderr === 'string' && stderr.trim()) || message(error);
+        return `skipped refresh of ${target}: ${reason}`;
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-  return target;
+  return `${action} ${target}`;
 }
 
 export async function installSkills(root: string): Promise<string[]> {
@@ -155,7 +168,7 @@ export async function installSkills(root: string): Promise<string[]> {
       if ((await skillHash(target)) !== undefined && !(await isOwnSkill(target))) {
         notes.push(`kept ${target}: not a next-issue skill`);
       } else {
-        notes.push(`wrote ${await replaceSkill(folder, name)}`);
+        notes.push(await replaceSkill(folder, name));
       }
     }
   }
@@ -260,9 +273,9 @@ async function refreshFolders(folders: string[], name: string, shipped: string |
       continue;
     }
     if (hash === undefined) {
-      notes.push(`wrote ${await replaceSkill(folder, name)}`);
+      notes.push(await replaceSkill(folder, name));
     } else if (await isOwnSkill(join(folder, name), hash)) {
-      notes.push(`updated ${await replaceSkill(folder, name)}`);
+      notes.push(await replaceSkill(folder, name, 'updated'));
     } else {
       notes.push(`kept ${join(folder, name)}: not a next-issue skill`);
     }
@@ -280,7 +293,7 @@ export async function refreshSkills(root: string): Promise<string[]> {
       notes.push(...projectNotes);
     } else {
       for (const folder of project) {
-        notes.push(`wrote ${await replaceSkill(folder, name)}`);
+        notes.push(await replaceSkill(folder, name));
       }
     }
   }

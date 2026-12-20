@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -258,6 +258,25 @@ async function startWithSkills(t: TestContext, root: string, home: string): Prom
 
 const OUTDATED_ANSWER =
   '---\nname: answer-hand-over\ndescription: Answer a next-issue hand-over.\n---\n\nold\n';
+
+test('a user without Python who runs start reaches the worker, keeps the old skill and sees why the refresh was skipped', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const bin = await tempDir();
+  await symlink((await must('sh', ['-c', 'command -v git'])).trim(), join(bin, 'git'));
+  const project = join(root, '.agents', 'skills', 'answer-hand-over');
+  await cp(join(SKILLS, 'answer-hand-over'), project, { recursive: true });
+  await writeFile(join(project, 'SKILL.md'), OUTDATED_ANSWER);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, [], { ...process.env, HOME: home, PATH: bin });
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.equal(fake.calls.length, 1);
+  fake.finish();
+  assert.ok(started.stderr().includes(`skipped refresh of ${project}: spawn python3 ENOENT`));
+  assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), OUTDATED_ANSWER);
+  assert.deepEqual(await readdir(join(root, '.agents')), ['skills']);
+});
 
 for (const [outdated, sibling] of [
   ['.claude', '.agents'],
