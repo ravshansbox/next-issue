@@ -39,7 +39,13 @@ export async function saveSetupOutput(cwd: string, candidate: string): Promise<v
   }
   await git(cwd, ['reset', '--mixed', candidate]);
   await git(cwd, ['checkout-index', '--all', '--force', '--index']);
-  await commitAll(cwd, 'chore: setup output', { hooks: false });
+  const excluded = await indexedSubmoduleExclusions(cwd);
+  await git(cwd, ['add', '-A', '--', ...excluded]);
+  if (
+    !(await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', candidate]))
+  ) {
+    await commitStaged(cwd, 'chore: setup output', { hooks: false });
+  }
 }
 
 export async function commitEverything(
