@@ -130,7 +130,6 @@ export async function dropClosed(
   try {
     if (openedOwnWorktree(saved)) {
       await cleanUp(context, log, issue.number, saved.branch);
-      await deleteBranches(context, log, saved);
     }
     await dropState(context.repo, issue.number);
   } catch (error) {

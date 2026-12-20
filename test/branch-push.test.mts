@@ -72,7 +72,7 @@ test('a worker whose issue fails with an error keeps its remote branch', async (
   assert.deepEqual(target.remoteDeleted, []);
 });
 
-test('a worker that drops an issue a person closed deletes its remote branch but no dispute branch', async (t) => {
+test('a person who closes an issue keeps its remote branch when the worker drops the issue', async (t) => {
   const first = await harness(t, { commits: [false] });
   assert.equal((await first.run()).outcome, 'needs-human');
   const target = await harness(t, {
@@ -86,7 +86,7 @@ test('a worker that drops an issue a person closed deletes its remote branch but
     reports.push(await processIssue(target.context, issue));
   }
   assert.ok(reports.every((report) => report.outcome === 'skipped'));
-  assert.deepEqual(target.remoteDeleted, ['7']);
+  assert.deepEqual(target.remoteDeleted, []);
 });
 
 test('a fixer that disputes and leaves a change gets no dispute branch pushed', async (t) => {
