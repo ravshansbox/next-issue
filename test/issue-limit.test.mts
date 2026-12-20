@@ -82,6 +82,15 @@ test('a user whose given-up and waiting issues fill the issue limit gets a newer
   ]);
 });
 
+test('a user who reopens a completed issue still gets newer ready work landed', async (t) => {
+  const reopened = { ...GIVEN_UP, labels: ['status:done'] };
+  const target = await limited(t, [reopened, ISSUE], {
+    config: { issueLimit: 1 },
+  });
+  target.context.config.labels.ready = '';
+  assert.deepEqual(await outcomes(target), [[ISSUE.number, 'done']]);
+});
+
 for (const answered of [false, true]) {
   const candidate = answered ? 'answered hand-over' : 'ready issue';
   test(`a user with one agent slot sees the next ${candidate} start while the older issue waits for base CI`, async (t) => {
@@ -256,6 +265,21 @@ test('the hunter counts newer unlabelled work when an older hand-over fills the 
   const waiting = { ...WAITING, labels: ['status:needs-human'] };
   const unlabelled = { ...ISSUE, labels: [] };
   const target = await limited(t, [waiting, unlabelled], { config: { issueLimit: 1, huntCap: 1 } });
+  target.context.config.labels.ready = '';
+  target.context.ports.openBlockers = async () => [];
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(
+    ready.map((issue) => issue.number),
+    [unlabelled.number],
+  );
+});
+
+test('a user who hunts after reopening a completed issue sees newer unlabelled work count towards huntCap', async (t) => {
+  const reopened = { ...GIVEN_UP, labels: ['status:done'] };
+  const unlabelled = { ...ISSUE, labels: [] };
+  const target = await limited(t, [reopened, unlabelled], {
+    config: { issueLimit: 1, huntCap: 1 },
+  });
   target.context.config.labels.ready = '';
   target.context.ports.openBlockers = async () => [];
   const ready = await hunter(target.context).ready(new Set(), new Set());
