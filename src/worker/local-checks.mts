@@ -20,7 +20,7 @@ export async function localChecks(job: Run): Promise<Finished | boolean> {
   }
   state.squashing = change;
   await writeState(repo, state);
-  await ports.saveSetupOutput(worktree);
+  await ports.saveSetupOutput(worktree, change);
   let failed: Failed | undefined;
   try {
     failed = await runChecks(job);

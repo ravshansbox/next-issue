@@ -33,7 +33,9 @@ export async function commitAll(
   return commitEverything(cwd, commitMessage, options);
 }
 
-export async function saveSetupOutput(cwd: string): Promise<void> {
+export async function saveSetupOutput(cwd: string, candidate: string): Promise<void> {
+  await git(cwd, ['reset', candidate, '--', '.']);
+  await git(cwd, ['checkout-index', '--all', '--force', '--index']);
   await commitAll(cwd, 'chore: setup output', { hooks: false });
 }
 
