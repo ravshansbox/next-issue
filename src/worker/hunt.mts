@@ -121,17 +121,25 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
       const open = (await listedIssues(ports, repo, config, [])).filter(
         (issue) => !failed.has(issue.number) && skipReason(issue, config, false) === undefined,
       );
-      const claimable = new Set(open.map((issue) => issue.number));
-      const blockers: string[][] = [];
+      const blockers = new Map<number, number[]>();
       for (const issue of open) {
-        blockers.push(await ports.openBlockers(repo, issue.number));
+        const references = await ports.openBlockers(repo, issue.number);
+        blockers.set(
+          issue.number,
+          references.map((reference) => Number(/^#(\d+)$/.exec(reference)?.[1])),
+        );
       }
-      return open.filter((_issue, index) =>
-        blockers[index]!.every((blocker) => {
-          const number = Number(/^#(\d+)$/.exec(blocker)?.[1]);
-          return running.has(number) || claimable.has(number);
-        }),
-      );
+      const movable = new Set(running);
+      let previousSize: number;
+      do {
+        previousSize = movable.size;
+        for (const [number, dependencies] of blockers) {
+          if (dependencies.every((dependency) => movable.has(dependency))) {
+            movable.add(number);
+          }
+        }
+      } while (movable.size > previousSize);
+      return open.filter((issue) => movable.has(issue.number));
     },
     hunt: async (count) => {
       hunting = true;

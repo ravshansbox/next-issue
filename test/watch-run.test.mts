@@ -130,6 +130,35 @@ test('a worker client who turns hunting off and on after a hunt that filed nothi
   await run.end();
 });
 
+test('a user who watches with hunting on sees a hunt while a dependency chain is blocked and no hunt once it can move', async (t) => {
+  const open = [
+    { ...ISSUE, number: 7 },
+    { ...ISSUE, number: 8 },
+    { ...ISSUE, number: 9, labels: ['status:todo', 'status:needs-human'] },
+  ];
+  const hunting = onOff(false);
+  const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']), {
+    hunting,
+    plan: { open },
+  });
+  const blockers: Record<number, string[]> = { 7: ['#8'], 8: ['#9'] };
+  run.target.context.ports.openBlockers = async (_repo, number) => blockers[number] ?? [];
+  const waits = (): number =>
+    run.target.events.filter((record) => record.kind === 'hunt.wait').length;
+
+  hunting.set(true);
+  await until(() => waits() === 1, 'the hunt wait with the blocked chain');
+  assert.equal(run.hunts(), 1);
+
+  open[2]!.labels = ['status:todo'];
+  hunting.set(false);
+  hunting.set(true);
+  await until(() => waits() === 2, 'the hunt wait with the movable chain');
+  assert.equal(run.hunts(), 1);
+  assert.ok(!run.target.events.some((record) => record.kind === 'hunt.skip'));
+  await run.end();
+});
+
 test('a user who runs with --hunt and no worker switch sees the run hunt', async (t) => {
   const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']));
   await until(() => run.hunts() === 1, 'the first hunt');
