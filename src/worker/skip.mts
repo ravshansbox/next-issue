@@ -24,19 +24,11 @@ export async function listedIssues(
   budget: number,
   labels: string[],
 ): Promise<Issue[]> {
+  const required = ready.length === 0 ? [] : [ready, ...labels];
+  const excluded = ready.length === 0 ? [skip] : [needsHuman, skip];
   const search = (blocked: boolean) =>
     machineEligibleIssues(budget, (limit, created) =>
-      ready.length === 0
-        ? ports.openIssues(repo, limit, [], [], [], blocked, created)
-        : ports.openIssues(
-            repo,
-            limit,
-            [ready, ...labels],
-            [needsHuman, skip],
-            [],
-            blocked,
-            created,
-          ),
+      ports.openIssues(repo, limit, required, excluded, [], blocked, created),
     );
   const issues = new Map<number, Issue>();
   for (const issue of [...(await search(false)), ...(await search(true))]) {

@@ -81,6 +81,17 @@ test('a user whose given-up and waiting issues fill the issue limit gets a newer
   ]);
 });
 
+test('the worker claims a newer unlabelled issue when the ready requirement is off and a given-up issue fills the limit', async (t) => {
+  const givenUp = { ...GIVEN_UP, labels: ['status:blocked'] };
+  const unlabelled = { ...ISSUE, labels: [] };
+  const target = await limited(t, [givenUp, unlabelled], { config: { issueLimit: 1 } });
+  target.context.config.labels.ready = '';
+  assert.deepEqual(
+    (await outcomes(target)).filter(([issue]) => issue === unlabelled.number),
+    [[unlabelled.number, 'done']],
+  );
+});
+
 test('a writer who answers a waiting issue with no state file behind a full issue limit of given-up issues gets it claimed', async (t) => {
   const answered = { ...ISSUE, labels: ['status:todo', 'status:needs-human'] };
   const target = await limited(t, [GIVEN_UP, OTHER_GIVEN_UP, answered], {

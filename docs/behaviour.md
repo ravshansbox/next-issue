@@ -337,7 +337,7 @@ The hunter adds `labels.hunt` to each issue it files, so you can tell those issu
 
 The names in `labels.ready`, `inProgress`, `inReview`, `done`, `needsHuman`, `skip` and `hunt` must be distinct, also when case is ignored; two equal names stop the run with an error that names both fields. A label name may not contain a comma (`,`) or a double quote (`"`), since `gh issue edit --add-label` and `--remove-label` read their values as comma-separated lists; such a name stops the run with an error that names the field.
 
-An empty `labels.ready` turns the ready requirement off. The harness then claims every open issue that no other label holds back. A run then writes a `labels.ready.empty` warning to the log at start.
+An empty `labels.ready` turns the ready requirement off. The harness then claims every open issue that no other label holds back. Issues with `labels.skip` do not count towards `issueLimit`, even with the ready requirement off. A run then writes a `labels.ready.empty` warning to the log at start.
 
 The harness compares the labels on an issue with the configured names without case, as GitHub does, so `Status:Todo` counts as `status:todo`.
 
