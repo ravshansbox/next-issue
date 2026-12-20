@@ -39,12 +39,15 @@ export async function squashOnto(
   const head = await revision(cwd);
   await git(cwd, ['reset', '--soft', target]);
   try {
-    await commitEverything(cwd, message, { format });
+    if (await commitEverything(cwd, message, { format })) {
+      return true;
+    }
   } catch (error) {
     await evenWhenStopped(() => git(cwd, ['reset', '--soft', head]));
     throw error;
   }
-  return true;
+  await evenWhenStopped(() => git(cwd, ['reset', '--hard', head]));
+  return false;
 }
 
 type Push = { pushed: true } | { pushed: false; error: string };

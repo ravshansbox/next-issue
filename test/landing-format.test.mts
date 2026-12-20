@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AgentRequest } from '../src/worker/agents.mts';
@@ -52,4 +52,45 @@ test('a user whose base upgrades its formatter while an issue is in review gets 
     ],
     ['a.txt', 'implementer'],
   );
+});
+
+test('a user whose upgraded formatter undoes the approved edit gets an empty change hand-over without a push to the base', async (t) => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await appendFile(join(repo.root, '.git', 'info', 'exclude'), '.formatter\n');
+  await pushBase(other, { 'formatter.cfg': 'upper\n', 'a.txt': 'a.txt\n' });
+  const target = await harness(t, {
+    root: repo.root,
+    config: {
+      commands: {
+        ...HARNESS_COMMANDS,
+        setup: INSTALL_FORMATTER,
+        format: FORMAT_BY_INSTALLED_FORMATTER,
+      },
+    },
+  });
+  const { ports } = target.context;
+  const agent = ports.runAgent;
+  let upgradedBase: string | undefined;
+  useGit(target, async () => undefined);
+  Object.assign(ports, {
+    runSetup: PORTS.runSetup,
+    runFormat: PORTS.runFormat,
+    runAgent: async (recorder: Recorder, request: AgentRequest) => {
+      if (request.name === 'implementer') {
+        await writeFile(join(request.cwd, 'a.txt'), 'A.TXT\n');
+      } else if (request.name === 'reviewer') {
+        await pushBase(other, { 'formatter.cfg': 'lower\n' });
+        upgradedBase = await remoteMain(other);
+      }
+      return agent(recorder, request);
+    },
+  });
+
+  const report = await target.run();
+
+  assert.deepEqual(target.closed, []);
+  assert.equal(report.reason, 'empty change');
+  assert.equal(await remoteMain(other), upgradedBase);
 });

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
-import { git, isDirty } from './git.mts';
+import { git, isDirty, succeeds } from './git.mts';
 import { outputBlock } from './text.mts';
 
 export class HookError extends Error {}
@@ -43,10 +43,10 @@ export async function commitEverything(
   { hooks = true, format }: CommitOptions = {},
 ): Promise<boolean> {
   await format?.();
-  if (format !== undefined && !(await isDirty(cwd))) {
+  await git(cwd, ['add', '-A']);
+  if (format !== undefined && (await succeeds(cwd, ['diff', '--cached', '--quiet', 'HEAD']))) {
     return false;
   }
-  await git(cwd, ['add', '-A']);
   const folder = await mkdtemp(join(tmpdir(), 'next-issue-message-'));
   const emptyHooks = join(folder, 'hooks');
   await mkdir(emptyHooks);
