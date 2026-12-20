@@ -1145,7 +1145,27 @@ test('a user whose cancelled workflow run lists a skipped test and a skipped ign
   assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
 });
 
-test('the worker does not wait for an ignored job that still runs once every other job passed', async (t) => {
+test('the worker keeps waiting when a running workflow has only listed its ignored matrix setup job', async (t) => {
+  const dir = await fakeRunsGh(
+    t,
+    [{ databaseId: 1, name: 'CI', status: 'in_progress', conclusion: '' }],
+    undefined,
+    { jobs: { 1: [{ databaseId: 11, name: 'plan', status: 'in_progress', conclusion: '' }] } },
+  );
+  assert.equal(
+    await waitForCiChecks(
+      { owner: 'acme', name: 'tool', root: dir },
+      'abc',
+      'main',
+      { ...BASE_WAIT, graceMs: 1_000, timeoutMs: 2_500 },
+      [],
+      ['plan'],
+    ),
+    'timeout',
+  );
+});
+
+test('the worker keeps waiting for a running workflow after every non-ignored job passes', async (t) => {
   const dir = await fakeRunsGh(
     t,
     [
@@ -1178,7 +1198,10 @@ test('the worker does not wait for an ignored job that still runs once every oth
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'pass');
+  assert.equal(
+    await waitForCiChecks(repo, 'abc', 'main', { ...BASE_WAIT, timeoutMs: 1500 }, [], ['release']),
+    'timeout',
+  );
 });
 
 test('the worker keeps waiting for a running workflow run whose listed jobs have all finished', async (t) => {

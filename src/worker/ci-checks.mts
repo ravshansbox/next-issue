@@ -85,7 +85,7 @@ async function withoutIgnored(
   ignored: string[],
   remainingMs?: () => number,
 ): Promise<BaseRun | undefined> {
-  if (run.status === 'completed' && run.conclusion === 'success') {
+  if (run.status !== 'completed' || run.conclusion === 'success') {
     return run;
   }
   const jobs = jsonLines<Job>(
@@ -96,7 +96,7 @@ async function withoutIgnored(
       { paginate: true, remainingMs },
     ),
   );
-  if (jobs.length === 0 || (run.status !== 'completed' && jobs.every(completedJob))) {
+  if (jobs.length === 0) {
     return run;
   }
   const kept = jobs.filter((job) => !ignored.includes(job.name));
@@ -109,9 +109,8 @@ async function withoutIgnored(
   if (!kept.every(completedJob)) {
     return { ...run, status: 'in_progress', conclusion: '', jobs: kept };
   }
-  const judged = {
+  return {
     ...run,
-    status: 'completed',
     conclusion: jobsConclusion(
       kept,
       run.conclusion,
@@ -119,10 +118,6 @@ async function withoutIgnored(
     ),
     jobs: kept,
   };
-  if (run.status !== 'completed' && rerunnable(judged)) {
-    return { ...run, status: 'in_progress', conclusion: '', jobs: kept };
-  }
-  return judged;
 }
 
 function completedJob(job: Job): boolean {
