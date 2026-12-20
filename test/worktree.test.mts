@@ -67,6 +67,34 @@ test('the worker fast-forwards a local branch that the remote left behind for th
   assert.equal(await revision(path), pushed);
 });
 
+test('a user who resumes an issue keeps their ignored config when the remote branch starts tracking it', async () => {
+  const { repo, other } = await clones();
+  await git(other, 'checkout', '-qb', '3');
+  await writeFile(join(other, '.gitignore'), 'local.json\n');
+  await git(other, 'add', '.gitignore');
+  await git(other, 'commit', '-qm', 'ignore local config');
+  await git(other, 'push', '-q', 'origin', '3');
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await writeFile(join(path, 'local.json'), '{"port": 4321}\n');
+
+  const pushed = await commit(other, 'other.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+  const updated = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  assert.equal(updated.branchUpdated, true);
+  assert.equal(await revision(updated.path), pushed);
+
+  await writeFile(join(other, '.gitignore'), '');
+  await writeFile(join(other, 'local.json'), '{"port": 8080}\n');
+  await git(other, 'add', '.gitignore', 'local.json');
+  await git(other, 'commit', '-qm', 'track default config');
+  await git(other, 'push', '-q', 'origin', '3');
+
+  const resumed = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  assert.equal(await readFile(join(resumed.path, 'local.json'), 'utf8'), '{"port": 4321}\n');
+  assert.equal(resumed.branchUpdated, false);
+  assert.equal(await revision(resumed.path), pushed);
+});
+
 test('a user who starts issue 3 after its remote branch was deleted gets the base, not the deleted branch', async () => {
   const { repo, other } = await clones();
   await git(other, 'checkout', '-q', '-b', '3');

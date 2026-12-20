@@ -67,7 +67,8 @@ export async function addWorktree(
   } else if (start) {
     await discardChanges(path, target);
   }
-  const branchUpdated = !pushed || (await succeeds(path, ['merge', '--ff-only', remoteHead]));
+  const branchUpdated =
+    !pushed || (await succeeds(path, ['merge', '--ff-only', '--no-overwrite-ignore', remoteHead]));
   return { path, baseUpdated, branchUpdated, remoteHead };
 }
 
