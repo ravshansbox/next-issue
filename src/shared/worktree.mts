@@ -40,16 +40,16 @@ export async function addWorktree(
   remote: string,
   start: boolean,
 ): Promise<Worktree> {
-  const upstream = remoteRef(remote, branch);
   const remoteBase = remoteRef(remote, base);
   const baseUpdated = await fastForwardBase(repo, base, remote);
   await git(repo.root, ['worktree', 'prune']);
   await releaseFromHunt(repo, branch);
   await refuseOwnWorktree(repo, issue, branch);
-  const pushed = await hasBranch(repo, `${remote}/${branch}`, '--remotes');
+  const remoteHead = await fetchIssueHead(repo, remote, branch);
+  const pushed = remoteHead !== '';
   const existing = await findWorktree(repo, issue, branch);
   const path = existing ?? worktreePath(repo, issue);
-  const target = pushed ? upstream : remoteBase;
+  const target = pushed ? remoteHead : remoteBase;
   if (start) {
     if (existing !== undefined) {
       await commitAll(existing, 'chore: edits left in the worktree', { hooks: false });
@@ -67,7 +67,6 @@ export async function addWorktree(
   } else if (start) {
     await discardChanges(path, target);
   }
-  const remoteHead = pushed ? await git(repo.root, ['rev-parse', upstream]) : '';
   const branchUpdated = !pushed || (await succeeds(path, ['merge', '--ff-only', remoteHead]));
   return { path, baseUpdated, branchUpdated, remoteHead };
 }
@@ -119,9 +118,22 @@ async function hasWork(
   return pushed || !(await isAncestor(repo.root, `refs/heads/${branch}`, base));
 }
 
-async function hasBranch(repo: Repo, name: string, ...flags: string[]): Promise<boolean> {
-  const list = await git(repo.root, ['branch', '--list', ...flags, name]);
+async function hasBranch(repo: Repo, name: string): Promise<boolean> {
+  const list = await git(repo.root, ['branch', '--list', name]);
   return list.length > 0;
+}
+
+async function fetchIssueHead(repo: Repo, remote: string, branch: string): Promise<string> {
+  const source = `refs/heads/${branch}`;
+  const listed = await git(repo.root, ['ls-remote', '--refs', remote, source]);
+  if (!listed.split('\n').some((line) => line.endsWith(`\t${source}`))) {
+    return '';
+  }
+  const upstream = remoteRef(remote, branch);
+  return oneFetchAtATime(async () => {
+    await git(repo.root, ['fetch', remote, `+${source}:${upstream}`]);
+    return git(repo.root, ['rev-parse', upstream]);
+  });
 }
 
 export async function fastForwardBase(repo: Repo, base: string, remote: string): Promise<boolean> {

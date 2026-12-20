@@ -23,6 +23,29 @@ test('the worker takes a branch that exists only on the remote for the worktree'
   assert.equal(await revision(path), pushed);
 });
 
+test('a user who starts issue 3 from a single-branch clone gets the remote issue commit and can back up work', async () => {
+  const { repo, other } = await clones();
+  await git(other, 'checkout', '-q', '-b', '3');
+  const pushed = await commit(other, 'b.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+  const remote = await git(repo.root, 'remote', 'get-url', 'origin');
+  const singleBranch = join(repo.root, 'single-branch');
+  await git(repo.root, 'clone', '-q', '--single-branch', '--branch', 'main', remote, singleBranch);
+
+  const { path, remoteHead } = await addWorktree(
+    { ...repo, root: singleBranch },
+    3,
+    '3',
+    'main',
+    'origin',
+    true,
+  );
+  assert.equal(await revision(path), pushed);
+  const backup = await commit(path, 'backup.txt');
+  assert.deepEqual(await pushBranch(path, 'origin', '3', remoteHead), { pushed: true });
+  assert.equal(await git(other, 'ls-remote', 'origin', 'refs/heads/3'), `${backup}\trefs/heads/3`);
+});
+
 test('the worker takes a pushed issue branch on a custom remote for the worktree', async () => {
   const { repo, other } = await clones();
   const url = await git(repo.root, 'remote', 'get-url', 'origin');
