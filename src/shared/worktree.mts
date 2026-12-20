@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
+import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { commitAll } from './git-commit.mts';
 import {
   currentBranch,
-  discardChanges,
   fetchBase,
   git,
   isAncestor,
@@ -65,7 +65,15 @@ export async function addWorktree(
         : ['worktree', 'add', '-B', branch, path, target];
     await git(repo.root, args);
   } else if (start) {
-    await discardChanges(path, target);
+    await git(path, [
+      '-c',
+      `core.hooksPath=${devNull}`,
+      'checkout',
+      '--no-overwrite-ignore',
+      '-B',
+      branch,
+      target,
+    ]);
   }
   const branchUpdated =
     !pushed || (await succeeds(path, ['merge', '--ff-only', '--no-overwrite-ignore', remoteHead]));

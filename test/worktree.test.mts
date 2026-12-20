@@ -622,6 +622,50 @@ test('a user whose local base holds its own commit keeps it after a change lands
   assert.equal(await git(repo.root, 'rev-parse', 'main'), local);
 });
 
+test('a user first claiming an issue updates its existing worktree without running post-checkout', async () => {
+  const { repo, other } = await clones();
+  const path = join(repo.root, '.worktrees', 'next-issue-3');
+  await git(repo.root, 'worktree', 'add', '-b', '3', path, 'main');
+  const remote = await commit(other, 'new-base.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  const hook = join(repo.root, '.git', 'hooks', 'post-checkout');
+  const marker = join(path, 'hook-ran');
+  await mkdir(join(repo.root, '.git', 'hooks'), { recursive: true });
+  await writeFile(hook, '#!/bin/sh\ntouch hook-ran\nexit 1\n', { mode: 0o755 });
+
+  await addWorktree(repo, 3, '3', 'main', 'origin', true);
+
+  assert.equal(await revision(path), remote);
+  assert.equal(existsSync(marker), false);
+});
+
+test('a user first claiming an issue keeps ignored settings in its existing worktree and sees why it cannot update', async () => {
+  const { repo, other } = await clones();
+  const path = join(repo.root, '.worktrees', 'next-issue-3');
+  await git(repo.root, 'worktree', 'add', '-b', '3', path, 'main');
+  const local = await revision(path);
+  const name = 'settings.json';
+  const settings = '{"port": 8080}\n';
+  const file = join(path, name);
+  await appendFile(join(repo.root, '.git', 'info', 'exclude'), `\n${name}\n`);
+  await writeFile(file, settings);
+  await git(path, 'check-ignore', name);
+  await writeFile(join(other, name), '{"port": 3000}\n');
+  await git(other, 'add', name);
+  await git(other, 'commit', '-q', '-m', 'Add default settings');
+  await git(other, 'push', '-q', 'origin', 'main');
+
+  try {
+    await assert.rejects(
+      addWorktree(repo, 3, '3', 'main', 'origin', true),
+      /would be overwritten by checkout:[\s\S]*settings\.json/,
+    );
+  } finally {
+    assert.equal(await readFile(file, 'utf8'), settings);
+  }
+  assert.equal(await revision(path), local);
+});
+
 test('a user keeps their ignored local settings when starting an issue after the remote base adds that file', async () => {
   const { repo, other } = await clones();
   const local = await revision(repo.root);
