@@ -13,6 +13,7 @@ import { logIssueError } from './skip.mts';
 import { dropState, type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 import type { IssueReport, Outcome } from '../shared/summary.mts';
 import { COMMENT_CUT, fitComment } from '../shared/text.mts';
+import { BranchFastForwardError } from '../shared/worktree.mts';
 import { blocksLanding, heldOnBase, UnsettledBase } from './unsettled.mts';
 
 export async function escalateAndFinish(
@@ -358,16 +359,25 @@ export async function claimedError(
   if (error instanceof UnsettledBase) {
     state.halted = true;
   }
+  const preserveWorktree = error instanceof BranchFastForwardError;
   let handedOver = false;
   try {
     const kept = error instanceof HandOverFailed ? error.pending : earlier;
-    await handOver(context, log, issue.number, state, handOverReason(error, reason), kept);
+    await handOver(
+      context,
+      log,
+      issue.number,
+      state,
+      handOverReason(error, reason),
+      kept,
+      preserveWorktree,
+    );
     handedOver = true;
   } catch (failure) {
     log.event('hand-over.error', { error: message(failure) });
   }
   logIssueError(log, error, started);
-  if (openedOwnWorktree(state)) {
+  if (!preserveWorktree && openedOwnWorktree(state)) {
     await cleanUp(context, log, issue.number, state.branch);
   }
   const report = {

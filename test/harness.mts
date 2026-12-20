@@ -101,7 +101,6 @@ export type Plan = {
   freshEditor?: string;
   freshFails?: boolean;
   baseUpdated?: boolean;
-  branchUpdated?: boolean;
   remoteHead?: string;
   landedBaseUpdated?: boolean;
   landedFetchFails?: boolean;
@@ -297,7 +296,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       return {
         path: join(root, 'worktree'),
         baseUpdated: plan.baseUpdated ?? true,
-        branchUpdated: plan.branchUpdated ?? true,
         remoteHead: plan.remoteHead ?? '',
       };
     },

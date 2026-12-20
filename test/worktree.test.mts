@@ -125,7 +125,6 @@ test('a user who resumes an issue keeps their ignored config when the remote bra
   const pushed = await commit(other, 'other.txt');
   await git(other, 'push', '-q', 'origin', '3');
   const updated = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  assert.equal(updated.branchUpdated, true);
   assert.equal(await revision(updated.path), pushed);
 
   await writeFile(join(other, '.gitignore'), '');
@@ -134,10 +133,9 @@ test('a user who resumes an issue keeps their ignored config when the remote bra
   await git(other, 'commit', '-qm', 'track default config');
   await git(other, 'push', '-q', 'origin', '3');
 
-  const resumed = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  assert.equal(await readFile(join(resumed.path, 'local.json'), 'utf8'), '{"port": 4321}\n');
-  assert.equal(resumed.branchUpdated, false);
-  assert.equal(await revision(resumed.path), pushed);
+  await assert.rejects(addWorktree(repo, 3, '3', 'main', 'origin', false), /overwritten by merge/);
+  assert.equal(await readFile(join(path, 'local.json'), 'utf8'), '{"port": 4321}\n');
+  assert.equal(await revision(path), pushed);
 });
 
 test('a user who starts issue 3 after its remote branch was deleted gets the base, not the deleted branch', async () => {
@@ -159,9 +157,11 @@ test('a user whose local branch 3 has drifted from the remote branch 3 is told i
   await git(other, 'checkout', '-q', '-b', '3');
   await commit(other, 'remote.txt');
   await git(other, 'push', '-q', 'origin', '3');
-  const { path, branchUpdated } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  assert.equal(branchUpdated, false);
-  assert.equal(await revision(path), kept);
+  await assert.rejects(
+    addWorktree(repo, 3, '3', 'main', 'origin', false),
+    /Not possible to fast-forward/,
+  );
+  assert.equal(await git(repo.root, 'rev-parse', '3'), kept);
 });
 
 test('the worker starts a new branch from the base for the worktree', async () => {
@@ -604,15 +604,7 @@ test('the worker leases the branch push against the commit it fast-forwarded to,
     `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE\ngit -C "${other}" push -q origin 3\ngit -C "${repo.root}" fetch -q origin\n`,
   );
   await chmod(join(hooks, 'post-merge'), 0o755);
-  const { path, branchUpdated, remoteHead } = await addWorktree(
-    repo,
-    3,
-    '3',
-    'main',
-    'origin',
-    false,
-  );
-  assert.equal(branchUpdated, true);
+  const { path, remoteHead } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   assert.equal(remoteHead, first);
   const pushed = await pushBranch(path, 'origin', '3', remoteHead);
   assert.equal(pushed.pushed, false);

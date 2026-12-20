@@ -6,7 +6,7 @@ import { oneAtATime } from '../shared/lock.mts';
 import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 
-type OpenedWorktree = { path: string; branchUpdated: boolean; remoteHead: string };
+type OpenedWorktree = { path: string; remoteHead: string };
 
 export async function openJob(
   context: Context,
@@ -68,8 +68,7 @@ function leaseHead(state: IssueState, worktree: OpenedWorktree): string {
     return '';
   }
   const resets = state.reviewing ?? state.squashing ?? state.reverting;
-  const holdsRemote = worktree.branchUpdated && resets === undefined;
-  return holdsRemote ? worktree.remoteHead : (state.branchHead ?? worktree.remoteHead);
+  return resets === undefined ? worktree.remoteHead : (state.branchHead ?? worktree.remoteHead);
 }
 
 function handOverMark(pending: PendingHandOver | undefined): Partial<IssueState> {
@@ -99,9 +98,6 @@ async function openWorktree(
   );
   if (!added.baseUpdated) {
     log.event('base.behind', { base: context.base });
-  }
-  if (!added.branchUpdated) {
-    log.event('branch.behind', { branch });
   }
   return added;
 }

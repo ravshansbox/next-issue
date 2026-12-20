@@ -32,6 +32,7 @@ import {
 import type { IssueReport } from '../shared/summary.mts';
 import { beforeBaseSettled } from './unsettled.mts';
 import type { Slot } from './slots.mts';
+import { BranchFastForwardError } from '../shared/worktree.mts';
 import { setUp } from './worktree-setup.mts';
 
 export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueResult> {
@@ -88,7 +89,7 @@ async function processInScope(
         );
   } catch (error) {
     if (!runStopped()) {
-      if (!handedOver) {
+      if (!handedOver && !(error instanceof BranchFastForwardError)) {
         await putBackBeforeHandOver(context, log, issue, state);
       }
       return claimedError(context, log, issue, state, error, started, saved?.pendingHandOver);

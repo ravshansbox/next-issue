@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
+import { message } from './errors.mts';
 import { commitAll } from './git-commit.mts';
 import {
   currentBranch,
@@ -18,9 +19,14 @@ import {
 type Worktree = {
   path: string;
   baseUpdated: boolean;
-  branchUpdated: boolean;
   remoteHead: string;
 };
+
+export class BranchFastForwardError extends Error {
+  constructor(cause: unknown) {
+    super(message(cause), { cause });
+  }
+}
 
 export const WORKTREE_DIR = '.worktrees';
 
@@ -72,9 +78,14 @@ export async function addWorktree(
   } else if (start) {
     await checkoutIssueBranch(path, ['-B', branch, target]);
   }
-  const branchUpdated =
-    !pushed || (await succeeds(path, ['merge', '--ff-only', '--no-overwrite-ignore', remoteHead]));
-  return { path, baseUpdated, branchUpdated, remoteHead };
+  if (pushed) {
+    try {
+      await git(path, ['merge', '--ff-only', '--no-overwrite-ignore', remoteHead]);
+    } catch (error) {
+      throw new BranchFastForwardError(error);
+    }
+  }
+  return { path, baseUpdated, remoteHead };
 }
 
 async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
