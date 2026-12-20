@@ -30,7 +30,7 @@ async function flakyGh(t: TestContext, failures: number, error: string): Promise
   const script = `#!/bin/sh
 echo "$1 $2" >> "${calls}"
 case "$1 $2" in
-  "api --paginate") echo '[{"name":"status:todo"}]' ;;
+  "api --hostname") echo '[{"name":"status:todo"}]' ;;
   "issue view") echo '{"labels":[]}' ;;
   "issue edit"|"issue comment")
     cat > /dev/null
@@ -117,6 +117,42 @@ esac
   ]);
 });
 
+test('a user with an Enterprise GH_HOST reads the default branch and blockers from their GitHub.com remote', async (t) => {
+  const dir = await tempDir();
+  await installGh(
+    t,
+    dir,
+    `#!/bin/sh
+host="$GH_HOST"
+case "$1 $2" in
+  "repo view") case "$3" in github.com/*) host=github.com ;; esac ;;
+  "api --hostname") host="$3" ;;
+esac
+[ "$host" = github.com ] || { echo "repository not found on $host" >&2; exit 1; }
+case "$1" in
+  repo) echo '{"defaultBranchRef":{"name":"main"}}' ;;
+  api) echo '[{"number":8,"state":"open","repository_url":"https://api.github.com/repos/acme/tool"}]' ;;
+  *) exit 1 ;;
+esac
+`,
+  );
+  const previousHost = process.env.GH_HOST;
+  process.env.GH_HOST = 'github.example.com';
+  t.after(() => {
+    if (previousHost === undefined) {
+      delete process.env.GH_HOST;
+    } else {
+      process.env.GH_HOST = previousHost;
+    }
+  });
+  const repo = { host: 'github.com', owner: 'acme', name: 'tool', root: dir };
+  const results = await Promise.allSettled([defaultBranch(repo), openBlockers(repo, 4)]);
+  assert.deepEqual(
+    results.map((result) => (result.status === 'fulfilled' ? result.value : result.reason.message)),
+    ['main', ['#8']],
+  );
+});
+
 test('the worker lists the open blockers of an issue and names those of another repository', async (t) => {
   const dir = await tempDir();
   const response = JSON.stringify([
@@ -131,8 +167,8 @@ test('the worker lists the open blockers of an issue and names those of another 
   );
   const script = `#!/bin/sh
 case "$*" in
-  "api --paginate repos/acme/tool/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
-  "api repos/acme/tool/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
+  "api --hostname github.com --paginate repos/acme/tool/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
+  "api --hostname github.com repos/acme/tool/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -156,8 +192,8 @@ test('the worker names a blocker of the same repository #<n> when the remote url
   );
   const script = `#!/bin/sh
 case "$*" in
-  "api --paginate repos/Acme/Tool/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
-  "api repos/Acme/Tool/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
+  "api --hostname github.com --paginate repos/Acme/Tool/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
+  "api --hostname github.com repos/Acme/Tool/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -181,8 +217,8 @@ test('the worker names a blocker of the same repository #<n> when the remote url
   );
   const script = `#!/bin/sh
 case "$*" in
-  "api --paginate repos/old/name/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
-  "api repos/old/name/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
+  "api --hostname github.com --paginate repos/old/name/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
+  "api --hostname github.com repos/old/name/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -319,7 +355,7 @@ test('the worker passes gh the repository and the issue number it acts on', asyn
   await defaultBranch(repo);
   await viewIssue(repo, 7);
   assert.deepEqual(seen, [
-    ['repo', 'view', 'acme/tool', '--json', 'defaultBranchRef'],
+    ['repo', 'view', 'github.com/acme/tool', '--json', 'defaultBranchRef'],
     [
       'issue',
       'view',
@@ -327,7 +363,7 @@ test('the worker passes gh the repository and the issue number it acts on', asyn
       '--json',
       'number,title,body,createdAt,labels,state',
       '--repo',
-      'acme/tool',
+      'github.com/acme/tool',
     ],
   ]);
 });
@@ -362,7 +398,7 @@ test('the worker reads the author, the body, the url and the time of each commen
   await installGh(
     t,
     dir,
-    `#!/bin/sh\n[ "$3" = "repos/acme/tool/issues/42/comments" ] || exit 1\ncat "${join(dir, 'comments.json')}"\n`,
+    `#!/bin/sh\n[ "$5" = "repos/acme/tool/issues/42/comments" ] || exit 1\ncat "${join(dir, 'comments.json')}"\n`,
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
   assert.deepEqual(await threadComments(repo, 42), [
@@ -384,7 +420,7 @@ test('the worker reads the author, the body, the url and the time of each commen
 test('the worker grants write access only to an admin or a writer', async (t) => {
   const dir = await fakeApiGh(
     t,
-    `case "$2" in
+    `case "$4" in
   */admin/permission) echo '{"permission":"admin","role_name":"admin"}' ;;
   */writer/permission) echo '{"permission":"write","role_name":"write"}' ;;
   */reader/permission) echo '{"permission":"read","role_name":"read"}' ;;
@@ -449,7 +485,7 @@ test('the worker names the person who last added a label, ghost for a deleted ac
   await writeFile(join(dir, 'events.json'), JSON.stringify(events));
   const script = `#!/bin/sh
 case "$*" in
-  "api --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
+  "api --hostname github.com --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -468,7 +504,7 @@ test('the worker names the person who added a label whose repository name differ
   await writeFile(join(dir, 'events.json'), JSON.stringify(events));
   const script = `#!/bin/sh
 case "$*" in
-  "api --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
+  "api --hostname github.com --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;

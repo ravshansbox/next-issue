@@ -39,7 +39,7 @@ async function fakeGh(t: TestContext, listed = 'status:todo'): Promise<string> {
   await writeFile(labels, 'status:todo\n');
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") printf '${listed}' | jq -Rn '[inputs | {name: .}]' ;;
+  "api --hostname") printf '${listed}' | jq -Rn '[inputs | {name: .}]' ;;
   "label create")
     if grep -qx -- "$3" "${labels}"; then echo "label with name $3 already exists" >&2; exit 1; fi
     echo "$3" >> "${labels}" ;;
@@ -87,7 +87,7 @@ test('the worker creates a label again when a person deleted it after the worker
   await writeFile(labels, 'status:todo\n');
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
+  "api --hostname") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
   "label create") echo "$3" >> "${labels}" ;;
   "issue view") echo '{"labels":[]}' ;;
   "issue edit") grep -qx -- "$5" "${labels}" || { echo "'$5' not found" >&2; exit 1; } ;;
@@ -106,7 +106,7 @@ test('the worker shows the create error when the label create fails twice', asyn
   const dir = await tempDir();
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") echo '[]' ;;
+  "api --hostname") echo '[]' ;;
   "label create") echo "permission denied" >&2; exit 1 ;;
   "issue view") echo '{"labels":[]}' ;;
   "issue edit") echo "'$5' not found" >&2; exit 1 ;;
@@ -133,7 +133,7 @@ test('the worker accepts an existing label listed after the first 1,000 labels o
   await writeFile(labels, `${others}source:hunt\n`);
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
+  "api --hostname") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
   "label create")
     if grep -qx -- "$3" "${labels}"; then echo "label with name $3 already exists" >&2; exit 1; fi
     echo "$3" >> "${labels}" ;;
@@ -152,7 +152,7 @@ async function issueLabelsGh(t: TestContext, failAdd: boolean): Promise<string> 
   await writeFile(held, 'status:in-progress\n');
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") echo '[{"name":"status:in-progress"},{"name":"status:in-review"}]' ;;
+  "api --hostname") echo '[{"name":"status:in-progress"},{"name":"status:in-review"}]' ;;
   "issue view") jq -Rn '{labels: [inputs | {name: .}]}' "${held}" ;;
   "issue edit")
     shift 3
@@ -201,7 +201,7 @@ async function machineGh(t: TestContext): Promise<string> {
   await writeFile(labels, 'status:todo\nstatus:in-progress\nstatus:in-review\nstatus:done\n');
   const script = `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
+  "api --hostname") jq -Rn '[inputs | {name: .}]' "${labels}" ;;
   "label create") echo "$3" >> "${labels}" ;;
   "issue view") jq -Rn '{labels: [inputs | {name: .}]}' "${held}" ;;
   "issue edit")

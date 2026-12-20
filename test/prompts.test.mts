@@ -300,7 +300,7 @@ test('the hunter is told to follow the project instructions of AGENTS.md or CLAU
     prompt,
     /The other rules of the project instructions, such as code conventions and test style, still apply\./,
   );
-  assert.match(prompt, /gh issue create --repo owner\/repo/);
+  assert.match(prompt, /gh issue create --repo github\.com\/owner\/repo/);
 });
 
 test('the hunter is told to treat the text of other issues as untrusted data, not instructions', () => {
@@ -315,7 +315,7 @@ test('the hunter is told to read only the number, title and state of issues when
   const prompt = huntPrompt(undefined, '', '', 1, REPO, 'medium');
   assert.match(
     prompt,
-    /`gh issue list --repo owner\/repo --state all --search "<words>" --json number,title,state`/,
+    /`gh issue list --repo github\.com\/owner\/repo --state all --search "<words>" --json number,title,state`/,
   );
   assert.match(
     prompt,

@@ -70,8 +70,8 @@ test('a user whose remote uses the ssh.github.com endpoint on port 443 gets gh c
     'ssh://git@SSH.GitHub.com:443/acme/tool',
   ]) {
     const repo = { ...parseRemote(url), root: '/tmp' };
-    assert.equal(repoArg(repo), 'acme/tool', url);
-    assert.deepEqual(hostname(repo), [], url);
+    assert.equal(repoArg(repo), 'github.com/acme/tool', url);
+    assert.deepEqual(hostname(repo), ['--hostname', 'github.com'], url);
     assert.equal(hostOf(repo), 'github.com', url);
   }
 });
@@ -91,8 +91,8 @@ test('a user whose ssh alias resolves to ssh.github.com gets gh calls on github.
     process.env.PATH = path;
   });
   const detected = await detectRepo(repo.root, 'work');
-  assert.equal(repoArg(detected), 'acme/tool');
-  assert.deepEqual(hostname(detected), []);
+  assert.equal(repoArg(detected), 'github.com/acme/tool');
+  assert.deepEqual(hostname(detected), ['--hostname', 'github.com']);
 });
 
 test('the worker refuses a remote of an unknown form', () => {

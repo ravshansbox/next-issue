@@ -138,8 +138,12 @@ case "$1 $2" in
   "issue view") echo '${JSON.stringify({ ...ready, state: 'OPEN' })}' ;;
   "issue edit" | "label create") ;;
   "api graphql") echo '${JSON.stringify(editors)}' ;;
-  "api --paginate") echo '[]' ;;
-  "api repos/acme/output/collaborators/ann/permission") echo '{"permission":"admin"}' ;;
+  "api --hostname")
+    case "$3 $4" in
+      "github.com --paginate") echo '[]' ;;
+      "github.com repos/acme/output/collaborators/ann/permission") echo '{"permission":"admin"}' ;;
+      *) echo "unexpected: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;

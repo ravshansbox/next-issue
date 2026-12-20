@@ -93,10 +93,10 @@ async function fakeRunsGh(
   const script = `#!/bin/sh
 d="$(dirname "$0")"
 case "$*" in
-  "api --paginate repos/acme/tool/actions/runs?head_sha=${sha}&per_page=100 --jq "*) if [ -f "$d/reruns" ]; then cat "$d/rerun-runs"; else cat "$d/runs"; fi; exit 0 ;;
-  "api --paginate repos/acme/tool/commits/${sha}/check-runs?per_page=100 --jq "*) cat "$d/check-runs"; exit 0 ;;
-  "api --paginate repos/acme/tool/actions/runs/"*"/jobs?filter=latest&per_page=100 --jq "*) id="\${3#repos/acme/tool/actions/runs/}"; id="\${id%%/*}"; cat "$d/jobs.$id" 2>/dev/null; exit 0 ;;
-  "api --paginate repos/acme/tool/commits/${sha}/status?per_page=100 --jq "*) n=$(cat "$d/status-reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/status-reads"; f="$d/status.$n"; [ -f "$f" ] || f="$d/status.last"; cat "$f"; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/actions/runs?head_sha=${sha}&per_page=100 --jq "*) if [ -f "$d/reruns" ]; then cat "$d/rerun-runs"; else cat "$d/runs"; fi; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/commits/${sha}/check-runs?per_page=100 --jq "*) cat "$d/check-runs"; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/actions/runs/"*"/jobs?filter=latest&per_page=100 --jq "*) id="\${5#repos/acme/tool/actions/runs/}"; id="\${id%%/*}"; cat "$d/jobs.$id" 2>/dev/null; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/commits/${sha}/status?per_page=100 --jq "*) n=$(cat "$d/status-reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/status-reads"; f="$d/status.$n"; [ -f "$f" ] || f="$d/status.last"; cat "$f"; exit 0 ;;
 esac
 case "$1 $2" in
   "run view") if [ "$3" = "--job" ]; then echo "boom in job $4"; elif [ -f "$d/log" ]; then cat "$d/log"; else echo "boom in $3"; fi ;;
@@ -116,7 +116,7 @@ async function slowStatusGh(t: TestContext, seconds: number): Promise<string> {
     t,
     dir,
     `#!/bin/sh
-case "$3" in
+case "$5" in
   */actions/runs*) echo '${rawRuns([])}' ;;
   */check-runs*) echo '${rawCheckRuns([])}' ;;
   */status*) sleep ${seconds}; echo '${rawStatuses([{ name: 'ci', state: 'success' }])}' ;;
@@ -813,7 +813,7 @@ async function fakeRerunGh(t: TestContext, plan: RerunPlan): Promise<string> {
   const script = `#!/bin/sh
 d="$(dirname "$0")"
 case "$*" in
-  "api --paginate repos/acme/tool/actions/runs?head_sha=2&per_page=100 --jq "*)
+  "api --hostname github.com --paginate repos/acme/tool/actions/runs?head_sha=2&per_page=100 --jq "*)
     if [ ! -f "$d/reruns" ]; then
       n=$(cat "$d/before-reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/before-reads"
       f="$d/before.$n"; [ -f "$f" ] || f="$d/runs"; echo "$f" > "$d/current"; cat "$f"; exit 0
@@ -821,9 +821,9 @@ case "$*" in
     n=$(cat "$d/after-reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/after-reads"
     if [ -f "$d/after-error.$n" ]; then cat "$d/after-error.$n" >&2; exit 1; fi
     f="$d/after.$n"; [ -f "$f" ] || f="$d/after.last"; echo "$f" > "$d/current"; cat "$f"; exit 0 ;;
-  "api --paginate repos/acme/tool/actions/runs/"*"/jobs?filter=latest&per_page=100 --jq "*) id="\${3#repos/acme/tool/actions/runs/}"; id="\${id%%/*}"; cat "$(cat "$d/current").jobs.$id" 2>/dev/null; exit 0 ;;
-  "api --paginate repos/acme/tool/commits/2/check-runs?per_page=100 --jq "*) echo '{"total_count":0,"check_runs":[]}'; exit 0 ;;
-  "api --paginate repos/acme/tool/commits/2/status?per_page=100 --jq "*) echo '{"state":"pending","statuses":[]}'; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/actions/runs/"*"/jobs?filter=latest&per_page=100 --jq "*) id="\${5#repos/acme/tool/actions/runs/}"; id="\${id%%/*}"; cat "$(cat "$d/current").jobs.$id" 2>/dev/null; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/commits/2/check-runs?per_page=100 --jq "*) echo '{"total_count":0,"check_runs":[]}'; exit 0 ;;
+  "api --hostname github.com --paginate repos/acme/tool/commits/2/status?per_page=100 --jq "*) echo '{"state":"pending","statuses":[]}'; exit 0 ;;
 esac
 case "$1 $2" in
   "run view") echo "boom in $3" ;;

@@ -125,7 +125,7 @@ test('a user who hunts with one free place sees the hunter told to file at most 
   assert.match(prompt, /File nothing when you find no real problem/);
   assert.match(
     prompt,
-    /gh issue create --repo acme\/tool --label "status:todo" --label "source:hunt" --title/,
+    /gh issue create --repo github\.com\/acme\/tool --label "status:todo" --label "source:hunt" --title/,
   );
   assert.match(prompt, /duplicate/);
   assertToldToReproduce(prompt);
@@ -218,7 +218,7 @@ test('a user who sets an empty labels.ready sees the hunter add only the source 
   assert.deepEqual(ensured, ['source:hunt', 'severity:high', 'severity:medium', 'severity:low']);
   assert.match(
     target.prompts[0]!.prompt,
-    /gh issue create --repo acme\/tool --label "source:hunt" --title/,
+    /gh issue create --repo github\.com\/acme\/tool --label "source:hunt" --title/,
   );
 });
 
@@ -289,8 +289,8 @@ test('a user who hunts sees the hunter told to search and file issues in the rep
   const target = await harness(t);
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
-  assert.match(prompt, /gh issue list --repo acme\/tool --state all --search/);
-  assert.match(prompt, /gh issue create --repo acme\/tool --label "status:todo"/);
+  assert.match(prompt, /gh issue list --repo github\.com\/acme\/tool --state all --search/);
+  assert.match(prompt, /gh issue create --repo github\.com\/acme\/tool --label "status:todo"/);
 });
 
 test('a user who hunts sees the hunter told to set the native status of each issue it files to Todo with gh api, and to go on when that call fails', async (t) => {
@@ -299,7 +299,7 @@ test('a user who hunts sees the hunter told to set the native status of each iss
   const prompt = target.prompts[0]!.prompt;
   assert.match(
     prompt,
-    /After each `gh issue create`, run `gh api -X PATCH repos\/acme\/tool\/issues\/<n> -f status=Todo`/,
+    /After each `gh issue create`, run `gh api --hostname github\.com -X PATCH repos\/acme\/tool\/issues\/<n> -f status=Todo`/,
   );
   assert.match(prompt, /A failed status call does not stop you/);
 });
@@ -310,8 +310,8 @@ test('a user whose remote points to a fork sees the hunter told to search and fi
   target.context.repo.name = 'fork';
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
-  assert.match(prompt, /gh issue list --repo me\/fork /);
-  assert.match(prompt, /gh issue create --repo me\/fork /);
+  assert.match(prompt, /gh issue list --repo github\.com\/me\/fork /);
+  assert.match(prompt, /gh issue create --repo github\.com\/me\/fork /);
   assert.doesNotMatch(prompt, /acme\/tool/);
 });
 
@@ -342,8 +342,8 @@ test('a user whose remote uses the ssh.github.com endpoint sees the hunter told 
   target.context.repo.host = parseRemote('ssh://git@ssh.github.com:443/acme/tool.git').host;
   assert.equal(await hunter(target.context).hunt(1), true);
   const prompt = target.prompts[0]!.prompt;
-  assert.match(prompt, /gh issue list --repo acme\/tool /);
-  assert.match(prompt, /gh issue create --repo acme\/tool /);
+  assert.match(prompt, /gh issue list --repo github\.com\/acme\/tool /);
+  assert.match(prompt, /gh issue create --repo github\.com\/acme\/tool /);
   assert.doesNotMatch(prompt, /ssh\.github\.com/);
   const urls = target.events
     .filter((record) => record.kind === 'hunt.issue')
@@ -729,7 +729,7 @@ async function labelledHunt(t: TestContext, name: string, labels: string, create
     dir,
     `#!/bin/sh
 case "$1 $2" in
-  "api --paginate") jq -Rn '[inputs | {name: .}]' "${file}" ;;
+  "api --hostname") jq -Rn '[inputs | {name: .}]' "${file}" ;;
   "label create")
     ${refusal}
     if grep -qix -- "$3" "${file}"; then echo "label with name $3 already exists" >&2; exit 1; fi

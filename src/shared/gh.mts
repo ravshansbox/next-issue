@@ -40,11 +40,11 @@ export function commitLink(repo: Repo, sha: string): string {
 }
 
 export function repoArg(repo: Repo): string {
-  return hostOf(repo) === GITHUB_HOST ? slug(repo) : `${hostOf(repo)}/${slug(repo)}`;
+  return `${hostOf(repo)}/${slug(repo)}`;
 }
 
 export function hostname(repo: Repo): string[] {
-  return hostOf(repo) === GITHUB_HOST ? [] : ['--hostname', hostOf(repo)];
+  return ['--hostname', hostOf(repo)];
 }
 
 export async function repeatable(
