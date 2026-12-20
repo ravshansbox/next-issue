@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { CODING } from '../src/worker/agents.mts';
@@ -559,11 +559,34 @@ test('a user with a worktree at .worktrees/hunt keeps it and its edits when the 
   assert.equal(await readFile(join(mine, 'untracked.txt'), 'utf8'), 'untracked\n');
 });
 
+test('a user whose remote base starts tracking ignored hunt settings keeps the settings and sees no hunter run', async (t) => {
+  const { repo, other } = await clones();
+  const target = await harness(t);
+  target.context.ports.huntWorktree = () => huntWorktree(repo, 'main', 'origin');
+  const { path, commit: original } = await huntWorktree(repo, 'main', 'origin');
+  const name = 'settings.local.json';
+  const settings = '{"port": 8080}\n';
+  const file = join(path, name);
+  await appendFile(join(repo.root, '.git', 'info', 'exclude'), `\n${name}\n`);
+  await writeFile(file, settings);
+  await git(path, 'check-ignore', name);
+  await commit(other, name);
+  await git(other, 'push', '-q', 'origin', 'main');
+
+  await hunter(target.context).hunt(1);
+
+  assert.equal(await readFile(file, 'utf8'), settings);
+  assert.equal(await revision(path), original);
+  assert.deepEqual(roles(target), []);
+  assert.deepEqual(huntEvents(target), ['hunt.start', 'hunt.error', 'hunt.end']);
+});
+
 test('a user who hunts again gets the hunt worktree reset to the new remote base', async () => {
   const { repo, other } = await clones();
   const { path } = await huntWorktree(repo, 'main', 'origin');
   await writeFile(join(path, 'a.txt'), 'changed\n');
   await writeFile(join(path, 'stray.txt'), 'stray\n');
+  await writeFile(join(path, 'b.txt'), 'disposable output\n');
   await commit(path, 'local.txt');
   const pushed = await commit(other, 'b.txt');
   await git(other, 'push', '-q', 'origin', 'main');
