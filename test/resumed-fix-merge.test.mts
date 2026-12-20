@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { commitMerge } from '../src/worker/git-merge.mts';
 import { clones, git } from './clones.mts';
 import { type Harness, harness } from './harness.mts';
 import { type Files, pushBase, remoteMain, useGit, writeFiles } from './real-git.mts';
-import { tempDir } from './temp-dir.mts';
 
-type Stop = { fix: Files; base: Files; conflictFixer?: Files; hook?: boolean };
+type Stop = { fix: Files; base: Files; conflictFixer?: Files };
 
 async function stoppedFixLanding(
   t: TestContext,
@@ -28,25 +25,8 @@ async function stoppedFixLanding(
     first.stopNow();
     throw new Error('The run stopped.');
   });
-  if (stop.hook === true) {
-    const hooks = await tempDir();
-    first.context.ports.commitMerge = async (cwd, merge, message) => {
-      await writeFile(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n');
-      await chmod(join(hooks, 'pre-commit'), 0o755);
-      await git(cwd, 'config', 'core.hooksPath', hooks);
-      try {
-        return await commitMerge(cwd, merge, message);
-      } catch (error) {
-        first.stopNow();
-        throw error;
-      }
-    };
-  }
   const stopped = await first.run();
   assert.equal(stopped.outcome, 'stopped');
-  if (stop.hook === true) {
-    await git(repo.root, 'config', '--unset', 'core.hooksPath');
-  }
   await git(join(repo.root, '.worktrees', 'next-issue-7'), 'rev-parse', '--verify', 'MERGE_HEAD');
   return { root: repo.root, other };
 }
@@ -72,22 +52,6 @@ test('a user who stops the run while the fixer resolves a conflict of a fix for 
   assert.equal(await git(other, 'rev-parse', `${landed}^`), moved);
   assert.equal(await git(other, 'show', `${landed}:g.txt`), 'moved');
   assert.equal(await git(other, 'show', `${landed}:f.txt`), 'fix and base');
-});
-
-test('a user who stops the run during the commit hook of a clean merge in a fix for main gets the fix landed by the next run with no hand-over', async (t) => {
-  const { root, other } = await stoppedFixLanding(t, {
-    fix: { 'f.txt': 'fix\n' },
-    base: { 'g.txt': 'base\n' },
-    hook: true,
-  });
-  const resumed = await resume(t, root, {});
-  const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.halt, undefined);
-  const landed = await remoteMain(other);
-  assert.equal(await git(other, 'show', `${landed}:f.txt`), 'fix');
-  assert.equal(await git(other, 'show', `${landed}:g.txt`), 'base');
 });
 
 test('a user who stops the run after the fixer cleared some conflict markers of a fix for main gets the fix landed by the next run with no merge conflict hand-over', async (t) => {

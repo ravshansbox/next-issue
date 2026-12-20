@@ -75,7 +75,7 @@ export async function commitMerge(cwd: string, merge: Merge, message: string): P
   if (await hasConflictMarkers(cwd, merge.files, merge.before)) {
     return false;
   }
-  await commitEverything(cwd, message);
+  await commitEverything(cwd, message, { hooks: merge.files.length > 0 });
   return true;
 }
 

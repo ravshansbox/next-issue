@@ -82,11 +82,11 @@ test('a user whose fixer fails while it resolves a conflict gets the merge undon
   assert.equal((await target.state())?.ciFixes, 1);
 });
 
-test('a user whose merge of the base fails in a hook gets the hook output to the fixer and the change landed with its own subject', async (t) => {
+test('a user whose resolved merge fails a commit hook gets the hook output to the fixer and the change landed with its own subject', async (t) => {
   const target = await harness(t, {
-    merges: [[]],
+    merges: [['src/a.ts']],
     mergeHook: 'commitlint: subject may not be empty',
-    fixerText: 'commit: chore: merge the base',
+    fixerText: ['', 'commit: chore: merge the base'],
   });
   const report = await target.run();
   assert.equal(report.outcome, 'done');

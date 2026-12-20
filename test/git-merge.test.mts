@@ -150,9 +150,10 @@ test('the worker reports a branch that already holds the base with no merge to c
   assert.equal(await revision(path), head);
 });
 
-test('the worker gets a hook error when a pre-commit hook stops the merge commit, and keeps the merge in progress', async () => {
+test('the worker reports a pre-commit hook failure after resolving a conflict and keeps the merge in progress', async () => {
   const { path, base } = await diverged();
-  await commit(base, 'b.txt');
+  await writeFile(join(base, 'a.txt'), 'base\n');
+  await git(base, 'commit', '-q', '-am', 'base');
   await git(base, 'push', '-q', 'origin', 'main');
   const hooks = join(path, '..', 'hooks');
   await mkdir(hooks, { recursive: true });
@@ -160,12 +161,16 @@ test('the worker gets a hook error when a pre-commit hook stops the merge commit
   await chmod(join(hooks, 'pre-commit'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
   const head = await revision(path);
-  await startMerge(path, 'main', 'origin');
-  await assert.rejects(commitMerge(path, merge(head, []), 'chore: merge'), (error) => {
-    assert.ok(error instanceof HookError);
-    assert.match(error.message, /lint fails/);
-    return true;
-  });
+  const { target } = await startMerge(path, 'main', 'origin');
+  await writeFile(join(path, 'a.txt'), 'branch and base\n');
+  await assert.rejects(
+    commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge'),
+    (error) => {
+      assert.ok(error instanceof HookError);
+      assert.match(error.message, /lint fails/);
+      return true;
+    },
+  );
   await git(path, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD');
 });
 

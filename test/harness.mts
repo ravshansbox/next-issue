@@ -449,9 +449,9 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       head += 1;
       return 'pushed';
     },
-    commitMerge: async (_worktree, _merge, commitMessage) => {
+    commitMerge: async (_worktree, merge, commitMessage) => {
       state.messages.push(commitMessage);
-      if (plan.mergeHook !== undefined && state.messages.length === 2) {
+      if (merge.files.length > 0 && plan.mergeHook !== undefined && state.messages.length === 2) {
         throw new HookError(plan.mergeHook);
       }
       if (plan.mergeResolved === false) {
