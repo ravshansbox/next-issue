@@ -62,7 +62,7 @@ export async function pendingIssueBatch(
       Number(blocking.has(right.number)) - Number(blocking.has(left.number)) ||
       left.createdAt.localeCompare(right.createdAt),
   );
-  return { issues, hitLimit: hitLimit || handOvers.length === config.issueLimit };
+  return { issues, hitLimit };
 }
 
 function waitingForPerson(openIssues: Issue[], config: Config): number[] {

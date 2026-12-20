@@ -72,7 +72,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts             |
 | `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files       |
 | `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                        |
-| `issueLimit`            | `100`           | The most open issues to read, oldest first                                  |
+| `issueLimit`            | `100`           | The issue limit for searches for new work, oldest first                     |
 | `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                |
 | `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"` |
 | `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                   |

@@ -225,6 +225,23 @@ test('a writer who answers a waiting ready issue with no state file behind a ful
   assert.deepEqual(await outcomes(target), [[7, 'done']]);
 });
 
+test('a user who answers a newer hand-over sees a fresh clone claim it past an older unanswered hand-over', async (t) => {
+  const answered = { ...ISSUE, labels: [...ISSUE.labels, 'status:needs-human'] };
+  const target = await limited(t, [WAITING, answered], {
+    config: { issueLimit: 1 },
+    thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+    writers: ['owner', 'bot'],
+  });
+  const threadComments = target.context.ports.threadComments;
+  target.context.ports.threadComments = (repo, number) =>
+    number === WAITING.number ? Promise.resolve([HAND_OVER_NOTE]) : threadComments(repo, number);
+
+  assert.deepEqual(await outcomes(target), [
+    [WAITING.number, 'skipped'],
+    [answered.number, 'done'],
+  ]);
+});
+
 test('a user who hunts with given-up and waiting issues filling the issue limit sees the hunter count a newer ready issue', async (t) => {
   const target = await limited(t, [GIVEN_UP, WAITING, OTHER_GIVEN_UP, ISSUE]);
   target.context.ports.openBlockers = async () => [];

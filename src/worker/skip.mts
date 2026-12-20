@@ -60,18 +60,22 @@ export function waitingIssues(
     (limit, created) =>
       ports.openIssues(repo, limit, [needsHuman], [skip], required, undefined, created),
     running,
+    Infinity,
   );
 }
 
 const SEARCH_CAP = 1_000;
 
 async function machineEligibleIssues(
-  limit: number,
+  initialSize: number,
   search: (limit: number, created?: IssueSearchStart) => Promise<Issue[]>,
   running?: ReadonlySet<number>,
+  maximum = initialSize,
 ): Promise<Issue[]> {
   const eligible = new Map<number, Issue>();
-  let searchLimit = Math.min(limit, SEARCH_CAP);
+  const pageSize = Math.min(initialSize, SEARCH_CAP);
+  const paged = maximum === Infinity;
+  let searchLimit = pageSize;
   let created: IssueSearchStart | undefined;
   while (true) {
     const found = await search(searchLimit, created);
@@ -81,13 +85,17 @@ async function machineEligibleIssues(
       }
     }
     const last = found.at(-1);
-    if (eligible.size >= limit || found.length < searchLimit || last === undefined) {
-      return [...eligible.values()].slice(0, limit);
+    if (eligible.size >= maximum || found.length < searchLimit || last === undefined) {
+      return [...eligible.values()].slice(0, maximum);
     }
-    if (searchLimit < SEARCH_CAP) {
+    const sameTime = created?.at === last.createdAt;
+    if (searchLimit < SEARCH_CAP && (!paged || sameTime)) {
       searchLimit = Math.min(searchLimit * 2, SEARCH_CAP);
     } else {
-      created = { at: last.createdAt, exclusive: created?.at === last.createdAt };
+      created = { at: last.createdAt, exclusive: sameTime };
+      if (paged) {
+        searchLimit = pageSize;
+      }
     }
   }
 }
