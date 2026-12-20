@@ -13,7 +13,7 @@ import {
   revision,
   succeeds,
 } from '../shared/git.mts';
-import { commitEverything, type Format } from '../shared/git-commit.mts';
+import { commitEverything, commitStaged, type Format } from '../shared/git-commit.mts';
 import { unmergedFiles } from './git-merge.mts';
 
 export class BranchConflict extends Error {
@@ -158,7 +158,7 @@ async function commitReapply(
 }
 
 async function commitOnBranch(cwd: string, message: string, branch: string): Promise<void> {
-  await git(cwd, ['commit', '--no-verify', '-m', message]);
+  await commitStaged(cwd, message, { hooks: false });
   const reapply = await revision(cwd);
   const existing = await existingHead(cwd, branch);
   if (existing === undefined || (await isAncestor(cwd, existing, reapply))) {
@@ -204,7 +204,7 @@ async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
       await commitOnBranch(cwd, reapply, branch);
       return 'already reverted';
     }
-    await git(cwd, ['commit', '--no-verify', '-m', message]);
+    await commitStaged(cwd, message, { hooks: false });
     const reverted = await revision(cwd);
     await pushing(reverted);
     if (

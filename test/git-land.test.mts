@@ -255,6 +255,30 @@ function revertOf(sha: string): Revert {
   };
 }
 
+test('the worker rolls back a landed change and reapplies it when a commit hook needs a branch', async () => {
+  const { path, other } = await branch();
+  const hooks = join(path, '..', 'hooks');
+  await mkdir(hooks, { recursive: true });
+  await writeFile(
+    join(hooks, 'prepare-commit-msg'),
+    '#!/bin/sh\nset -e\nbranch=$(git symbolic-ref --short HEAD)\nprintf "\\nBranch: %s\\n" "$branch" >> "$1"\n',
+    { mode: 0o755 },
+  );
+  await git(path, 'config', 'core.hooksPath', hooks);
+  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
+  assert.match(await git(path, 'log', '-1', '--format=%B'), /Branch: 3$/);
+  assert.deepEqual(await pushToBase(path, 'origin', 'main'), { pushed: true });
+  const sha = await git(path, 'rev-parse', 'HEAD');
+
+  assert.equal(await revertOnBase(path, revertOf(sha)), 'pushed');
+  await git(other, 'pull', '-q', 'origin', 'main');
+  assert.equal(await git(other, 'log', '-1', '--format=%B'), 'revert: issue #3');
+  assert.equal(await git(path, 'log', '-1', '--format=%B', '3'), 'feat: add b and c');
+  assert.equal(await git(path, 'rev-parse', '3^'), await git(other, 'rev-parse', 'HEAD'));
+  await assert.rejects(readFile(join(other, 'b.txt')), { code: 'ENOENT' });
+  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+});
+
 test('the worker aborts a revert that conflicts with the base and puts the branch back', async () => {
   const { path, other, sha } = await landed();
   await writeFile(join(other, 'b.txt'), 'changed\n');

@@ -47,6 +47,15 @@ export async function commitEverything(
   if (format !== undefined && (await succeeds(cwd, ['diff', '--cached', '--quiet', 'HEAD']))) {
     return false;
   }
+  await commitStaged(cwd, commitMessage, { hooks });
+  return true;
+}
+
+export async function commitStaged(
+  cwd: string,
+  commitMessage: string,
+  { hooks = true }: Pick<CommitOptions, 'hooks'> = {},
+): Promise<void> {
   const folder = await mkdtemp(join(tmpdir(), 'next-issue-message-'));
   const emptyHooks = join(folder, 'hooks');
   await mkdir(emptyHooks);
@@ -55,7 +64,7 @@ export async function commitEverything(
   try {
     if (!hooks) {
       await commit(['-m', commitMessage]);
-      return true;
+      return;
     }
     const file = join(folder, 'COMMIT_EDITMSG');
     await writeFile(file, `${commitMessage}\n`);
@@ -67,7 +76,6 @@ export async function commitEverything(
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
-  return true;
 }
 
 async function runHook(cwd: string, name: string, ...args: string[]): Promise<void> {
