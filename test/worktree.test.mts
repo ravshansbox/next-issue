@@ -397,6 +397,31 @@ test('a user who resumes issue 3 while .worktrees/next-issue-3 is left detached 
   assert.equal(await git(repo.root, 'show', `${aside}:stray.txt`), 'x');
 });
 
+for (const collision of [false, true]) {
+  test(`a user who resumes a detached issue worktree ${collision ? 'gets a refusal and keeps' : 'gets the issue branch back and keeps'} ignored local settings`, async () => {
+    const { repo } = await clones();
+    const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+    if (collision) {
+      await commit(path, 'settings.json');
+    }
+    await git(path, 'checkout', '--detach', 'origin/main');
+    await appendFile(join(repo.root, '.git', 'info', 'exclude'), '\nsettings.json\n');
+    const settingsPath = join(path, 'settings.json');
+    const settings = '{"port": 8080}\n';
+    await writeFile(settingsPath, settings);
+    await git(path, 'check-ignore', 'settings.json');
+
+    if (collision) {
+      await assert.rejects(addWorktree(repo, 3, '3', 'main', 'origin', false), /settings\.json/);
+      assert.equal(await git(path, 'branch', '--show-current'), '');
+    } else {
+      await addWorktree(repo, 3, '3', 'main', 'origin', false);
+      assert.equal(await git(path, 'branch', '--show-current'), '3');
+    }
+    assert.equal(await readFile(settingsPath, 'utf8'), settings);
+  });
+}
+
 test('a user whose .worktrees/next-issue-7 is a separate repository gets a refusal that names the path and leaves that repository untouched', async () => {
   const { repo } = await clones();
   const path = join(repo.root, '.worktrees', 'next-issue-7');

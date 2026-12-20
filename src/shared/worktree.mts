@@ -57,33 +57,37 @@ export async function addWorktree(
     await keepUnmergedCommits(repo, branch, target);
   }
   if (existing === undefined) {
-    await keepDetachedEdits(repo, path, branch);
-    await succeeds(repo.root, ['worktree', 'remove', '--force', path]);
-    const args =
-      !start && (await hasWork(repo, branch, pushed, remoteBase))
-        ? ['worktree', 'add', path, branch]
-        : ['worktree', 'add', '-B', branch, path, target];
-    await git(repo.root, args);
+    const reuseBranch = !start && (await hasWork(repo, branch, pushed, remoteBase));
+    if (existsSync(join(path, '.git'))) {
+      await keepDetachedEdits(repo, path, branch);
+      await checkoutIssueBranch(path, reuseBranch ? [branch] : ['-B', branch, target]);
+    } else {
+      await git(
+        repo.root,
+        reuseBranch
+          ? ['worktree', 'add', path, branch]
+          : ['worktree', 'add', '-B', branch, path, target],
+      );
+    }
   } else if (start) {
-    await git(path, [
-      '-c',
-      `core.hooksPath=${devNull}`,
-      'checkout',
-      '--no-overwrite-ignore',
-      '-B',
-      branch,
-      target,
-    ]);
+    await checkoutIssueBranch(path, ['-B', branch, target]);
   }
   const branchUpdated =
     !pushed || (await succeeds(path, ['merge', '--ff-only', '--no-overwrite-ignore', remoteHead]));
   return { path, baseUpdated, branchUpdated, remoteHead };
 }
 
+async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
+  await git(path, [
+    '-c',
+    `core.hooksPath=${devNull}`,
+    'checkout',
+    '--no-overwrite-ignore',
+    ...args,
+  ]);
+}
+
 async function keepDetachedEdits(repo: Repo, path: string, branch: string): Promise<void> {
-  if (!existsSync(join(path, '.git'))) {
-    return;
-  }
   await refuseUnregistered(repo, path);
   if ((await currentBranch(path)) !== undefined) {
     await git(path, ['update-ref', '--no-deref', 'HEAD', 'HEAD']);
