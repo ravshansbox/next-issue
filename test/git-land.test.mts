@@ -19,6 +19,7 @@ import { commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import { isLanded, isOnBase, type Repo } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
+import { tempDir } from './temp-dir.mts';
 
 async function branch(): Promise<{ path: string; other: string; repo: Repo }> {
   const { repo, other } = await clones();
@@ -277,6 +278,34 @@ test('the worker rolls back a landed change and reapplies it when a commit hook 
   assert.equal(await git(path, 'rev-parse', '3^'), await git(other, 'rev-parse', 'HEAD'));
   await assert.rejects(readFile(join(other, 'b.txt')), { code: 'ENOENT' });
   assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+});
+
+test('the worker rolls back an ignored submodule update after failed CI and keeps the update on the issue branch', async () => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  const before = await commit(dependency, 'old.txt');
+  const { repo, other } = await clones();
+  const { root } = repo;
+  await git(root, 'config', 'user.name', 't');
+  await git(root, 'config', 'user.email', 't@t');
+  await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
+  await git(root, 'config', '-f', '.gitmodules', 'submodule.vendor.ignore', 'all');
+  await git(root, 'add', '.gitmodules');
+  await git(root, 'commit', '-qm', 'Add dependency');
+  await git(root, 'checkout', '-qb', '3');
+  const after = await commit(dependency, 'new.txt');
+  await git(root, 'update-index', '--cacheinfo', `160000,${after},vendor`);
+  await git(root, 'commit', '-qm', 'Update dependency');
+  const sha = await git(root, 'rev-parse', 'HEAD');
+  await git(root, 'push', '-q', 'origin', 'HEAD:main');
+
+  assert.equal(
+    await revertOnBase(root, { ...revertOf(sha), reapply: 'fix: update dependency' }),
+    'pushed',
+  );
+  await git(other, 'fetch', '-q', 'origin');
+  assert.equal(await git(other, 'rev-parse', 'origin/main:vendor'), before);
+  assert.equal(await git(root, 'rev-parse', '3:vendor'), after);
 });
 
 test('the worker aborts a revert that conflicts with the base and puts the branch back', async () => {

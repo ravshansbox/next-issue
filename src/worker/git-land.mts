@@ -27,16 +27,17 @@ export class BranchConflict extends Error {
 
 export const PUSH_TRIES = 3;
 
+async function stagedTreeMatches(cwd: string, target: string): Promise<boolean> {
+  return (await git(cwd, ['write-tree'])) === (await git(cwd, ['rev-parse', `${target}^{tree}`]));
+}
+
 export async function squashOnto(
   cwd: string,
   target: string,
   message: string,
   format?: Format,
 ): Promise<boolean> {
-  if (
-    (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', target])) &&
-    !(await isDirty(cwd))
-  ) {
+  if ((await stagedTreeMatches(cwd, target)) && !(await isDirty(cwd))) {
     return false;
   }
   const head = await revision(cwd);
@@ -201,7 +202,7 @@ async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
     if (!(await succeeds(cwd, ['revert', '--no-commit', ...shas.toReversed()]))) {
       return 'failed';
     }
-    if (await succeeds(cwd, ['diff', '--cached', '--quiet', 'HEAD'])) {
+    if (await stagedTreeMatches(cwd, target)) {
       await git(cwd, ['revert', '--abort']);
       await git(cwd, ['cherry-pick', '--no-commit', ...shas]);
       await commitOnBranch(cwd, reapply, branch);
