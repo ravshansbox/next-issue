@@ -835,6 +835,7 @@ test('a user who watches with --hunt sees a claim leave the waiting hunter alone
   const ports = target.context.ports;
   const list = ports.openIssues;
   let listings = 0;
+  let listingsAtBackoff = 0;
   let blockerReads = 0;
   ports.openIssues = async (...args) => {
     listings += 1;
@@ -854,6 +855,7 @@ test('a user who watches with --hunt sees a claim leave the waiting hunter alone
     ready: repoHunter(target.context).ready,
     hunt: async () => assert.fail('no hunt while enough issues are ready'),
     wait: async (minutes, signal) => {
+      listingsAtBackoff = listings;
       waits.push(minutes);
       waiting.resolve();
       await new Promise((done) => signal.addEventListener('abort', done, { once: true }));
@@ -873,7 +875,7 @@ test('a user who watches with --hunt sees a claim leave the waiting hunter alone
   await watchIssues(fake);
   assert.deepEqual(fake.processed, [1]);
   assert.deepEqual(waits, [1]);
-  assert.equal(listings, 2);
+  assert.equal(listings, listingsAtBackoff);
   assert.equal(blockerReads, 1);
 });
 

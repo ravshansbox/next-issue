@@ -11,7 +11,8 @@ import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mt
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
-import { listedIssues, skipReason } from './skip.mts';
+import { huntIssueBatches, skipReason } from './skip.mts';
+import type { Issue } from '../shared/github.mts';
 import { huntInstructionsPath } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
@@ -118,29 +119,51 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
     cap: config.huntCap,
     ready: async (running, failed) => {
       const budget = Math.max(config.issueLimit, config.huntCap);
-      const { issues } = await listedIssues(ports, repo, config.labels, budget);
-      const open = issues.filter(
-        (issue) => !failed.has(issue.number) && skipReason(issue, config, false) === undefined,
-      );
+      const open = new Map<number, Issue>();
       const blockers = new Map<number, number[]>();
-      for (const issue of open) {
-        const references = await ports.openBlockers(repo, issue.number);
-        blockers.set(
-          issue.number,
-          references.map((reference) => Number(/^#(\d+)$/.exec(reference)?.[1])),
-        );
-      }
-      const movable = new Set(running);
-      let previousSize: number;
-      do {
-        previousSize = movable.size;
-        for (const [number, dependencies] of blockers) {
-          if (dependencies.every((dependency) => movable.has(dependency))) {
-            movable.add(number);
+      const byAge = (left: Issue, right: Issue) => left.createdAt.localeCompare(right.createdAt);
+      const countReady = (): Issue[] => {
+        const movable = new Set(running);
+        let previousSize: number;
+        do {
+          previousSize = movable.size;
+          for (const [number, dependencies] of blockers) {
+            if (
+              !failed.has(number) &&
+              dependencies.every((dependency) => movable.has(dependency))
+            ) {
+              movable.add(number);
+            }
           }
+        } while (movable.size > previousSize);
+        return [...open.values()].filter(
+          (issue) => movable.has(issue.number) && !running.has(issue.number),
+        );
+      };
+      for await (const batch of huntIssueBatches(ports, repo, config.labels, budget)) {
+        for (const issue of batch) {
+          const { number } = issue;
+          if (
+            open.has(number) ||
+            running.has(number) ||
+            failed.has(number) ||
+            skipReason(issue, config, false) !== undefined
+          ) {
+            continue;
+          }
+          const references = await ports.openBlockers(repo, number);
+          open.set(number, issue);
+          blockers.set(
+            number,
+            references.map((reference) => Number(/^#(\d+)$/.exec(reference)?.[1])),
+          );
         }
-      } while (movable.size > previousSize);
-      return open.filter((issue) => movable.has(issue.number));
+        const ready = countReady();
+        if (ready.length >= config.huntCap) {
+          return ready.sort(byAge);
+        }
+      }
+      return countReady().sort(byAge);
     },
     hunt: async (count) => {
       hunting = true;

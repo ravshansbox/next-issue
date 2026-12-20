@@ -20,18 +20,12 @@ type Skip = 'stop-label' | 'not-ready' | 'in-flight';
 export async function listedIssues(
   ports: Pick<Ports, 'openIssues'>,
   repo: Repo,
-  { ready, needsHuman, skip, done, inProgress, inReview }: Config['labels'],
+  labels: Config['labels'],
   budget: number,
   running?: ReadonlySet<number>,
 ): Promise<{ issues: Issue[]; hitLimit: boolean }> {
-  const required = ready.length === 0 ? [] : [ready];
-  const excluded = [needsHuman, skip, done, inProgress, inReview];
   const search = (blocked: boolean) =>
-    machineEligibleIssues(
-      budget,
-      (limit, created) => ports.openIssues(repo, limit, required, excluded, [], blocked, created),
-      running,
-    );
+    machineEligibleIssues(budget, issueSearch(ports, repo, labels, blocked), running);
   const issues = new Map<number, Issue>();
   const unblocked = await search(false);
   const blocked = await search(true);
@@ -44,6 +38,33 @@ export async function listedIssues(
     ),
     hitLimit: unblocked.length === budget || blocked.length === budget,
   };
+}
+
+function issueSearch(
+  ports: Pick<Ports, 'openIssues'>,
+  repo: Repo,
+  { ready, needsHuman, skip, done, inProgress, inReview }: Config['labels'],
+  blocked: boolean,
+) {
+  const required = ready.length === 0 ? [] : [ready];
+  const excluded = [needsHuman, skip, done, inProgress, inReview];
+  return (limit: number, created?: IssueSearchStart) =>
+    ports.openIssues(repo, limit, required, excluded, [], blocked, created);
+}
+
+export async function* huntIssueBatches(
+  ports: Pick<Ports, 'openIssues'>,
+  repo: Repo,
+  labels: Config['labels'],
+  budget: number,
+): AsyncGenerator<Issue[]> {
+  yield await machineEligibleIssues(budget, issueSearch(ports, repo, labels, false));
+  yield* machineEligibleBatches(
+    budget,
+    issueSearch(ports, repo, labels, true),
+    undefined,
+    Infinity,
+  );
 }
 
 export function waitingIssues(
@@ -71,21 +92,46 @@ async function machineEligibleIssues(
   running?: ReadonlySet<number>,
   maximum = initialSize,
 ): Promise<Issue[]> {
-  const eligible = new Map<number, Issue>();
+  const issues: Issue[] = [];
+  for await (const batch of machineEligibleBatches(initialSize, search, running, maximum)) {
+    issues.push(...batch);
+  }
+  return issues;
+}
+
+async function* machineEligibleBatches(
+  initialSize: number,
+  search: (limit: number, created?: IssueSearchStart) => Promise<Issue[]>,
+  running: ReadonlySet<number> | undefined,
+  maximum: number,
+): AsyncGenerator<Issue[]> {
+  const eligible = new Set<number>();
   const pageSize = Math.min(initialSize, SEARCH_CAP);
   const paged = maximum === Infinity;
   let searchLimit = pageSize;
   let created: IssueSearchStart | undefined;
   while (true) {
     const found = await search(searchLimit, created);
+    const batch: Issue[] = [];
     for (const issue of found) {
-      if (!running?.has(issue.number) && !hasForeignMachineLabel(issue.labels)) {
-        eligible.set(issue.number, issue);
+      if (
+        !eligible.has(issue.number) &&
+        !running?.has(issue.number) &&
+        !hasForeignMachineLabel(issue.labels)
+      ) {
+        eligible.add(issue.number);
+        batch.push(issue);
+        if (eligible.size >= maximum) {
+          break;
+        }
       }
+    }
+    if (batch.length > 0) {
+      yield batch;
     }
     const last = found.at(-1);
     if (eligible.size >= maximum || found.length < searchLimit || last === undefined) {
-      return [...eligible.values()].slice(0, maximum);
+      return;
     }
     const sameTime = created?.at === last.createdAt;
     if (searchLimit < SEARCH_CAP && (!paged || sameTime)) {

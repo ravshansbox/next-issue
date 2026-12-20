@@ -400,6 +400,97 @@ const BLOCKED_TWO: Issue = { ...ISSUE, number: 4, createdAt: '2025-12-02T00:00:0
 const BLOCKED_THREE: Issue = { ...ISSUE, number: 5, createdAt: '2025-12-03T00:00:00Z' };
 const BLOCKED = new Set([3, 4, 5]);
 
+for (const startsAtExhaustion of [false, true]) {
+  const timing = startsAtExhaustion
+    ? 'during the final duplicate-only read'
+    : 'during the first read';
+  test(`a user who hunts across search pages sees no hunter agent when a blocker starts ${timing}`, async (t) => {
+    const target = await limited(
+      t,
+      startsAtExhaustion ? [BLOCKED_ONE] : [BLOCKED_ONE, BLOCKED_TWO],
+      {
+        config: { issueLimit: 1, huntCap: 1 },
+      },
+    );
+    const { ports } = target.context;
+    const openIssues = ports.openIssues;
+    let start = () => {};
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    let finishSearch = () => {};
+    const finalRead = new Promise<void>((resolve) => {
+      finishSearch = resolve;
+    });
+    ports.openIssues = async (...args) => {
+      if (startsAtExhaustion && args[5] === true && args[1] > 1) {
+        finishSearch();
+        await started;
+      } else if (!startsAtExhaustion) {
+        await started;
+      }
+      return args[5] === false ? [] : openIssues(...args);
+    };
+    ports.openBlockers = async (_repo, issue) =>
+      !startsAtExhaustion && issue === BLOCKED_ONE.number
+        ? [`#${BLOCKED_TWO.number}`]
+        : [`#${ISSUE.number}`];
+    let stopped = false;
+    const result = await watchRun(
+      parseArgs(['start', '--hunt', 'on']),
+      {
+        issues: async () => {
+          if (startsAtExhaustion) {
+            await finalRead;
+          }
+          return [ISSUE];
+        },
+        process: async (issue) => {
+          start();
+          await until(
+            () => target.events.some((record) => record.kind === 'hunt.wait'),
+            'the hunt wait with the cross-page chain filling the cap',
+          );
+          stopped = true;
+          return { issue: issue.number, outcome: 'done', ciFixes: 0, reviewRounds: 0, ms: 0 };
+        },
+        stop: () => stopped,
+      },
+      target.context,
+      {
+        hunting: onOff(true),
+        watching: onOff(true),
+        interrupts: {
+          afterIssue: () => stopped,
+          afterRound: () => false,
+          sleep: async () => false,
+        },
+      },
+      async () => undefined,
+    );
+    assert.ifError(result.crash?.failure);
+    assert.deepEqual(roles(target), []);
+  });
+}
+
+for (const movable of [true, false]) {
+  const outcome = movable ? 'counts the waiting work' : 'leaves the waiting work out';
+  test(`a user who hunts with a dependency chain across search pages ${outcome}`, async (t) => {
+    const target = await limited(t, [BLOCKED_ONE, BLOCKED_TWO], {
+      config: { issueLimit: 1, huntCap: 1 },
+    });
+    const { ports } = target.context;
+    const openIssues = ports.openIssues;
+    ports.openIssues = (...args) => (args[5] === false ? Promise.resolve([]) : openIssues(...args));
+    ports.openBlockers = async (_repo, issue) =>
+      issue === BLOCKED_ONE.number ? [`#${BLOCKED_TWO.number}`] : [`#${ISSUE.number}`];
+
+    const running = new Set(movable ? [ISSUE.number] : []);
+    const ready = await hunter(target.context).ready(running, new Set());
+    assert.equal(ready.length >= target.context.config.huntCap, movable);
+  });
+}
+
 async function blockedFirst(t: TestContext): Promise<Harness> {
   const open = [BLOCKED_ONE, BLOCKED_TWO, BLOCKED_THREE, ISSUE];
   const target = await limited(t, open);
