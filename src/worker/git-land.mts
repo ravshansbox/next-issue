@@ -43,7 +43,7 @@ export async function squashOnto(
   const head = await revision(cwd);
   await git(cwd, ['reset', '--soft', target]);
   try {
-    if (await commitEverything(cwd, message, { format })) {
+    if (await commitEverything(cwd, message, { format, preserveSubmodules: true })) {
       return true;
     }
   } catch (error) {

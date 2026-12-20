@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
+import { commitMerge, startMerge } from '../src/worker/git-merge.mts';
+import { clones, commit, git } from './clones.mts';
+import { tempDir } from './temp-dir.mts';
+
+async function commitSharedFile(cwd: string, content: string): Promise<void> {
+  await writeFile(join(cwd, 'shared.txt'), `${content}\n`);
+  await git(cwd, 'commit', '-qm', content, '--', 'shared.txt');
+}
+
+for (const { updatedBy, conflict } of [
+  { updatedBy: 'base', conflict: false },
+  { updatedBy: 'issue', conflict: false },
+  { updatedBy: 'base', conflict: true },
+]) {
+  test(`the worker lands issue and formatter edits with the ${updatedBy} submodule revision ${conflict ? 'after resolving a file conflict' : 'without conflicts'}`, async () => {
+    const dependency = await tempDir();
+    await git(dependency, 'init', '-q', '-b', 'main');
+    await commit(dependency, 'old.txt');
+    const {
+      repo: { root },
+      other,
+    } = await clones();
+    await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
+    await git(root, 'config', 'user.name', 't');
+    await git(root, 'config', 'user.email', 't@t');
+    await git(root, 'config', 'submodule.recurse', 'false');
+    if (conflict) await writeFile(join(root, 'shared.txt'), 'original\n');
+    await git(root, 'add', '-A');
+    await git(root, 'commit', '-qm', 'Add dependency');
+    await git(root, 'push', '-q', 'origin', 'main');
+    await git(root, 'checkout', '-qb', '7');
+    await commit(root, 'issue.txt');
+    if (conflict) await commitSharedFile(root, 'issue edit');
+
+    const updated = await commit(dependency, 'new.txt');
+    await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
+    const updatedIn = updatedBy === 'base' ? other : root;
+    await git(updatedIn, 'update-index', '--cacheinfo', `160000,${updated},vendor`);
+    await git(updatedIn, 'commit', '-qm', 'Update dependency');
+    await commit(other, 'base.txt');
+    if (conflict) await commitSharedFile(other, 'base edit');
+    await git(other, 'push', '-q', 'origin', 'main');
+
+    const before = await git(root, 'rev-parse', 'HEAD');
+    const { target, files } = await startMerge(root, 'main', 'origin');
+    assert.deepEqual(files, conflict ? ['shared.txt'] : []);
+    if (conflict) await writeFile(join(root, 'shared.txt'), 'resolved edit\n');
+    assert.equal(await commitMerge(root, { before, target, files, branch: '7' }, 'Merge'), true);
+    assert.equal(
+      await squashOnto(root, target, 'fix: add issue file', async () => {
+        await writeFile(join(root, 'issue.txt'), 'formatted issue\n');
+      }),
+      true,
+    );
+    assert.equal((await pushToBase(root, 'origin', 'main')).pushed, true);
+
+    await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
+    assert.equal(await git(other, 'show', 'HEAD:issue.txt'), 'formatted issue');
+    if (conflict) assert.equal(await git(other, 'show', 'HEAD:shared.txt'), 'resolved edit');
+    assert.equal(
+      await git(other, 'rev-parse', 'HEAD:vendor'),
+      updated,
+      'landed submodule revision',
+    );
+  });
+}

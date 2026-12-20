@@ -20,7 +20,7 @@ export class FormatError extends HookError {
 
 export type Format = () => Promise<void>;
 
-type CommitOptions = { hooks?: boolean; format?: Format };
+type CommitOptions = { hooks?: boolean; format?: Format; preserveSubmodules?: boolean };
 
 export async function commitAll(
   cwd: string,
@@ -45,10 +45,11 @@ export async function saveSetupOutput(cwd: string, candidate: string): Promise<v
 export async function commitEverything(
   cwd: string,
   commitMessage: string,
-  { hooks = true, format }: CommitOptions = {},
+  { hooks = true, format, preserveSubmodules = false }: CommitOptions = {},
 ): Promise<boolean> {
   await format?.();
-  await git(cwd, ['add', '-A']);
+  const excluded = preserveSubmodules ? await indexedSubmoduleExclusions(cwd) : [];
+  await git(cwd, ['add', '-A', '--', ...excluded]);
   if (
     format !== undefined &&
     (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', 'HEAD']))
@@ -57,6 +58,17 @@ export async function commitEverything(
   }
   await commitStaged(cwd, commitMessage, { hooks });
   return true;
+}
+
+async function indexedSubmoduleExclusions(cwd: string): Promise<string[]> {
+  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
+  return entries.split('\0').flatMap((entry) => {
+    const separator = entry.indexOf('\t');
+    if (separator === -1 || !/^160000 [0-9a-f]+ 0$/.test(entry.slice(0, separator))) {
+      return [];
+    }
+    return [`:(exclude,literal,top)${entry.slice(separator + 1)}`];
+  });
 }
 
 export async function commitStaged(
