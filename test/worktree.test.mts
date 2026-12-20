@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName, isDirty, revision } from '../src/shared/git.mts';
 import { pushBranch } from '../src/worker/git-land.mts';
+import { startMerge } from '../src/worker/git-merge.mts';
 import { huntWorktree } from '../src/worker/hunt.mts';
 import {
   addWorktree,
@@ -44,6 +45,48 @@ test('a user who starts issue 3 from a single-branch clone gets the remote issue
   const backup = await commit(path, 'backup.txt');
   assert.deepEqual(await pushBranch(path, 'origin', '3', remoteHead), { pushed: true });
   assert.equal(await git(other, 'ls-remote', 'origin', 'refs/heads/3'), `${backup}\trefs/heads/3`);
+});
+
+test('the worker starts an issue at the default branch tip when the clone tracks only a feature branch', async () => {
+  const { repo, other } = await clones();
+  await git(other, 'checkout', '-q', '-b', 'feature');
+  await commit(other, 'feature.txt');
+  await git(other, 'push', '-q', 'origin', 'feature');
+  await git(other, 'checkout', '-q', 'main');
+  const base = await commit(other, 'base.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  const remote = await git(repo.root, 'remote', 'get-url', 'origin');
+  const singleBranch = join(repo.root, 'single-branch');
+  await git(
+    repo.root,
+    'clone',
+    '-q',
+    '--single-branch',
+    '--branch',
+    'feature',
+    remote,
+    singleBranch,
+  );
+  const refspec = await git(singleBranch, 'config', 'remote.origin.fetch');
+
+  const { path } = await addWorktree(
+    { ...repo, root: singleBranch },
+    3,
+    '3',
+    'main',
+    'origin',
+    true,
+  );
+  assert.equal(await revision(path), base);
+
+  await commit(other, 'main.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  await startMerge(path, 'main', 'origin');
+  assert.equal(
+    await readFile(join(path, 'main.txt'), 'utf8'),
+    await readFile(join(other, 'main.txt'), 'utf8'),
+  );
+  assert.equal(await git(singleBranch, 'config', 'remote.origin.fetch'), refspec);
 });
 
 test('the worker takes a pushed issue branch on a custom remote for the worktree', async () => {

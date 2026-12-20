@@ -5,8 +5,8 @@ import { commitAll } from './git-commit.mts';
 import {
   currentBranch,
   discardChanges,
+  fetchBase,
   git,
-  gitFetch,
   isAncestor,
   oneFetchAtATime,
   remoteRef,
@@ -138,7 +138,7 @@ async function fetchIssueHead(repo: Repo, remote: string, branch: string): Promi
 }
 
 export async function fastForwardBase(repo: Repo, base: string, remote: string): Promise<boolean> {
-  await gitFetch(repo.root, ['--prune', remote]);
+  await fetchBase(repo.root, base, remote);
   return updateBase(repo, base, remote);
 }
 

@@ -153,8 +153,9 @@ export async function disputeBranches(repo: Repo, branch: string): Promise<strin
 }
 
 export async function fetchBase(cwd: string, base: string, remote: string): Promise<string> {
-  await gitFetch(cwd, [remote, base]);
-  return remoteRef(remote, base);
+  const upstream = remoteRef(remote, base);
+  await gitFetch(cwd, [remote, `+refs/heads/${base}:${upstream}`]);
+  return upstream;
 }
 
 export function oneFetchAtATime<T>(work: () => Promise<T>): Promise<T> {
