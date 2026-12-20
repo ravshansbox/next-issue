@@ -159,6 +159,30 @@ test('a user who watches with hunting on sees a hunt while a dependency chain is
   await run.end();
 });
 
+test('a user who enables hunting with a full ready queue sees no hunt when issueLimit is below huntCap', async (t) => {
+  const open = [7, 8, 9, 10].map((number) => ({ ...ISSUE, number }));
+  const hunting = onOff(false);
+  const run = await startWatch(t, parseArgs(['start', '--watch', 'on']), {
+    hunting,
+    plan: { config: { issueLimit: 2, huntCap: 3 } },
+  });
+  run.target.context.ports.openIssues = async (_repo, limit, _labels, _without, _every, blocked) =>
+    blocked ? [] : open.slice(0, limit);
+  const waits = (): number =>
+    run.target.events.filter((record) => record.kind === 'hunt.wait').length;
+
+  hunting.set(true);
+  await until(() => waits() === 1, 'the hunt wait with the full ready queue');
+  assert.equal(run.hunts(), 0);
+
+  open.splice(2);
+  hunting.set(false);
+  hunting.set(true);
+  await until(() => waits() === 2, 'the hunt wait with room in the ready queue');
+  assert.equal(run.hunts(), 1);
+  await run.end();
+});
+
 test('a user who runs with --hunt and no worker switch sees the run hunt', async (t) => {
   const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']));
   await until(() => run.hunts() === 1, 'the first hunt');

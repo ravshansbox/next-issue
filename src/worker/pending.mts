@@ -12,7 +12,10 @@ const ISSUE_GONE = /Could not resolve to an issue or pull request|HTTP 404/;
 export async function pendingIssues(context: Context): Promise<Issue[]> {
   const { repo, config, ports } = context;
   const { inProgress, inReview } = config.labels;
-  const issues = await listedIssues(ports, repo, config, [inProgress, inReview]);
+  const issues = await listedIssues(ports, repo, config.labels, config.issueLimit, [
+    inProgress,
+    inReview,
+  ]);
   const listed = new Set(issues.map((issue) => issue.number));
   for (const issue of await waitingIssues(ports, repo, config)) {
     if (!listed.has(issue.number)) {

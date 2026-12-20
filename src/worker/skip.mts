@@ -20,12 +20,12 @@ type Skip = 'stop-label' | 'not-ready' | 'in-flight';
 export async function listedIssues(
   ports: Pick<Ports, 'openIssues'>,
   repo: Repo,
-  config: Config,
+  { ready, needsHuman, skip }: Config['labels'],
+  budget: number,
   labels: string[],
 ): Promise<Issue[]> {
-  const { ready, needsHuman, skip } = config.labels;
   const search = (blocked: boolean) =>
-    machineEligibleIssues(config.issueLimit, (limit, created) =>
+    machineEligibleIssues(budget, (limit, created) =>
       ready.length === 0
         ? ports.openIssues(repo, limit, [], [], [], blocked, created)
         : ports.openIssues(
