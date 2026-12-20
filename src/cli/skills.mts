@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import { hasCode } from '../shared/errors.mts';
+import { unlessMissing } from '../shared/files.mts';
 import { git, succeeds } from '../shared/git.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
 
@@ -202,6 +203,49 @@ async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
 
 async function isTracked(root: string, folder: string): Promise<boolean> {
   return (await git(root, ['ls-files', '--', folder])) !== '';
+}
+
+export async function uninstallSkills(root: string): Promise<string[]> {
+  const notes: string[] = [];
+  for (const parent of SKILL_PARENTS) {
+    for (const name of OWN_SKILLS) {
+      const folder = `${parent}/skills/${name}`;
+      const target = join(root, folder);
+      const paths = [parent, `${parent}/skills`, folder];
+      let directory = true;
+      for (const path of paths) {
+        const info = await unlessMissing(() => lstat(join(root, path)));
+        if (info === undefined || !info.isDirectory()) {
+          if (info !== undefined) {
+            notes.push(`kept ${folder}: ${path} is not a directory`);
+          }
+          directory = false;
+          break;
+        }
+      }
+      if (!directory) {
+        continue;
+      }
+      if (await isTracked(root, folder)) {
+        notes.push(`kept ${folder}: tracked by git`);
+        continue;
+      }
+      const files = await readdir(target, { withFileTypes: true });
+      const hash = files.every((file) => file.isFile() && file.name !== '.DS_Store')
+        ? await skillHash(target)
+        : undefined;
+      if (
+        hash !== undefined &&
+        ((await skillHash(join(SKILLS, name))) === hash || LEGACY_SKILL_HASHES.has(hash))
+      ) {
+        await rm(target, { recursive: true, force: true });
+        notes.push(`removed ${folder}`);
+      } else {
+        notes.push(`kept ${folder}: edited or not a known next-issue copy`);
+      }
+    }
+  }
+  return notes;
 }
 
 async function refreshFolders(folders: string[], name: string, shipped: string | undefined) {

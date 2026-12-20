@@ -92,6 +92,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `watch on\|off`                               | Switch watching of the going run                                                               |
 | `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                           |
 | `init`                                        | Ask for the commands, write the config file with them and the defaults, and install the skills |
+| `uninstall`                                   | Remove repository setup and ask before deleting the config                                     |
 | `stop`                                        | Stop the going run after its current issues                                                    |
 | `status`                                      | Show the versions, the going run and the waiting and running issues                            |
 | `logs`                                        | Show the latest run log and follow it                                                          |
@@ -104,6 +105,8 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
 | `--help`                                      | Show the option list                                                                           |
 | `--version`                                   | Show the next-issue version                                                                    |
+
+After the run stops, use `npx -y next-issue@latest uninstall` from any worktree to remove the repository setup. It keeps `.next-issue/config.json` unless you answer `y` or `yes` in the terminal. It also keeps run history, worktrees, edited or tracked skills, and Git exclusions it cannot safely remove. It does not uninstall the CLI package.
 
 See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
 

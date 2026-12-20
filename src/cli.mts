@@ -12,7 +12,7 @@ import {
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
 import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
-import { ensureExcluded, excludeFile, removeIgnored } from './cli/ignore.mts';
+import { ensureExcluded, excludeFile, removeIgnored, SETUP_EXCLUSIONS } from './cli/ignore.mts';
 import { followLog, newestRunLog } from './cli/logs.mts';
 import { daemon } from './worker/daemon.mts';
 import { serve } from './worker/serve.mts';
@@ -22,13 +22,8 @@ import { STATE_DIR } from './shared/state.mts';
 import { packageVersion } from './shared/version.mts';
 import { runGoing, statusInWorker, stopInWorker, switchInWorker } from './cli/switch-run.mts';
 import { askInit } from './cli/init-questions.mts';
-import {
-  installSkills,
-  PROJECT_SKILL_FOLDERS,
-  refreshSkills,
-  untrackSkills,
-} from './cli/skills.mts';
-import { WORKTREE_DIR } from './shared/worktree.mts';
+import { installSkills, refreshSkills, untrackSkills } from './cli/skills.mts';
+import { uninstall } from './cli/uninstall.mts';
 
 function write(stream: NodeJS.WriteStream, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -61,6 +56,10 @@ async function main(): Promise<number> {
   const root = await repoRoot(process.cwd());
   if (args.command === 'init') {
     return init(root);
+  }
+  if (args.command === 'uninstall') {
+    await uninstall(root, (note) => write(process.stdout, `${note}\n`));
+    return 0;
   }
   await rejectOldConfig(root);
   if (args.command === 'stop') {
@@ -136,11 +135,7 @@ async function init(root: string): Promise<number> {
 
 async function excludeStateDirectories(root: string, stream: NodeJS.WriteStream): Promise<void> {
   const exclude = await excludeFile(root);
-  const entries = [
-    ...[STATE_DIR, WORKTREE_DIR].map((directory) => `${directory}/`),
-    ...PROJECT_SKILL_FOLDERS,
-  ];
-  for (const entry of entries) {
+  for (const entry of SETUP_EXCLUSIONS) {
     if (await ensureExcluded(exclude, entry)) {
       await write(stream, `added ${entry} to ${exclude}\n`);
     }

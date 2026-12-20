@@ -11,6 +11,7 @@ import { oneOf } from './text.mts';
 type Command =
   | 'start'
   | 'init'
+  | 'uninstall'
   | 'serve'
   | 'stop'
   | 'status'
@@ -53,6 +54,7 @@ const RUN_FLAGS = new Map<string, RunFlag>([
 const COMMANDS: Command[] = [
   'start',
   'init',
+  'uninstall',
   'serve',
   'stop',
   'status',
@@ -88,6 +90,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   hunt on|off [--severity high|medium|low]
                     switch hunting of the going run; on also turns watching on; --severity changes the hunt severity of the run
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills
+  uninstall         remove repository setup and ask before deleting ${CONFIG_FILE}
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it

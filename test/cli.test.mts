@@ -43,7 +43,7 @@ const EXCLUDED = [
   '.claude/skills/answer-hand-over/',
   '.agents/skills/create-issue/',
   '.agents/skills/answer-hand-over/',
-];
+] as const;
 
 process.env.HOME = await tempDir();
 await baseGh();
@@ -103,6 +103,89 @@ test('a user who runs init gets .next-issue/, .worktrees/ and the next-issue ski
     assert.equal(exclude.split('\n').filter((line) => line === entry).length, 1, entry);
   }
   assert.equal(await exists(join(root, '.gitignore')), false);
+});
+
+function uninstallCommand(cwd: string, answer?: string) {
+  const flags = answer === undefined ? [] : [TERMINAL_STDIN];
+  const child = promisify(execFile)(process.execPath, [...flags, CLI, 'uninstall'], { cwd });
+  if (answer !== undefined) {
+    child.child.stderr?.once('data', () => child.child.stdin?.end(answer));
+  }
+  return child;
+}
+
+test('a user who uninstalls from a linked worktree removes only unedited untracked skills and unused owned exclusions', async () => {
+  const root = await repository();
+  const linked = await linkedWorktree(root);
+  const exclude = join(root, '.git/info/exclude');
+  const [state, worktrees, edited, tracked, removed, legacy] = EXCLUDED;
+  await appendFile(exclude, `${legacy}\nunrelated/\n`);
+  await initCommand(root);
+  await appendFile(join(root, edited, 'SKILL.md'), '\nmy edits\n');
+  await must('git', ['add', '-f', '--', tracked], { cwd: root });
+  const staged = await must('git', ['diff', '--cached'], { cwd: root });
+  await mkdir(join(linked, worktrees));
+  await writeFile(join(linked, worktrees, 'mine'), 'keep');
+  await mkdir(join(root, state, 'runs'));
+  await writeFile(join(root, state, 'runs', 'history'), 'keep');
+  await writeFile(join(root, '.gitignore'), 'untouched\n');
+
+  const { stdout, stderr } = await uninstallCommand(linked, 'yes\n');
+  assert.match(stderr, /Delete \.next-issue\/config\.json/);
+  assert.match(stdout, /removed \.next-issue\/config\.json/);
+  assert.match(stdout, /kept .*ambiguous/);
+  assert.equal(await exists(join(root, state, 'config.json')), false);
+  assert.match(await readFile(join(root, edited, 'SKILL.md'), 'utf8'), /my edits/);
+  assert.equal(await exists(join(root, tracked, 'SKILL.md')), true);
+  assert.equal(await exists(join(root, removed)), false);
+  assert.equal(await exists(join(root, legacy)), false);
+  assert.equal(await readFile(join(linked, worktrees, 'mine'), 'utf8'), 'keep');
+  assert.equal(await readFile(join(root, state, 'runs', 'history'), 'utf8'), 'keep');
+  assert.equal(await readFile(join(root, '.gitignore'), 'utf8'), 'untouched\n');
+  assert.equal(await must('git', ['diff', '--cached'], { cwd: root }), staged);
+  const entries = (await readFile(exclude, 'utf8')).split('\n');
+  for (const entry of [state, worktrees, edited, tracked, legacy, 'unrelated/']) {
+    assert.ok(entries.includes(entry), entry);
+  }
+  assert.ok(!entries.includes(removed));
+  const before = await readFile(exclude, 'utf8');
+  await uninstallCommand(root);
+  assert.equal(await readFile(exclude, 'utf8'), before);
+});
+
+test('a user who uninstalls without confirming keeps the config', async () => {
+  const root = await repository();
+  const before = await configText(root);
+  for (const answer of ['no\n', '', undefined]) {
+    const { stdout } = await uninstallCommand(root, answer);
+    assert.match(stdout, /kept \.next-issue\/config\.json/);
+    assert.deepEqual(await configText(root), before);
+  }
+});
+
+test('a user who uninstalls during a running or stopping run sees a refusal and keeps the setup', async (t) => {
+  const root = await repository();
+  await initCommand(root);
+  const { socketPath } = workerPaths(root);
+  const server = new WebSocketServer({ server: createServer().listen(socketPath) });
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  t.after(() => server.options.server?.close());
+  let status = 'running';
+  server.on('connection', (socket) => {
+    socket.send(JSON.stringify({ type: 'runs', runs: { [root]: { status } } }));
+  });
+  const exclude = join(root, '.git/info/exclude');
+  const before = await readFile(exclude, 'utf8');
+  for (status of ['running', 'stopping']) {
+    const error = await cliFails(['uninstall'], { cwd: root });
+    assert.equal(error?.code, 1);
+    assert.ok(error.stderr.includes(`run is ${status}`));
+    assert.equal(await readFile(exclude, 'utf8'), before);
+    assert.equal(await exists(join(root, '.next-issue/config.json')), true);
+    for (const folder of EXCLUDED.slice(2)) {
+      assert.equal(await exists(join(root, folder, 'SKILL.md')), true);
+    }
+  }
 });
 
 test('a user who runs init in a linked worktree gets the entries in the shared info/exclude and the config in the main worktree', async () => {
