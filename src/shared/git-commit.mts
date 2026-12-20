@@ -49,7 +49,10 @@ export async function commitEverything(
 ): Promise<boolean> {
   await format?.();
   await git(cwd, ['add', '-A']);
-  if (format !== undefined && (await succeeds(cwd, ['diff', '--cached', '--quiet', 'HEAD']))) {
+  if (
+    format !== undefined &&
+    (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', 'HEAD']))
+  ) {
     return false;
   }
   await commitStaged(cwd, commitMessage, { hooks });

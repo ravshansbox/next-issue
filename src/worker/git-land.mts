@@ -33,7 +33,10 @@ export async function squashOnto(
   message: string,
   format?: Format,
 ): Promise<boolean> {
-  if ((await succeeds(cwd, ['diff', '--quiet', target])) && !(await isDirty(cwd))) {
+  if (
+    (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', target])) &&
+    !(await isDirty(cwd))
+  ) {
     return false;
   }
   const head = await revision(cwd);
