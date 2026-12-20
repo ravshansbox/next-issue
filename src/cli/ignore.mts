@@ -7,6 +7,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -83,7 +84,7 @@ export async function removeExclusions(root: string): Promise<string[]> {
     }
     let needed = false;
     for (const worktree of worktrees) {
-      if (await retainedFiles(worktree, entry)) {
+      if ((await unlessMissing(() => stat(worktree))) && (await retainedFiles(worktree, entry))) {
         needed = true;
         break;
       }

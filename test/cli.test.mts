@@ -153,6 +153,24 @@ test('a user who uninstalls from a linked worktree removes only unedited untrack
   assert.equal(await readFile(exclude, 'utf8'), before);
 });
 
+test('a user who uninstalls after deleting a linked worktree removes unused owned exclusions and unedited skills', async () => {
+  const root = await repository();
+  const linked = await linkedWorktree(root);
+  await initCommand(root);
+  await rm(linked, { recursive: true });
+
+  await uninstallCommand(root, 'yes\n');
+
+  const entries = (await readFile(join(root, '.git/info/exclude'), 'utf8')).split('\n');
+  for (const entry of EXCLUDED) {
+    assert.ok(!entries.includes(entry), entry);
+    assert.ok(!entries.includes(`# next-issue: ${entry}`), entry);
+  }
+  for (const folder of EXCLUDED.slice(2)) {
+    assert.equal(await exists(join(root, folder)), false, folder);
+  }
+});
+
 test('a user who uninstalls without confirming keeps the config', async () => {
   const root = await repository();
   const before = await configText(root);
