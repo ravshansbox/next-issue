@@ -122,6 +122,14 @@ test('a user who runs workers outside a repository sees the workers of two repos
   await listedAs(home, listed);
 });
 
+test('a user who runs workers while a run is stopping sees the state stop scheduled', async (t) => {
+  const { home, first, busy, listed } = await twoRepositories(t);
+  const client = await connect(t, busy.socketPath);
+  client.send({ type: 'stop', root: first, after: 'issue' });
+  await client.next((value) => value.type === 'runs' && value.runs[first]?.status === 'stopping');
+  await listedAs(home, listed.replace('  state: running', '  state: stop scheduled'));
+});
+
 test('a user who runs workers after a worker closes no longer sees that worker', async (t) => {
   const { home, first, busy, idle, listed } = await twoRepositories(t);
   await listedAs(home, listed);

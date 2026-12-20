@@ -196,7 +196,7 @@ export function runLines(progress: Progress): string[] {
   const lines = [
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
-    `state: ${progress.status}`,
+    `state: ${progress.status === 'stopping' ? 'stop scheduled' : progress.status}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,
     ...(progress.huntSeverity === undefined ? [] : [`hunt severity: ${progress.huntSeverity}`]),
