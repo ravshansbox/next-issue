@@ -5,7 +5,9 @@ import type { IssueReport } from '../shared/summary.mts';
 export type IssueResult = IssueReport & { silent?: true };
 
 export type Loop = {
-  issues: () => Promise<Issue[]>;
+  issues: (
+    running?: ReadonlySet<number>,
+  ) => Promise<Issue[] | { issues: Issue[]; hitLimit: boolean }>;
   process: (issue: Issue, slot?: Slot) => Promise<IssueResult>;
   stop: () => boolean;
   beforeClaim?: () => Promise<void>;
@@ -92,7 +94,7 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
       stopped = false;
     }
     if (report.outcome === 'done' && !claiming) {
-      await loop.issues().catch(() => undefined);
+      await loop.issues(new Set(running.keys())).catch(() => undefined);
     }
   }
   return loopResult(reports, stoppedAt, error, crash);
@@ -121,11 +123,13 @@ async function claimIssues(
   if (loop.stop()) {
     return { claiming: false, unclaimed: false };
   }
-  const issues = await loop.issues();
+  const batch = await loop.issues(new Set(pool.running.keys()));
+  const { issues, hitLimit } = Array.isArray(batch) ? { issues: batch, hitLimit: false } : batch;
   if (loop.stop()) {
     return { claiming: false, unclaimed: false };
   }
   readmitChanged(issues, seen, tried);
+  let started = false;
   for (const issue of issues.filter((candidate) => !seen.has(candidate.number))) {
     if (!pool.slots.open()) {
       return { claiming: true, unclaimed: true };
@@ -137,6 +141,7 @@ async function claimIssues(
     if (!pool.slots.open()) {
       return { claiming: true, unclaimed: true };
     }
+    started = true;
     seen.add(issue.number);
     const slot = pool.slots.claim();
     pool.running.set(
@@ -147,7 +152,7 @@ async function claimIssues(
       ),
     );
   }
-  return { claiming: true, unclaimed: false };
+  return { claiming: true, unclaimed: started && hitLimit };
 }
 
 function retryable(report: IssueReport): boolean {

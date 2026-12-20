@@ -15,7 +15,7 @@ import type { Issue } from '../src/shared/github.mts';
 import type { Context } from '../src/worker/job.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
-import { pendingIssues } from '../src/worker/pending.mts';
+import { pendingIssueBatch } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import type { Ports } from '../src/worker/ports.mts';
 import { type IssueState, readState, writeState } from '../src/shared/state.mts';
@@ -665,7 +665,7 @@ export async function runLoop(
 ): Promise<IssueReport[]> {
   const { context } = target;
   const { reports } = await runIssues({
-    issues: () => pendingIssues(context),
+    issues: (running) => pendingIssueBatch(context, running),
     process: (issue, slot) => processIssue(context, issue, slot),
     stop: () => false,
     concurrency,

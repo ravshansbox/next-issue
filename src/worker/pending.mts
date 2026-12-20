@@ -10,14 +10,27 @@ import { blocksLanding, heldOnBase } from './unsettled.mts';
 const ISSUE_GONE = /Could not resolve to an issue or pull request|HTTP 404/;
 
 export async function pendingIssues(context: Context): Promise<Issue[]> {
+  const { issues } = await pendingIssueBatch(context);
+  return issues;
+}
+
+export async function pendingIssueBatch(
+  context: Context,
+  running?: ReadonlySet<number>,
+): Promise<{ issues: Issue[]; hitLimit: boolean }> {
   const { repo, config, ports } = context;
   const { inProgress, inReview } = config.labels;
-  const issues = await listedIssues(ports, repo, config.labels, config.issueLimit, [
-    inProgress,
-    inReview,
-  ]);
+  const { issues, hitLimit } = await listedIssues(
+    ports,
+    repo,
+    config.labels,
+    config.issueLimit,
+    [inProgress, inReview],
+    running,
+  );
   const listed = new Set(issues.map((issue) => issue.number));
-  for (const issue of await waitingIssues(ports, repo, config)) {
+  const handOvers = await waitingIssues(ports, repo, config, running);
+  for (const issue of handOvers) {
     if (!listed.has(issue.number)) {
       listed.add(issue.number);
       issues.push(issue);
@@ -44,11 +57,12 @@ export async function pendingIssues(context: Context): Promise<Issue[]> {
     ...(waiting.length === 0 ? {} : { waiting }),
   });
   const blocking = blockingIssues(context, states);
-  return issues.sort(
+  issues.sort(
     (left, right) =>
       Number(blocking.has(right.number)) - Number(blocking.has(left.number)) ||
       left.createdAt.localeCompare(right.createdAt),
   );
+  return { issues, hitLimit: hitLimit || handOvers.length === config.issueLimit };
 }
 
 function waitingForPerson(openIssues: Issue[], config: Config): number[] {

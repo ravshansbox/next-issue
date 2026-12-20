@@ -23,29 +23,43 @@ export async function listedIssues(
   { ready, needsHuman, skip }: Config['labels'],
   budget: number,
   labels: string[],
-): Promise<Issue[]> {
+  running?: ReadonlySet<number>,
+): Promise<{ issues: Issue[]; hitLimit: boolean }> {
   const required = ready.length === 0 ? [] : [ready, ...labels];
   const excluded = [needsHuman, skip];
   const search = (blocked: boolean) =>
-    machineEligibleIssues(budget, (limit, created) =>
-      ports.openIssues(repo, limit, required, excluded, [], blocked, created),
+    machineEligibleIssues(
+      budget,
+      (limit, created) => ports.openIssues(repo, limit, required, excluded, [], blocked, created),
+      running,
     );
   const issues = new Map<number, Issue>();
-  for (const issue of [...(await search(false)), ...(await search(true))]) {
+  const unblocked = await search(false);
+  const blocked = await search(true);
+  for (const issue of [...unblocked, ...blocked]) {
     issues.set(issue.number, issue);
   }
-  return [...issues.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return {
+    issues: [...issues.values()].sort((left, right) =>
+      left.createdAt.localeCompare(right.createdAt),
+    ),
+    hitLimit: unblocked.length === budget || blocked.length === budget,
+  };
 }
 
 export function waitingIssues(
   ports: Pick<Ports, 'openIssues'>,
   repo: Repo,
   config: Config,
+  running?: ReadonlySet<number>,
 ): Promise<Issue[]> {
   const { ready, needsHuman, skip } = config.labels;
   const required = ready.length === 0 ? [] : [ready];
-  return machineEligibleIssues(config.issueLimit, (limit, created) =>
-    ports.openIssues(repo, limit, [needsHuman], [skip], required, undefined, created),
+  return machineEligibleIssues(
+    config.issueLimit,
+    (limit, created) =>
+      ports.openIssues(repo, limit, [needsHuman], [skip], required, undefined, created),
+    running,
   );
 }
 
@@ -54,6 +68,7 @@ const SEARCH_CAP = 1_000;
 async function machineEligibleIssues(
   limit: number,
   search: (limit: number, created?: IssueSearchStart) => Promise<Issue[]>,
+  running?: ReadonlySet<number>,
 ): Promise<Issue[]> {
   const eligible = new Map<number, Issue>();
   let searchLimit = Math.min(limit, SEARCH_CAP);
@@ -61,7 +76,7 @@ async function machineEligibleIssues(
   while (true) {
     const found = await search(searchLimit, created);
     for (const issue of found) {
-      if (!hasForeignMachineLabel(issue.labels)) {
+      if (!running?.has(issue.number) && !hasForeignMachineLabel(issue.labels)) {
         eligible.set(issue.number, issue);
       }
     }

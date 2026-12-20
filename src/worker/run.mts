@@ -16,7 +16,7 @@ import { type Switch, onOff } from './switch.mts';
 import type { Context } from './job.mts';
 import { exitCode, type Loop, type LoopResult } from './loop.mts';
 import { Recorder } from './observe.mts';
-import { pendingIssues } from './pending.mts';
+import { pendingIssueBatch } from './pending.mts';
 import { processIssue } from './pipeline.mts';
 import { PORTS } from './ports.mts';
 import { pruneRuns } from './prune-runs.mts';
@@ -87,7 +87,7 @@ async function handle(
   const context = await startRun(config, repo, recorder, controls);
 
   const loop: Loop = {
-    issues: () => pendingIssues(context),
+    issues: (running) => pendingIssueBatch(context, running),
     process: (issue, slot) => processIssue(context, issue, slot),
     stop: interrupts.afterIssue,
     beforeClaim: controls.beforeClaim,

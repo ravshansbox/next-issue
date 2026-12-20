@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import type { Issue, IssueSearchStart } from '../src/shared/github.mts';
 import { hunter } from '../src/worker/hunt.mts';
 import { runIssues } from '../src/worker/loop.mts';
-import { pendingIssues } from '../src/worker/pending.mts';
+import { pendingIssueBatch } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import type { Ports } from '../src/worker/ports.mts';
 import { APPROVE, type Harness, harness, ISSUE, type Plan } from './harness.mts';
@@ -66,9 +66,10 @@ async function limited(t: TestContext, open: Issue[], plan: Plan = {}): Promise<
 async function outcomes(target: Harness): Promise<Array<[number, string]>> {
   const { context } = target;
   const { reports } = await runIssues({
-    issues: () => pendingIssues(context),
+    issues: (running) => pendingIssueBatch(context, running),
     process: (issue, slot) => processIssue(context, issue, slot),
     stop: () => false,
+    concurrency: context.config.concurrency,
   });
   return reports.map((report) => [report.issue, report.outcome]);
 }
@@ -80,6 +81,72 @@ test('a user whose given-up and waiting issues fill the issue limit gets a newer
     [7, 'done'],
   ]);
 });
+
+for (const answered of [false, true]) {
+  const candidate = answered ? 'answered hand-over' : 'ready issue';
+  test(`a user with one agent slot sees the next ${candidate} start while the older issue waits for base CI`, async (t) => {
+    const labels = answered ? [...ISSUE.labels, 'status:needs-human'] : ISSUE.labels;
+    const older = { ...ISSUE, number: 3, createdAt: GIVEN_UP.createdAt, labels };
+    const open = [older, { ...ISSUE, labels }];
+    const target = await limited(t, open, {
+      config: { concurrency: 1, issueLimit: 1 },
+      verdicts: [APPROVE, APPROVE],
+      ...(answered && {
+        thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+        writers: ['owner', 'bot'],
+      }),
+    });
+    const { ports, config } = target.context;
+    const openIssues = ports.openIssues;
+    ports.openIssues = async (...args) => (args[5] === true ? [] : openIssues(...args));
+    const setLabel = ports.setLabel;
+    ports.setLabel = async (repo, number, label, remove) => {
+      await setLabel(repo, number, label, remove);
+      if (number === older.number) {
+        older.labels = [label];
+      }
+    };
+    const closeIssue = ports.closeIssue;
+    ports.closeIssue = async (repo, number) => {
+      await closeIssue(repo, number);
+      if (number === older.number) {
+        open.shift();
+      }
+    };
+    let nextClaim: ((started: boolean) => void) | undefined;
+    const started = new Promise<boolean>((resolve) => {
+      nextClaim = resolve;
+    });
+    const runAgent = ports.runAgent;
+    let implementers = 0;
+    ports.runAgent = async (recorder, request) => {
+      if (request.name === 'implementer' && ++implementers === 2) {
+        nextClaim?.(true);
+      }
+      return runAgent(recorder, request);
+    };
+    const waitForCiChecks = ports.waitForCiChecks;
+    let startedDuringCi: boolean | undefined;
+    ports.waitForCiChecks = async (...args) => {
+      if (startedDuringCi === undefined) {
+        assert.deepEqual(older.labels, [config.labels.inReview]);
+        const deadline = setTimeout(() => nextClaim?.(false), 3_000);
+        startedDuringCi = await started;
+        clearTimeout(deadline);
+      }
+      return waitForCiChecks(...args);
+    };
+    assert.deepEqual(await outcomes(target), [
+      [older.number, 'done'],
+      [ISSUE.number, 'done'],
+    ]);
+    assert.equal(
+      startedDuringCi,
+      true,
+      'the next implementer should start before base CI completes',
+    );
+  });
+}
 
 test('the worker claims a newer unlabelled issue when the ready requirement is off and a given-up issue fills the limit', async (t) => {
   const givenUp = { ...GIVEN_UP, labels: ['status:blocked'] };

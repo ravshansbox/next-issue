@@ -91,7 +91,7 @@ async function huntIssues(
   hunting: Switch,
   running: Set<number>,
   failed: ReadonlySet<number>,
-  issues: () => Promise<Issue[]>,
+  issues: Loop['issues'],
   stopped: () => boolean,
   signal: AbortSignal,
   beforeHunt?: () => Promise<void>,
