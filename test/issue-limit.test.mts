@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parseArgs } from '../src/shared/args.mts';
 import type { Issue, IssueSearchStart } from '../src/shared/github.mts';
@@ -10,7 +12,8 @@ import { processIssue } from '../src/worker/pipeline.mts';
 import type { Ports } from '../src/worker/ports.mts';
 import { watchRun } from '../src/worker/run.mts';
 import { onOff } from '../src/worker/switch.mts';
-import { APPROVE, type Harness, harness, ISSUE, type Plan, roles } from './harness.mts';
+import { stateDir } from '../src/shared/state.mts';
+import { APPROVE, type Harness, harness, ISSUE, type Plan, roles, SAVED } from './harness.mts';
 import { until } from './helpers.mts';
 
 const GIVEN_UP: Issue = {
@@ -262,6 +265,62 @@ test('a user who hunts with given-up and waiting issues filling the issue limit 
   assert.deepEqual(
     ready.map((issue) => issue.number),
     [7],
+  );
+});
+
+for (const answered of [true, false]) {
+  const action = answered ? 'answers a hand-over' : 'leaves a hand-over unanswered';
+  const outcome = answered ? 'fills' : 'does not fill';
+  test(`a maintainer who ${action} ${outcome} the hunt cap without removing the hand-over label`, async (t) => {
+    const target = await limited(t, [WAITING], {
+      config: { huntCap: 1 },
+      thread: [HAND_OVER_NOTE, ...(answered ? [{ author: 'owner', body: 'Ready, take it.' }] : [])],
+      writers: ['owner', 'bot'],
+    });
+    target.context.ports.openBlockers = async () => [];
+
+    const ready = await hunter(target.context).ready(new Set(), new Set());
+    assert.deepEqual(await outcomes(target), [[WAITING.number, answered ? 'done' : 'skipped']]);
+    assert.deepEqual(
+      ready.map((issue) => issue.number),
+      answered ? [WAITING.number] : [],
+    );
+  });
+}
+
+test('a maintainer who answers a saved hand-over without the ready label fills the hunt cap', async (t) => {
+  const answered = { ...ISSUE, labels: ['status:needs-human'] };
+  const target = await limited(t, [answered], {
+    config: { huntCap: 1 },
+    saved: { ...SAVED, phase: 'claimed', handedOver: true },
+    thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+    writers: ['owner', 'bot'],
+  });
+  target.context.ports.openBlockers = async () => [];
+
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(await outcomes(target), [[answered.number, 'done']]);
+  assert.deepEqual(
+    ready.map((issue) => issue.number),
+    [answered.number],
+  );
+});
+
+test('the hunter skips a hand-over with unreadable state and counts a newer answered hand-over', async (t) => {
+  const answered = { ...ISSUE, labels: [...ISSUE.labels, 'status:needs-human'] };
+  const target = await limited(t, [WAITING, answered], {
+    config: { huntCap: 1 },
+    saved: { ...SAVED, issue: WAITING.number },
+    thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+    writers: ['owner', 'bot'],
+  });
+  await writeFile(join(stateDir(target.context.repo.root), `${WAITING.number}.json`), '{');
+  target.context.ports.openBlockers = async () => [];
+
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(
+    ready.map((issue) => issue.number),
+    [answered.number],
   );
 });
 

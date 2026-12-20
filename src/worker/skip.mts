@@ -72,9 +72,10 @@ export function waitingIssues(
   repo: Repo,
   config: Config,
   running?: ReadonlySet<number>,
+  { includeUnready = false } = {},
 ): Promise<Issue[]> {
   const { ready, needsHuman, skip } = config.labels;
-  const required = ready.length === 0 ? [] : [ready];
+  const required = includeUnready || ready.length === 0 ? [] : [ready];
   return machineEligibleIssues(
     config.issueLimit,
     (limit, created) =>
@@ -278,7 +279,7 @@ function savedSkipReason(
     : skipReason(issue, config, saved !== undefined, answered);
 }
 
-async function hasAnswer(
+export async function hasAnswer(
   context: Context,
   issue: Issue,
   saved: IssueState | undefined,

@@ -5,15 +5,17 @@ import { CODING } from './agents.mts';
 import { parseIssues } from './agent-reply.mts';
 import { HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
+import { message } from '../shared/errors.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
 import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
-import { huntIssueBatches, skipReason } from './skip.mts';
+import { hasAnswer, huntIssueBatches, skipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
-import { huntInstructionsPath } from '../shared/state.mts';
+import { hasLabel } from '../shared/labels.mts';
+import { huntInstructionsPath, readState } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
 
@@ -140,18 +142,35 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
           (issue) => movable.has(issue.number) && !running.has(issue.number),
         );
       };
-      for await (const batch of huntIssueBatches(ports, repo, config.labels, budget)) {
+      async function* batches(): AsyncGenerator<Issue[]> {
+        yield* huntIssueBatches(ports, repo, config.labels, budget);
+        if (countReady().length < config.huntCap) {
+          yield await waitingIssues(ports, repo, config, running, { includeUnready: true });
+        }
+      }
+      for await (const batch of batches()) {
         for (const issue of batch) {
           const { number } = issue;
+          if (open.has(number) || running.has(number) || failed.has(number)) {
+            continue;
+          }
+          const waiting = hasLabel(issue.labels, config.labels.needsHuman);
+          const saved = waiting
+            ? await readState(repo, number).catch((error: unknown) => {
+                recorder.scope({ issue: number }).event('state.unreadable', {
+                  error: message(error),
+                });
+                return 'broken' as const;
+              })
+            : undefined;
           if (
-            open.has(number) ||
-            running.has(number) ||
-            failed.has(number) ||
-            skipReason(issue, config, false) !== undefined
+            saved === 'broken' ||
+            skipReason(issue, config, saved !== undefined, true) !== undefined ||
+            (waiting && !(await hasAnswer(context, issue, saved)))
           ) {
             continue;
           }
-          const references = await ports.openBlockers(repo, number);
+          const references = saved === undefined ? await ports.openBlockers(repo, number) : [];
           open.set(number, issue);
           blockers.set(
             number,

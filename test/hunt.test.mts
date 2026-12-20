@@ -614,21 +614,13 @@ test('a user who hunts sees the hunter count only issues that the watch can clai
   open[2]!.labels = ['status:todo', 'status:in-progress'];
   open[3]!.labels = ['status:todo', 'status:done'];
   const target = await harness(t, { open, config: { huntCap: 3 } });
-  const asked: string[][] = [];
-  const ports = target.context.ports;
-  const list = ports.openIssues;
-  ports.openIssues = async (repo, limit, labels) => {
-    asked.push(labels);
-    return list(repo, limit, labels);
-  };
-  ports.openBlockers = async (_repo, number) => (number === 8 ? ['#3'] : []);
+  target.context.ports.openBlockers = async (_repo, number) => (number === 8 ? ['#3'] : []);
   const watched = hunter(target.context);
   assert.equal(watched.cap, 3);
   assert.deepEqual(
     (await watched.ready(new Set(), new Set())).map((issue) => issue.number),
     [7],
   );
-  assert.deepEqual(asked, [['status:todo'], ['status:todo']]);
 });
 
 test('a user who hunts sees the hunter count an issue blocked only by running or claimable issues of the same repository, and not one with a blocker that cannot move', async (t) => {
