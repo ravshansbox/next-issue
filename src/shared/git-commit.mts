@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
-import { git, isDirty, succeeds } from './git.mts';
+import { git, isDirty, revision, succeeds } from './git.mts';
 import { outputBlock } from './text.mts';
 
 export class HookError extends Error {}
@@ -34,7 +34,10 @@ export async function commitAll(
 }
 
 export async function saveSetupOutput(cwd: string, candidate: string): Promise<void> {
-  await git(cwd, ['reset', candidate, '--', '.']);
+  if ((await revision(cwd)) !== candidate) {
+    await git(cwd, ['update-ref', '--no-deref', 'HEAD', candidate]);
+  }
+  await git(cwd, ['reset', '--mixed', candidate]);
   await git(cwd, ['checkout-index', '--all', '--force', '--index']);
   await commitAll(cwd, 'chore: setup output', { hooks: false });
 }
