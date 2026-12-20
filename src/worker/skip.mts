@@ -25,7 +25,7 @@ export async function listedIssues(
   labels: string[],
 ): Promise<Issue[]> {
   const required = ready.length === 0 ? [] : [ready, ...labels];
-  const excluded = ready.length === 0 ? [skip] : [needsHuman, skip];
+  const excluded = [needsHuman, skip];
   const search = (blocked: boolean) =>
     machineEligibleIssues(budget, (limit, created) =>
       ports.openIssues(repo, limit, required, excluded, [], blocked, created),
@@ -43,11 +43,9 @@ export function waitingIssues(
   config: Config,
 ): Promise<Issue[]> {
   const { ready, needsHuman, skip } = config.labels;
-  if (ready.length === 0) {
-    return Promise.resolve([]);
-  }
+  const required = ready.length === 0 ? [] : [ready];
   return machineEligibleIssues(config.issueLimit, (limit, created) =>
-    ports.openIssues(repo, limit, [needsHuman], [skip], [ready], undefined, created),
+    ports.openIssues(repo, limit, [needsHuman], [skip], required, undefined, created),
   );
 }
 

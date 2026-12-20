@@ -135,21 +135,6 @@ test('a user with a ready label gets the unblocked and the blocked ready, in-pro
   ]);
 });
 
-test('a user with no ready label gets every unblocked and blocked open issue asked for', async (t) => {
-  const target = await harness(t);
-  target.context.config.labels.ready = '';
-  const asked: unknown[] = [];
-  target.context.ports.openIssues = async (_repo, _limit, labels, _without, _every, blocked) => {
-    asked.push([labels, blocked]);
-    return [];
-  };
-  await pendingIssues(target.context);
-  assert.deepEqual(asked, [
-    [[], false],
-    [[], true],
-  ]);
-});
-
 const WAITING = ['status:todo', 'status:needs-human'];
 
 function waitingLine(target: Harness): string | undefined {

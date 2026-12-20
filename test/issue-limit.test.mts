@@ -92,6 +92,30 @@ test('the worker claims a newer unlabelled issue when the ready requirement is o
   );
 });
 
+test('the worker reports an older hand-over as waiting and claims newer unlabelled work with the ready requirement off', async (t) => {
+  const waiting = { ...WAITING, labels: ['status:needs-human'] };
+  const unlabelled = { ...ISSUE, labels: [] };
+  const target = await limited(t, [waiting, unlabelled], { config: { issueLimit: 1 } });
+  target.context.config.labels.ready = '';
+  assert.deepEqual(await outcomes(target), [
+    [waiting.number, 'skipped'],
+    [unlabelled.number, 'done'],
+  ]);
+  assert.deepEqual(target.events.find((event) => event.kind === 'issues')?.waiting, [
+    waiting.number,
+  ]);
+});
+
+test('the worker retries an answered hand-over without a ready label when the ready requirement is off', async (t) => {
+  const answered = { ...ISSUE, labels: ['status:needs-human'] };
+  const target = await limited(t, [answered], {
+    thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
+    writers: ['owner', 'bot'],
+  });
+  target.context.config.labels.ready = '';
+  assert.deepEqual(await outcomes(target), [[answered.number, 'done']]);
+});
+
 test('a writer who answers a waiting issue with no state file behind a full issue limit of given-up issues gets it claimed', async (t) => {
   const answered = { ...ISSUE, labels: ['status:todo', 'status:needs-human'] };
   const target = await limited(t, [GIVEN_UP, OTHER_GIVEN_UP, answered], {
@@ -123,6 +147,19 @@ test('a user who hunts with given-up and waiting issues filling the issue limit 
   assert.deepEqual(
     ready.map((issue) => issue.number),
     [7],
+  );
+});
+
+test('the hunter counts newer unlabelled work when an older hand-over fills the search limit and the ready requirement is off', async (t) => {
+  const waiting = { ...WAITING, labels: ['status:needs-human'] };
+  const unlabelled = { ...ISSUE, labels: [] };
+  const target = await limited(t, [waiting, unlabelled], { config: { issueLimit: 1, huntCap: 1 } });
+  target.context.config.labels.ready = '';
+  target.context.ports.openBlockers = async () => [];
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(
+    ready.map((issue) => issue.number),
+    [unlabelled.number],
   );
 });
 
