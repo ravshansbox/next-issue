@@ -61,9 +61,21 @@ test('a user who sets a pi model with a thinking level sees pi run with the mode
   );
 });
 
-test('a user who sets a thinking level that pi does not support gets an error that names the level and pi', async (t) => {
+test('a user who selects a pi model with a colon in its ID sends the full ID to the provider', async (t) => {
+  const { recorder, request, sent, agentDir } = await pi(t, [text('done')]);
+  const path = join(agentDir, 'models.json');
+  const models = JSON.parse(await readFile(path, 'utf8'));
+  const id = 'claude-opus-4-5:production';
+  models.providers.anthropic.models = [{ id, name: 'Production Opus' }];
+  await writeFile(path, JSON.stringify(models));
+
+  await runAgent(recorder, { ...request, model: `anthropic/${id}` });
+  assert.equal(sent()[0]?.model, id);
+});
+
+test('a user who explicitly selects pi with an unsupported thinking level gets an error that names the level and pi', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
-  await assert.rejects(runAgent(recorder, { ...request, model: 'claude-opus-4-5:ultra' }), {
+  await assert.rejects(runAgent(recorder, { ...request, model: 'pi:claude-opus-4-5:ultra' }), {
     message:
       'The thinking level ultra of the model claude-opus-4-5:ultra is not supported by pi. Use one of: off, minimal, low, medium, high, xhigh, max.',
   });

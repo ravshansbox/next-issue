@@ -426,13 +426,17 @@ function selectModel(
       : undefined;
   const cli = prefix ?? fallback;
   const model = prefix === undefined ? setting : setting.slice(firstColon + 1);
-  return { cli, ...splitModel(model, cli, ENGINES[cli].thinkingLevels) };
+  return {
+    cli,
+    ...splitModel(model, cli, ENGINES[cli].thinkingLevels, cli === 'pi' && prefix === undefined),
+  };
 }
 
 function splitModel(
   setting: string | undefined,
   cli: Cli,
   levels: string[],
+  allowModelColon: boolean,
 ): { model?: string; thinking?: string } {
   const colon = setting?.lastIndexOf(':') ?? -1;
   if (setting === undefined || colon === -1 || levels.length === 0) {
@@ -440,6 +444,9 @@ function splitModel(
   }
   const thinking = setting.slice(colon + 1);
   if (!levels.includes(thinking)) {
+    if (allowModelColon) {
+      return { model: setting };
+    }
     throw new Error(
       `The thinking level ${thinking} of the model ${setting} is not supported by ${cli}. Use one of: ${levels.join(', ')}.`,
     );
