@@ -22,11 +22,11 @@ export async function listedIssues(
   repo: Repo,
   { ready, needsHuman, skip }: Config['labels'],
   budget: number,
-  labels: string[],
+  extraExcluded: string[],
   running?: ReadonlySet<number>,
 ): Promise<{ issues: Issue[]; hitLimit: boolean }> {
-  const required = ready.length === 0 ? [] : [ready, ...labels];
-  const excluded = [needsHuman, skip];
+  const required = ready.length === 0 ? [] : [ready];
+  const excluded = [needsHuman, skip, ...extraExcluded];
   const search = (blocked: boolean) =>
     machineEligibleIssues(
       budget,

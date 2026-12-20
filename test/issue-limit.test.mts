@@ -159,6 +159,24 @@ test('the worker claims a newer unlabelled issue when the ready requirement is o
   );
 });
 
+for (const status of ['in-progress', 'in-review']) {
+  for (const requireReady of [false, true]) {
+    const candidate = requireReady ? 'ready' : 'unlabelled';
+    const requirement = requireReady ? 'on' : 'off';
+    test(`the worker claims newer ${candidate} work past an older ${status} issue with the ready requirement ${requirement}`, async (t) => {
+      const readyLabels = requireReady ? ISSUE.labels : [];
+      const older = { ...GIVEN_UP, labels: [...readyLabels, `status:${status}`] };
+      const newer = { ...ISSUE, labels: readyLabels };
+      const target = await limited(t, [older, newer], { config: { issueLimit: 1 } });
+      if (!requireReady) {
+        target.context.config.labels.ready = '';
+      }
+      await outcomes(target);
+      assert.deepEqual(target.closed, [newer.number]);
+    });
+  }
+}
+
 test('the worker reports an older hand-over as waiting and claims newer unlabelled work with the ready requirement off', async (t) => {
   const waiting = { ...WAITING, labels: ['status:needs-human'] };
   const unlabelled = { ...ISSUE, labels: [] };

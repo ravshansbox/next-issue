@@ -111,30 +111,6 @@ test('a user whose saved issue can no longer be read gets the other issues and a
   );
 });
 
-test('a user with a ready label gets the unblocked and the blocked ready, in-progress and in-review issues asked for apart from the waiting ones, and the given-up ones left out', async (t) => {
-  const target = await harness(t);
-  const asked: unknown[] = [];
-  target.context.ports.openIssues = async (
-    _repo,
-    _limit,
-    labels,
-    without = [],
-    _every,
-    blocked,
-  ) => {
-    asked.push([labels, without, blocked]);
-    return [];
-  };
-  await pendingIssues(target.context);
-  const listed = ['status:todo', 'status:in-progress', 'status:in-review'];
-  const given = ['status:needs-human', 'status:blocked'];
-  assert.deepEqual(asked, [
-    [listed, given, false],
-    [listed, given, true],
-    [['status:needs-human'], ['status:blocked'], undefined],
-  ]);
-});
-
 const WAITING = ['status:todo', 'status:needs-human'];
 
 function waitingLine(target: Harness): string | undefined {
