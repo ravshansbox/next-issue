@@ -19,13 +19,11 @@ export async function pendingIssueBatch(
   running?: ReadonlySet<number>,
 ): Promise<{ issues: Issue[]; hitLimit: boolean }> {
   const { repo, config, ports } = context;
-  const { inProgress, inReview } = config.labels;
   const { issues, hitLimit } = await listedIssues(
     ports,
     repo,
     config.labels,
     config.issueLimit,
-    [inProgress, inReview],
     running,
   );
   const listed = new Set(issues.map((issue) => issue.number));

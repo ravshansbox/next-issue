@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { hostname } from 'node:os';
 import { test, type TestContext } from 'node:test';
+import { parseArgs } from '../src/shared/args.mts';
 import type { Issue, IssueSearchStart } from '../src/shared/github.mts';
 import { hunter } from '../src/worker/hunt.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { pendingIssueBatch } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import type { Ports } from '../src/worker/ports.mts';
-import { APPROVE, type Harness, harness, ISSUE, type Plan } from './harness.mts';
+import { watchRun } from '../src/worker/run.mts';
+import { onOff } from '../src/worker/switch.mts';
+import { APPROVE, type Harness, harness, ISSUE, type Plan, roles } from './harness.mts';
+import { until } from './helpers.mts';
 
 const GIVEN_UP: Issue = {
   ...ISSUE,
@@ -344,6 +348,52 @@ test('the hunter excludes foreign ready issues from the count that limits huntin
     [],
   );
 });
+
+for (const label of ['status:in-progress', 'status:in-review']) {
+  for (const blocked of [false, true]) {
+    const dependency = blocked ? ' that depends on it' : '';
+    test(`a user who hunts during ${label} work sees no hunter agent when newer work${dependency} fills the cap`, async (t) => {
+      const older = { ...GIVEN_UP, labels: [label] };
+      const target = await limited(t, [older, ISSUE], {
+        config: { issueLimit: 1, huntCap: 1 },
+      });
+      target.context.config.labels.ready = '';
+      target.context.ports.openBlockers = async (_repo, number) =>
+        blocked && number === ISSUE.number ? [`#${older.number}`] : [];
+      const hunting = onOff(false);
+      let stopped = false;
+      const result = await watchRun(
+        parseArgs(['start', '--hunt', 'on']),
+        {
+          issues: async () => [older],
+          process: async (issue) => {
+            hunting.set(true);
+            await until(
+              () => target.events.some((record) => record.kind === 'hunt.wait'),
+              'the hunt wait with newer work filling the cap',
+            );
+            stopped = true;
+            return { issue: issue.number, outcome: 'done', ciFixes: 0, reviewRounds: 0, ms: 0 };
+          },
+          stop: () => stopped,
+        },
+        target.context,
+        {
+          hunting,
+          watching: onOff(true),
+          interrupts: {
+            afterIssue: () => stopped,
+            afterRound: () => false,
+            sleep: async () => false,
+          },
+        },
+        async () => undefined,
+      );
+      assert.ifError(result.crash?.failure);
+      assert.deepEqual(roles(target), []);
+    });
+  }
+}
 
 const BLOCKED_ONE: Issue = { ...ISSUE, number: 3, createdAt: '2025-12-01T00:00:00Z' };
 const BLOCKED_TWO: Issue = { ...ISSUE, number: 4, createdAt: '2025-12-02T00:00:00Z' };
