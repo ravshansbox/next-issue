@@ -81,6 +81,8 @@ test('the worker starts an issue at the default branch tip when the clone tracks
 
   await commit(other, 'main.txt');
   await git(other, 'push', '-q', 'origin', 'main');
+  await git(singleBranch, 'config', 'user.name', 't');
+  await git(singleBranch, 'config', 'user.email', 't@t');
   await startMerge(path, 'main', 'origin');
   assert.equal(
     await readFile(join(path, 'main.txt'), 'utf8'),
