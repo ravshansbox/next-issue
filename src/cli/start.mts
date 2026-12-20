@@ -26,19 +26,19 @@ export async function startInWorker(root: string, argv: string[]): Promise<strin
   try {
     const progress = connection.runs[root];
     if (going(progress)) {
+      const olderWorker = isNewer(version, connection.version);
       const claimCli = progress!.nextCli ?? progress!.cli;
-      if (
-        isNewer(version, connection.version) &&
-        given.cli !== undefined &&
-        given.cli !== claimCli
-      ) {
+      if (olderWorker && given.cli !== undefined && given.cli !== claimCli) {
         throw cannotSwitch('the CLI');
+      }
+      if (olderWorker && given.huntSeverity !== undefined) {
+        throw cannotSwitch('the hunt severity');
       }
       const join = await joined(connection, root, argv, progress!);
       if (join.joined) {
         return `a run is going already\n${statusText(version, connection.version, join.progress)}`;
       }
-      if (!isNewer(version, connection.version) || !REFUSED_GOING.includes(join.refusal)) {
+      if (!olderWorker || !REFUSED_GOING.includes(join.refusal)) {
         throw new Error(join.refusal);
       }
       let latest = join.progress;

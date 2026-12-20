@@ -515,6 +515,8 @@ With `huntCap` at 1 and no ready issue, a hunt files at most one issue. The hunt
 
 In a run of the `serve` worker, a client can switch hunting and watching on or off while the run goes on, with no restart, for example with `npx -y next-issue@latest hunt on` or `npx -y next-issue@latest watch off`, and the CLI of the issues it claims next with `npx -y next-issue@latest start --cli <cli>`, see [Worker](#worker). This works for every run, since `npx -y next-issue@latest start` runs in the worker too. `hunt` and `watch` also switch a run in an older worker that supports the switch, with no restart; when it does not answer within 5 seconds, they fail with `the next-issue worker did not answer`.
 
+If the active run is on a worker older than the client, `start --hunt-severity` and `hunt on --severity` refuse the request without changing watching or hunting. Stop the run, then start it again with the requested severity. Switches without a severity still work on older workers that support them.
+
 ## Worker
 
 The `serve` command is the internal command that runs the worker of the repository it is run in. `npx -y next-issue@latest start` and worker upgrades launch it, and `start` talks to it, so people do not need to run it. `--help` and the README do not list it. `serve` takes no flags apart from `--help` and `--version` and refuses any other with an error, because runs start from a client, not from `serve`. Each repository has its own worker, so the runs, restarts and upgrades of one repository never affect another. The worker:

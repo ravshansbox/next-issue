@@ -1466,11 +1466,10 @@ test('a user who runs a newer start with --watch off after a stop after the roun
   fake.finish();
 });
 
-test('a user who runs start --hunt on while a worker older than request ids has a run going sees the run switch hunting on, the status and exit code 0', async (t) => {
-  const root = await repository(ORIGIN);
+async function olderStartWorker(t: TestContext, root: string, watching: boolean) {
   const { socketPath } = workerPaths(root);
   await mkdir(dirname(socketPath), { recursive: true });
-  const progress = { status: 'running', watching: true, hunting: false, issues: [] };
+  const progress = { status: 'running', watching, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
   t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
   t.after(() => server.options.server?.close());
@@ -1487,12 +1486,42 @@ test('a user who runs start --hunt on while a worker older than request ids has 
             message: 'a run is going in this repository already',
           }),
         );
-      } else if (value.type === 'hunt') {
-        Object.assign(progress, { hunting: value.on, watching: true });
+      } else if (value.type === 'watch' || value.type === 'hunt') {
+        if (value.type === 'watch') {
+          progress.watching = value.on;
+        } else {
+          Object.assign(progress, { hunting: value.on, watching: true });
+        }
         socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
       }
     });
   });
+  return progress;
+}
+
+test('a user who starts hunting at high severity against an older worker is told to restart and sees watching and hunting stay off', async (t) => {
+  const root = await repository(ORIGIN);
+  const progress = await olderStartWorker(t, root, false);
+  const started = startCommand(t, root, [
+    '--watch',
+    'on',
+    '--hunt',
+    'on',
+    '--hunt-severity',
+    'high',
+  ]);
+  assert.equal(await started.exited, 1, withoutSetupNotes(started.stderr()));
+  assert.match(
+    started.stderr(),
+    /cannot switch the hunt severity\. Stop the run, then start it again/,
+  );
+  assert.equal(progress.watching, false);
+  assert.equal(progress.hunting, false);
+});
+
+test('a user who runs start --hunt on while a worker older than request ids has a run going sees the run switch hunting on, the status and exit code 0', async (t) => {
+  const root = await repository(ORIGIN);
+  await olderStartWorker(t, root, true);
   const started = startCommand(t, root, ['--hunt', 'on']);
   assert.equal(await started.exited, 0, started.stderr());
   assert.equal(
