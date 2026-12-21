@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -43,13 +45,13 @@ jobs:
           check claude "$CLAUDE_CODE_VERSION (Claude Code)"
           check pi "$PI_VERSION"
           check codex "codex-cli $CODEX_VERSION"
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run format
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm run format
       - run: git diff --exit-code
-      - run: npm test
-      - run: npm run build
+      - run: pnpm test
+      - run: pnpm run build
       - run: .github/scripts/release-bump.test.sh
       - run: .github/scripts/repair-release.test.sh
       - run: .github/scripts/check-npm.test.sh
@@ -72,12 +74,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: .github/scripts/check-npm.sh
-      - run: npm ci --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/repair-release.sh

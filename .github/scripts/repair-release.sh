@@ -18,7 +18,11 @@ if [ "$(node -p "require('./package.json').private === true")" != true ]; then
   if [ "$(npm view "$name@$version" version --prefer-online 2>/dev/null)" = "$version" ]; then
     echo "npm already holds $name@$version."
   else
-    npm ci --ignore-scripts
+    if [ -f pnpm-lock.yaml ]; then
+      pnpm install --frozen-lockfile --ignore-scripts
+    else
+      npm ci --ignore-scripts
+    fi
     npm version --no-git-tag-version --allow-same-version "$version" > /dev/null
     if ! output=$(npm publish --provenance=false 2>&1); then
       echo "$output" >&2
