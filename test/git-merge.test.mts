@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { abortMerge, commitMerge, type Merge, startMerge } from '../src/worker/git-merge.mts';
 import { isDirty, revision } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
@@ -26,17 +25,17 @@ test('the worker merges a base that git can merge cleanly and commits it with bo
   await commit(base, 'b.txt');
   await git(base, 'push', '-q', 'origin', 'main');
   const head = await revision(path);
-  const started = await startMerge(path, 'main', 'origin');
-  assert.deepEqual(started, {
+  const started = (await startMerge(path, 'main', 'origin'))!;
+  expect(started).toStrictEqual({
     target: await git(path, 'rev-parse', 'origin/main'),
     files: [],
     unmarked: [],
   });
-  assert.equal(await commitMerge(path, merge(head, []), 'chore: merge origin/main'), true);
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'chore: merge origin/main');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^1'), head);
-  assert.equal(await git(path, 'rev-parse', 'HEAD^2'), await git(path, 'rev-parse', 'origin/main'));
-  assert.equal(await isDirty(path), false);
+  expect(await commitMerge(path, merge(head, []), 'chore: merge origin/main')).toBe(true);
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('chore: merge origin/main');
+  expect(await git(path, 'rev-parse', 'HEAD^1')).toBe(head);
+  expect(await git(path, 'rev-parse', 'HEAD^2')).toBe(await git(path, 'rev-parse', 'origin/main'));
+  expect(await isDirty(path)).toBe(false);
 });
 
 test('the worker preserves a user’s ignored settings when merging a base that starts tracking them', async () => {
@@ -51,9 +50,9 @@ test('the worker preserves a user’s ignored settings when merging a base that 
   await commit(base, 'settings.json');
   await git(base, 'push', '-q', 'origin', 'main');
 
-  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
-  assert.equal(await readFile(file, 'utf8'), settings);
-  assert.match(String(failure), /settings\.json/);
+  const failure = (await startMerge(path, 'main', 'origin').catch((error: unknown) => error))!;
+  expect(await readFile(file, 'utf8')).toBe(settings);
+  expect(String(failure)).toMatch(/settings\.json/);
 });
 
 test('the worker preserves an ignored file under a folder that the base replaces with a tracked file', async () => {
@@ -71,9 +70,9 @@ test('the worker preserves an ignored file under a folder that the base replaces
   await git(base, 'commit', '-qm', 'add settings');
   await git(base, 'push', '-q', 'origin', 'main');
 
-  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
-  assert.equal(await readFile(file, 'utf8'), settings);
-  assert.match(String(failure), /settings\/local\.json/);
+  const failure = (await startMerge(path, 'main', 'origin').catch((error: unknown) => error))!;
+  expect(await readFile(file, 'utf8')).toBe(settings);
+  expect(String(failure)).toMatch(/settings\/local\.json/);
 });
 
 test('the worker preserves an ignored file that the base replaces with a tracked folder', async () => {
@@ -91,9 +90,9 @@ test('the worker preserves an ignored file that the base replaces with a tracked
   await git(base, 'commit', '-qm', 'add settings');
   await git(base, 'push', '-q', 'origin', 'main');
 
-  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
-  assert.equal(await readFile(file, 'utf8'), settings);
-  assert.match(String(failure), /settings/);
+  const failure = (await startMerge(path, 'main', 'origin').catch((error: unknown) => error))!;
+  expect(await readFile(file, 'utf8')).toBe(settings);
+  expect(String(failure)).toMatch(/settings/);
 });
 
 test('the worker lists the conflicted files of a merge and refuses to commit them while they hold conflict markers', async () => {
@@ -103,13 +102,13 @@ test('the worker lists the conflicted files of a merge and refuses to commit the
   await git(base, 'push', '-q', 'origin', 'main');
   const head = await revision(path);
   const started = await startMerge(path, 'main', 'origin');
-  assert.deepEqual(started.files, ['a.txt']);
-  assert.deepEqual(started.unmarked, []);
-  assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), false);
+  expect(started.files).toStrictEqual(['a.txt']);
+  expect(started.unmarked).toStrictEqual([]);
+  expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(false);
   await abortMerge(path, head, '3');
-  assert.equal(await revision(path), head);
-  assert.equal(await isDirty(path), false);
-  await assert.rejects(git(path, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'));
+  expect(await revision(path)).toBe(head);
+  expect(await isDirty(path)).toBe(false);
+  await expect(git(path, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD')).rejects.toThrow();
 });
 
 test('the worker lists a modify/delete or binary conflict, which holds no conflict marker, as unmarked', async () => {
@@ -131,8 +130,8 @@ test('the worker lists a modify/delete or binary conflict, which holds no confli
   await git(other, 'commit', '-q', '-am', 'base');
   await git(other, 'push', '-q', 'origin', 'main');
   const started = await startMerge(path, 'main', 'origin');
-  assert.deepEqual(started.files, ['gone.txt', 'img.bin']);
-  assert.deepEqual(started.unmarked, ['gone.txt', 'img.bin']);
+  expect(started.files).toStrictEqual(['gone.txt', 'img.bin']);
+  expect(started.unmarked).toStrictEqual(['gone.txt', 'img.bin']);
 });
 
 test('the worker commits a conflict that the fixer resolved, and refuses a merge that the fixer aborted', async () => {
@@ -143,12 +142,12 @@ test('the worker commits a conflict that the fixer resolved, and refuses a merge
   const head = await revision(path);
   await startMerge(path, 'main', 'origin');
   await git(path, 'merge', '--abort');
-  assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), false);
+  expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(false);
   await startMerge(path, 'main', 'origin');
   await writeFile(join(path, 'a.txt'), 'branch and base\n=======\n');
-  assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD^1'), head);
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'branch and base\n=======\n');
+  expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(true);
+  expect(await git(path, 'rev-parse', 'HEAD^1')).toBe(head);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('branch and base\n=======\n');
 });
 
 async function fixerCommits(path: string, text: string): Promise<void> {
@@ -172,9 +171,9 @@ test('the worker keeps a merge that the fixer committed after the remote base mo
   await fixerCommits(path, 'branch and base\n');
   const merged = await revision(path);
   await baseMoves(path, base);
-  assert.notEqual(await git(path, 'rev-parse', 'origin/main'), target);
-  assert.equal(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge'), false);
-  assert.equal(await revision(path), merged);
+  expect(await git(path, 'rev-parse', 'origin/main')).not.toBe(target);
+  expect(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge')).toBe(false);
+  expect(await revision(path)).toBe(merged);
 });
 
 test('the worker undoes a commit that the fixer made without the merged base or with a conflict marker', async () => {
@@ -186,13 +185,13 @@ test('the worker undoes a commit that the fixer made without the merged base or 
   const { target } = await startMerge(path, 'main', 'origin');
   await git(path, 'merge', '--abort');
   await fixerCommits(path, 'branch and base\n');
-  assert.equal(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge'), false);
-  assert.equal(await revision(path), head);
+  expect(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge')).toBe(false);
+  expect(await revision(path)).toBe(head);
   await startMerge(path, 'main', 'origin');
   await fixerCommits(path, '<<<<<<< HEAD\nbranch\n=======\nbase\n>>>>>>> main\n');
-  assert.equal(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge'), false);
-  assert.equal(await revision(path), head);
-  assert.equal(await isDirty(path), false);
+  expect(await commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge')).toBe(false);
+  expect(await revision(path)).toBe(head);
+  expect(await isDirty(path)).toBe(false);
 });
 
 test('the worker reports a branch that already holds the base with no merge to commit', async () => {
@@ -200,10 +199,10 @@ test('the worker reports a branch that already holds the base with no merge to c
   await commit(base, 'b.txt');
   await git(base, 'push', '-q', 'origin', 'main');
   await startMerge(path, 'main', 'origin');
-  assert.equal(await commitMerge(path, merge(await revision(path), []), 'chore: merge'), true);
+  expect(await commitMerge(path, merge(await revision(path), []), 'chore: merge')).toBe(true);
   const head = await revision(path);
-  assert.equal((await startMerge(path, 'main', 'origin')).files, undefined);
-  assert.equal(await revision(path), head);
+  expect((await startMerge(path, 'main', 'origin')).files).toBe(undefined);
+  expect(await revision(path)).toBe(head);
 });
 
 test('the worker lists a text conflict in a file with a conflict-marker-size attribute as marked and refuses to commit its markers', async () => {
@@ -218,10 +217,10 @@ test('the worker lists a text conflict in a file with a conflict-marker-size att
   await git(base, 'push', '-q', 'origin', 'main');
   const head = await revision(path);
   const started = await startMerge(path, 'main', 'origin');
-  assert.deepEqual(started.files, ['a.txt']);
-  assert.deepEqual(started.unmarked, []);
-  assert.match(await readFile(join(path, 'a.txt'), 'utf8'), /^<{10} /m);
-  assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), false);
+  expect(started.files).toStrictEqual(['a.txt']);
+  expect(started.unmarked).toStrictEqual([]);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toMatch(/^<{10} /m);
+  expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(false);
 });
 
 for (const autoupdate of ['false', 'true']) {
@@ -240,9 +239,9 @@ for (const autoupdate of ['false', 'true']) {
     await git(path, 'commit', '-q', '--no-edit');
     await git(path, 'reset', '-q', '--hard', head);
     const started = await startMerge(path, 'main', 'origin');
-    assert.deepEqual(started.files, ['a.txt']);
-    assert.deepEqual(started.unmarked, []);
-    assert.match(await readFile(join(path, 'a.txt'), 'utf8'), /^<{7} /m);
+    expect(started.files).toStrictEqual(['a.txt']);
+    expect(started.unmarked).toStrictEqual([]);
+    expect(await readFile(join(path, 'a.txt'), 'utf8')).toMatch(/^<{7} /m);
   });
 }
 
@@ -255,8 +254,8 @@ test('the worker lists a text conflict as marked when the merged base adds a con
   await git(base, 'push', '-q', 'origin', 'main');
   const head = await revision(path);
   const started = await startMerge(path, 'main', 'origin');
-  assert.deepEqual(started.files, ['a.txt']);
-  assert.deepEqual(started.unmarked, []);
-  assert.match(await readFile(join(path, 'a.txt'), 'utf8'), /^<{7} /m);
-  assert.equal(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge'), false);
+  expect(started.files).toStrictEqual(['a.txt']);
+  expect(started.unmarked).toStrictEqual([]);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toMatch(/^<{7} /m);
+  expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(false);
 });

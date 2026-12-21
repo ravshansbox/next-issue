@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
 import { clones, commit, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
@@ -17,7 +16,7 @@ test('a person who adds a commit to branch 7 after a revert hand-over sees it la
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { deleteRemoteBranch, pushBranch });
   const report = await first.run();
-  assert.equal(report.outcome, 'needs-human');
+  expect(report.outcome).toBe('needs-human');
   await git(other, 'fetch', '-q', 'origin');
   await git(other, 'checkout', '-q', '-B', '7', 'origin/7');
   await commit(other, 'person.txt');
@@ -30,6 +29,6 @@ test('a person who adds a commit to branch 7 after a revert hand-over sees it la
   useGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { deleteRemoteBranch, pushBranch });
   const done = await resumed.run();
-  assert.equal(done.outcome, 'done');
-  assert.ok((await landedNames(other)).includes('person.txt'));
+  expect(done.outcome).toBe('done');
+  expect((await landedNames(other)).includes('person.txt')).toBeTruthy();
 });

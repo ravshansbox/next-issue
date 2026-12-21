@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { hunt } from '../src/worker/hunt.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { APPROVE, changes, type Harness, harness, ISSUE } from './harness.mts';
@@ -25,8 +24,8 @@ test('a person who switches the CLI from pi to claude while an issue runs sees t
   const used = agentClis(target, () => {
     target.context.claimCli = () => 'claude';
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(used.splice(0), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(used.splice(0)).toStrictEqual([
     'implementer pi',
     'reviewer pi',
     'fixer pi',
@@ -34,8 +33,8 @@ test('a person who switches the CLI from pi to claude while an issue runs sees t
     'fixer pi',
     'fixer pi',
   ]);
-  assert.equal((await processIssue(target.context, { ...ISSUE, number: 8 })).outcome, 'done');
-  assert.deepEqual(used, [
+  expect((await processIssue(target.context, { ...ISSUE, number: 8 })).outcome).toBe('done');
+  expect(used).toStrictEqual([
     'implementer claude',
     'reviewer claude',
     'fixer claude',
@@ -55,5 +54,5 @@ test('a person who switches the CLI from pi to claude while a hunt runs sees tha
   const used = agentClis(target);
   await hunt(target.context, 1);
   await hunt(target.context, 1);
-  assert.deepEqual(used, ['hunter pi', 'hunter claude']);
+  expect(used).toStrictEqual(['hunter pi', 'hunter claude']);
 });

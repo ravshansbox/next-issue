@@ -1,6 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import type { TestContext } from 'node:test';
+import { expect, test, vi, type TestContext } from 'vitest';
 import { stopChildren } from '../src/shared/children.mts';
 import type { IssueState } from '../src/shared/state.mts';
 import { APPROVE, changes, type Harness, harness, ISSUE, roles } from './harness.mts';
@@ -8,15 +6,14 @@ import { APPROVE, changes, type Harness, harness, ISSUE, roles } from './harness
 test('a fixer repairing the implementer’s commit gets the hook output and commits the fix', async (t) => {
   const target = await harness(t, { commits: ['oxlint: publicProcedure is never used', true] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'fixer', 'reviewer']);
-  assert.match(
-    target.prompts[1]!.prompt,
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'fixer', 'reviewer']);
+  expect(target.prompts[1]!.prompt).toMatch(
     /^You are the fixer\. The harness could not commit the implementer’s work/m,
   );
-  assert.match(target.prompts[1]!.prompt, /oxlint: publicProcedure is never used/);
-  assert.equal(target.landed.length, 1);
-  assert.equal(report.ciFixes, 0);
+  expect(target.prompts[1]!.prompt).toMatch(/oxlint: publicProcedure is never used/);
+  expect(target.landed.length).toBe(1);
+  expect(report.ciFixes).toBe(0);
 });
 
 test('a fixer repairing a prepare-commit-msg failure gets the hook output and supplies the new subject', async (t) => {
@@ -26,10 +23,10 @@ test('a fixer repairing a prepare-commit-msg failure gets the hook output and su
     fixerText: 'commit: fix: count the issues',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.prompts[1]!.prompt, /prepare-commit-msg: add a scope to the subject/);
-  assert.match(target.messages[0]!, /^Bad subject \(#7\)$/);
-  assert.match(target.messages[1]!, /^fix: count the issues \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(target.prompts[1]!.prompt).toMatch(/prepare-commit-msg: add a scope to the subject/);
+  expect(target.messages[0]!).toMatch(/^Bad subject \(#7\)$/);
+  expect(target.messages[1]!).toMatch(/^fix: count the issues \(#7\)$/);
 });
 
 test('a fixer repairing a rejected commit subject supplies the subject for the next commit', async (t) => {
@@ -39,9 +36,9 @@ test('a fixer repairing a rejected commit subject supplies the subject for the n
     fixerText: 'commit: fix: count the issues',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages[0]!, /^Bad subject \(#7\)$/);
-  assert.match(target.messages[1]!, /^fix: count the issues \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(target.messages[0]!).toMatch(/^Bad subject \(#7\)$/);
+  expect(target.messages[1]!).toMatch(/^fix: count the issues \(#7\)$/);
 });
 
 test('a fixer who names no subject in a hook fix sees the next commit keep the earlier subject', async (t) => {
@@ -51,9 +48,9 @@ test('a fixer who names no subject in a hook fix sees the next commit keep the e
     fixerText: 'Fixed the lint error.',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages[0]!, /^fix: count the issues \(#7\)$/);
-  assert.match(target.messages[1]!, /^fix: count the issues \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(target.messages[0]!).toMatch(/^fix: count the issues \(#7\)$/);
+  expect(target.messages[1]!).toMatch(/^fix: count the issues \(#7\)$/);
 });
 
 test('a fixer whose subject a commit-msg hook rejects commits again with the subject from the fix', async (t) => {
@@ -63,9 +60,9 @@ test('a fixer whose subject a commit-msg hook rejects commits again with the sub
     fixerText: ['commit: Bad subject', 'commit: fix: rename the counter'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages[1]!, /^Bad subject \(#7\)$/);
-  assert.match(target.messages[2]!, /^fix: rename the counter \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(target.messages[1]!).toMatch(/^Bad subject \(#7\)$/);
+  expect(target.messages[2]!).toMatch(/^fix: rename the counter \(#7\)$/);
 });
 
 test('a fixer whose commit fails in a hook gets the hook output and commits the fix', async (t) => {
@@ -74,9 +71,9 @@ test('a fixer whose commit fails in a hook gets the hook output and commits the 
     commits: [true, 'oxlint: x is never used', true],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
-  assert.match(target.prompts[3]!.prompt, /oxlint: x is never used/);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
+  expect(target.prompts[3]!.prompt).toMatch(/oxlint: x is never used/);
 });
 
 test('the worker hands the issue to a person once maxCommitFixes runs out on a commit that keeps failing in a hook', async (t) => {
@@ -85,11 +82,11 @@ test('the worker hands the issue to a person once maxCommitFixes runs out on a c
     commits: ['lint fails', 'lint fails'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /lint fails/);
-  assert.deepEqual(roles(target), ['implementer', 'fixer']);
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.equal((await target.state())?.commitFixes, 1);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/lint fails/);
+  expect(roles(target)).toStrictEqual(['implementer', 'fixer']);
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect((await target.state())?.commitFixes).toBe(1);
 });
 
 test('the worker reports an error without a commit fix when git itself refuses a commit', async (t) => {
@@ -97,10 +94,10 @@ test('the worker reports an error without a commit fix when git itself refuses a
     commits: [new Error('git add -A failed with code 128: index.lock exists')],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /index\.lock exists/);
-  assert.deepEqual(roles(target), ['implementer']);
-  assert.equal((await target.state())?.commitFixes ?? 0, 0);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/index\.lock exists/);
+  expect(roles(target)).toStrictEqual(['implementer']);
+  expect((await target.state())?.commitFixes ?? 0).toBe(0);
 });
 
 function onCommitFix(target: Harness, act: () => Promise<void>): void {
@@ -130,14 +127,11 @@ test('a user who stops a run now during the commit fix of the last allowed try g
     first.stopNow();
     throw new Error('The run stopped.');
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const { target, report } = await resumeAfterCommitFix(t, await first.state());
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target).slice(0, 2), ['implementer', 'fixer']);
-  assert.equal(
-    target.labels.some(({ label }) => label === 'status:needs-human'),
-    false,
-  );
+  expect(report.outcome).toBe('done');
+  expect(roles(target).slice(0, 2)).toStrictEqual(['implementer', 'fixer']);
+  expect(target.labels.some(({ label }) => label === 'status:needs-human')).toBe(false);
 });
 
 test('a user who interrupts the worker during the commit fix of the last allowed try gets the next run to run that commit fix before any hand-over', async (t) => {
@@ -150,16 +144,13 @@ test('a user who interrupts the worker during the commit fix of the last allowed
     started();
     await new Promise<never>(() => undefined);
   });
-  const kills = t.mock.method(process, 'kill', () => true);
+  const kills = vi.spyOn(process, 'kill').mockImplementation((() => true) as never);
   void first.run();
   await commitFix;
   stopChildren('SIGINT');
-  kills.mock.restore();
+  kills.mockRestore();
   const { target, report } = await resumeAfterCommitFix(t, await first.state());
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target).slice(0, 2), ['implementer', 'fixer']);
-  assert.equal(
-    target.labels.some(({ label }) => label === 'status:needs-human'),
-    false,
-  );
+  expect(report.outcome).toBe('done');
+  expect(roles(target).slice(0, 2)).toStrictEqual(['implementer', 'fixer']);
+  expect(target.labels.some(({ label }) => label === 'status:needs-human')).toBe(false);
 });

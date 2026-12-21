@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -47,16 +46,13 @@ esac
 
 test('a user who starts a run with an empty labels.ready sees a warning that every open issue can be claimed', async (t) => {
   const records = await startRun(t, '');
-  const warning = records.find((record) => record.kind === 'labels.ready.empty');
-  assert.ok(warning);
-  assert.match(String(warning.note), /every open issue can be claimed/);
+  const warning = records.find((record) => record.kind === 'labels.ready.empty')!;
+  expect(warning).toBeTruthy();
+  expect(String(warning.note)).toMatch(/every open issue can be claimed/);
 });
 
 test('a user who starts a run with labels.ready set sees no ready label warning', async (t) => {
   const records = await startRun(t, 'status:todo');
-  assert.ok(records.some((record) => record.kind === 'run.start'));
-  assert.equal(
-    records.some((record) => record.kind === 'labels.ready.empty'),
-    false,
-  );
+  expect(records.some((record) => record.kind === 'run.start')).toBeTruthy();
+  expect(records.some((record) => record.kind === 'labels.ready.empty')).toBe(false);
 });

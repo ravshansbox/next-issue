@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { Issue } from '../src/shared/github.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
@@ -36,41 +35,41 @@ async function closedRun(
 }
 
 function assertCleanedUp(target: Harness, reports: IssueReport[]): void {
-  assert.ok(reports.every((report) => report.outcome === 'skipped'));
-  assert.deepEqual(target.deleted, []);
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(target.comments, []);
-  assert.deepEqual(target.closed, []);
-  assert.deepEqual(target.landed, []);
-  assert.deepEqual(target.reverts, []);
-  assert.ok(
+  expect(reports.every((report) => report.outcome === 'skipped')).toBeTruthy();
+  expect(target.deleted).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.labels).toStrictEqual([]);
+  expect(target.comments).toStrictEqual([]);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
+  expect(
     !target.events.some((record) => record.kind === 'issue.end' || record.kind === 'issue.error'),
-  );
+  ).toBeTruthy();
 }
 
 test('a user who closes an issue that was handed over keeps its branches while the next run removes its state and worktree', async (t) => {
   const first = await harness(t, { commits: [false] });
-  assert.equal((await first.run()).outcome, 'needs-human');
+  expect((await first.run()).outcome).toBe('needs-human');
   const saved = await first.state();
-  assert.equal(saved?.handedOver, true);
+  expect(saved?.handedOver).toBe(true);
   const { target, reports, views } = await closedRun(t, saved);
   assertCleanedUp(target, reports);
-  assert.equal(await target.state(), undefined);
-  assert.equal(await target.context.ports.findWorktree(target.context.repo, 7, '7'), undefined);
+  expect(await target.state()).toBe(undefined);
+  expect(await target.context.ports.findWorktree(target.context.repo, 7, '7')).toBe(undefined);
   const before = views();
   await pendingIssues(target.context);
-  assert.equal(views(), before);
+  expect(views()).toBe(before);
 });
 
 test('a user who closes an issue whose hand-over came while it was closing keeps its branches while the next run removes its state', async (t) => {
   const first = await harness(t, { commits: [false] });
   await first.run();
   const saved = await first.state();
-  assert.notEqual(saved, undefined);
+  expect(saved).not.toBe(undefined);
   const { target, reports } = await closedRun(t, { ...saved!, closing: true, handedOver: true });
   assertCleanedUp(target, reports);
-  assert.equal(await target.state(), undefined);
+  expect(await target.state()).toBe(undefined);
 });
 
 test('a maintainer who commits locally after a hand-over and closes the issue keeps their commit on the issue branch', async (t) => {
@@ -94,17 +93,13 @@ test('a maintainer who commits locally after a hand-over and closes the issue ke
   });
 
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((issue) => issue.number),
-    [7],
-  );
+  expect(issues.map((issue) => issue.number)).toStrictEqual([7]);
   const report = await processIssue(target.context, issues[0]!);
-  assert.equal(report.outcome, 'skipped');
-  assert.equal(report.reason, 'closed');
-  assert.equal(await target.state(), undefined);
-  assert.equal(await git(repo.root, 'branch', '--list', '7', '--format=%(objectname)'), personHead);
-  assert.equal(
-    await git(repo.root, 'ls-remote', 'origin', 'refs/heads/7'),
+  expect(report.outcome).toBe('skipped');
+  expect(report.reason).toBe('closed');
+  expect(await target.state()).toBe(undefined);
+  expect(await git(repo.root, 'branch', '--list', '7', '--format=%(objectname)')).toBe(personHead);
+  expect(await git(repo.root, 'ls-remote', 'origin', 'refs/heads/7')).toBe(
     `${branchHead}\trefs/heads/7`,
   );
 });
@@ -124,47 +119,44 @@ test('a user who closes an issue whose worktree cannot be removed keeps it and s
   for (const issue of await pendingIssues(target.context)) {
     reports.push(await processIssue(target.context, issue));
   }
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['skipped'],
-  );
-  assert.equal(await target.state(), undefined);
-  assert.notEqual(await target.context.ports.findWorktree(target.context.repo, 7, '7'), undefined);
-  assert.equal(target.events.filter((record) => record.kind === 'worktree.kept').length, 1);
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['skipped']);
+  expect(await target.state()).toBe(undefined);
+  expect(await target.context.ports.findWorktree(target.context.repo, 7, '7')).not.toBe(undefined);
+  expect(target.events.filter((record) => record.kind === 'worktree.kept').length).toBe(1);
 });
 
 test('a user who closes an issue that a stop after the round left with its worktree keeps its branches while the next run removes its state and worktree', async (t) => {
   const first = await harness(t, { pressDuring: 'implementer' });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
-  assert.notEqual(saved, undefined);
+  expect(saved).not.toBe(undefined);
   const { target, reports } = await closedRun(t, saved);
   assertCleanedUp(target, reports);
-  assert.equal(await target.state(), undefined);
-  assert.equal(await target.context.ports.findWorktree(target.context.repo, 7, '7'), undefined);
+  expect(await target.state()).toBe(undefined);
+  expect(await target.context.ports.findWorktree(target.context.repo, 7, '7')).toBe(undefined);
 });
 
 test('a user who closes an issue just after a run lists it as open gets the run to skip it as closed with no label, comment or agent', async (t) => {
   const target = await harness(t, { closed: [ISSUE] });
   const report = await target.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.equal(report.reason, 'closed');
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(target.comments, []);
-  assert.deepEqual(target.closed, []);
+  expect(report.outcome).toBe('skipped');
+  expect(report.reason).toBe('closed');
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.labels).toStrictEqual([]);
+  expect(target.comments).toStrictEqual([]);
+  expect(target.closed).toStrictEqual([]);
 });
 
 test('a user who closes a stopped issue just after a run lists it as open keeps its branches while the run removes its state and worktree', async (t) => {
   const first = await harness(t, { pressDuring: 'implementer' });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const target = await harness(t, { saved, closed: [ISSUE], disputes: ['7-dispute-1'] });
   const report = await target.run();
   assertCleanedUp(target, [report]);
-  assert.equal(report.reason, 'closed');
-  assert.equal(await target.state(), undefined);
-  assert.equal(await target.context.ports.findWorktree(target.context.repo, 7, '7'), undefined);
+  expect(report.reason).toBe('closed');
+  expect(await target.state()).toBe(undefined);
+  expect(await target.context.ports.findWorktree(target.context.repo, 7, '7')).toBe(undefined);
 });
 
 test('a person who closes an issue halted on a checks error gets the next run to log land.released with the reason closed and land another issue', async (t) => {
@@ -172,32 +164,32 @@ test('a person who closes an issue halted on a checks error gets the next run to
   first.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
   };
-  assert.equal((await first.run()).reason, 'checks error');
+  expect((await first.run()).reason).toBe('checks error');
   const { target } = await closedRun(t, await first.state());
-  assert.ok(
+  expect(
     target.events.some(
       (record) =>
         record['kind'] === 'land.released' &&
         record['issue'] === 7 &&
         record['reason'] === 'closed',
     ),
-  );
+  ).toBeTruthy();
   const other = await harness(t, {
     root: target.context.repo.root,
     issue: { ...ISSUE, number: 8 },
   });
-  assert.equal((await other.run()).outcome, 'done');
-  assert.equal(other.landed.length, 1);
+  expect((await other.run()).outcome).toBe('done');
+  expect(other.landed.length).toBe(1);
 });
 
 test('a person who closes an issue that is not halted gets the next run to log no land.released', async (t) => {
   const first = await harness(t, { commits: [false] });
   await first.run();
   const { target } = await closedRun(t, await first.state());
-  assert.ok(!target.events.some((record) => record['kind'] === 'land.released'));
+  expect(!target.events.some((record) => record['kind'] === 'land.released')).toBeTruthy();
 });
 
 test('a person who closes a halted issue with nothing on the base gets the next run to log no land.released', async (t) => {
   const { target } = await closedRun(t, { ...newState(7, '7'), halted: true });
-  assert.ok(!target.events.some((record) => record['kind'] === 'land.released'));
+  expect(!target.events.some((record) => record['kind'] === 'land.released')).toBeTruthy();
 });

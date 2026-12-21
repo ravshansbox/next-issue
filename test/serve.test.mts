@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs, { closeSync, existsSync, openSync, statSync } from 'node:fs';
@@ -8,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { createServer as createHttpServer } from 'node:http';
 import { createConnection, Server } from 'node:net';
 import { dirname, join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, vi, type TestContext, test } from 'vitest';
 import { killChildren, onStop } from '../src/shared/children.mts';
 import type { Clock } from '../src/shared/durations.mts';
 import { hasCode } from '../src/shared/errors.mts';
@@ -45,11 +44,11 @@ test('a client that connects gets the worker version and the runs', async (t) =>
   const fake = fakeRuns();
   const { socketPath } = await worker(t, fake);
   const client = await connect(t, socketPath);
-  assert.deepEqual(await client.next((value) => value.type === 'hello'), {
+  expect(await client.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.0.0',
   });
-  assert.deepEqual(await client.next(runsOf), { type: 'runs', runs: {} });
+  expect(await client.next(runsOf)).toStrictEqual({ type: 'runs', runs: {} });
 });
 
 for (const folder of ['My Проекты app', 'a#b?c:d']) {
@@ -57,30 +56,35 @@ for (const folder of ['My Проекты app', 'a#b?c:d']) {
     const fake = fakeRuns();
     const { socketPath } = await worker(t, fake, '2.0.0', folder);
     const client = await connect(t, socketPath);
-    assert.deepEqual(await client.next(runsOf), { type: 'runs', runs: {} });
+    expect(await client.next(runsOf)).toStrictEqual({ type: 'runs', runs: {} });
   });
 }
 
 test('a user who starts the worker is the only user who can open its socket file', async (t) => {
   const { socketPath } = await worker(t, fakeRuns());
-  assert.equal((await stat(socketPath)).mode & 0o777, 0o600);
+  expect((await stat(socketPath)).mode & 0o777).toBe(0o600);
 });
 
 test('a worker that starts under an open umask never leaves its socket file open to others', async (t) => {
   const before = process.umask(0);
-  t.after(() => process.umask(before));
+  t.onTestFinished(async () => {
+    await process.umask(before);
+  });
   const modes: number[] = [];
   const listen = Server.prototype.listen;
-  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+  vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+    this: Server,
+    ...args: unknown[]
+  ) {
     const result = listen.apply(this, args as Parameters<typeof listen>);
     if (typeof args[0] === 'string') {
       modes.push(statSync(args[0]).mode & 0o777);
     }
     return result;
-  });
+  } as never);
   await worker(t, fakeRuns());
-  assert.deepEqual(modes, [0o600]);
-  assert.equal(process.umask(0), 0);
+  expect(modes).toStrictEqual([0o600]);
+  expect(process.umask(0)).toBe(0);
 });
 
 test('a client that starts a run sees the run going in every client', async (t) => {
@@ -91,7 +95,7 @@ test('a client that starts a run sees the run going in every client', async (t) 
   await watcher.next(runsOf);
   starter.send({ type: 'start', root: '/repo' });
   await watcher.next((value) => value.type === 'runs' && value.runs['/repo']?.status === 'running');
-  assert.equal(fake.calls[0]!.root, '/repo');
+  expect(fake.calls[0]!.root).toBe('/repo');
   fake.finish();
   await watcher.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.status === 'finished',
@@ -105,8 +109,8 @@ test('a client that starts a second run in the same repository gets the going ru
   client.send({ type: 'start', root: '/repo' });
   client.send({ type: 'start', root: '/repo', id: 'again' });
   const answer = await client.next((value) => value.type === 'runs' && value.id === 'again');
-  assert.equal(answer.type === 'runs' && answer.runs['/repo']?.status, 'running');
-  assert.equal(fake.calls.length, 1);
+  expect(answer.type === 'runs' && answer.runs['/repo']?.status).toBe('running');
+  expect(fake.calls.length).toBe(1);
 });
 
 test('a client that starts a run with --hunt on gets a run that hunts and watches', async (t) => {
@@ -115,8 +119,8 @@ test('a client that starts a run with --hunt on gets a run that hunts and watche
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--hunt', 'on'] });
   await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
-  assert.equal(fake.calls[0]!.args.hunt, true);
-  assert.equal(fake.calls[0]!.args.watch, true);
+  expect(fake.calls[0]!.args.hunt).toBe(true);
+  expect(fake.calls[0]!.args.watch).toBe(true);
 });
 
 test('a client sees in the progress of each run whether it watches for new issues', async (t) => {
@@ -131,7 +135,7 @@ test('a client sees in the progress of each run whether it watches for new issue
     const runs = await client.next(
       (value) => value.type === 'runs' && value.runs['/repo'] !== undefined,
     );
-    assert.equal(runs.type === 'runs' && runs.runs['/repo']!.watching, watching);
+    expect(runs.type === 'runs' && runs.runs['/repo']!.watching).toBe(watching);
   }
 });
 
@@ -145,18 +149,18 @@ test('a client that switches hunting off and on during a run with --hunt sees th
   client.send({ type: 'start', root: '/repo', args: ['--hunt', 'on'] });
   await client.next(huntingIs(true));
   const controls = fake.controls();
-  assert.equal(controls.hunting?.on(), true);
+  expect(controls.hunting?.on()).toBe(true);
   client.send({ type: 'hunt', root: '/repo', on: false });
   const off = await client.next(huntingIs(false));
-  assert.equal(controls.hunting?.on(), false);
-  assert.equal(off.type === 'runs' && off.runs['/repo']!.status, 'running');
+  expect(controls.hunting?.on()).toBe(false);
+  expect(off.type === 'runs' && off.runs['/repo']!.status).toBe('running');
   const changed = controls.hunting!.changed();
   client.send({ type: 'hunt', root: '/repo', on: true });
   await client.next(huntingIs(true));
-  assert.equal(changed.aborted, true);
-  assert.equal(controls.hunting?.on(), true);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(controls.interrupts.afterIssue(), false);
+  expect(changed.aborted).toBe(true);
+  expect(controls.hunting?.on()).toBe(true);
+  expect(fake.calls.length).toBe(1);
+  expect(controls.interrupts.afterIssue()).toBe(false);
 });
 
 test('a client that starts a run with --watch alone sees hunting off, and can switch it on', async (t) => {
@@ -165,10 +169,10 @@ test('a client that starts a run with --watch alone sees hunting off, and can sw
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
   await client.next(huntingIs(false));
-  assert.equal(fake.controls().hunting?.on(), false);
+  expect(fake.controls().hunting?.on()).toBe(false);
   client.send({ type: 'hunt', root: '/repo', on: true });
   await client.next(huntingIs(true));
-  assert.equal(fake.controls().hunting?.on(), true);
+  expect(fake.controls().hunting?.on()).toBe(true);
 });
 
 test('a client that switches hunting on for a run that does not watch sees the run watch and hunt, with no restart', async (t) => {
@@ -179,10 +183,10 @@ test('a client that switches hunting on for a run that does not watch sees the r
   await client.next(huntingIs(false));
   client.send({ type: 'hunt', root: '/repo', on: true });
   const on = await client.next(huntingIs(true));
-  assert.equal(on.type === 'runs' && on.runs['/repo']!.watching, true);
-  assert.equal(fake.controls().hunting?.on(), true);
-  assert.equal(fake.controls().watching?.on(), true);
-  assert.equal(fake.calls.length, 1);
+  expect(on.type === 'runs' && on.runs['/repo']!.watching).toBe(true);
+  expect(fake.controls().hunting?.on()).toBe(true);
+  expect(fake.controls().watching?.on()).toBe(true);
+  expect(fake.calls.length).toBe(1);
 });
 
 const watchingIs = (on: boolean) => (value: WorkerMessage) =>
@@ -194,20 +198,20 @@ test('a client that starts a run with --watch off gets a run that neither watche
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'off'] });
   const started = await client.next(watchingIs(false));
-  assert.equal(started.type === 'runs' && started.runs['/repo']!.hunting, false);
+  expect(started.type === 'runs' && started.runs['/repo']!.hunting).toBe(false);
   const controls = fake.controls();
-  assert.equal(controls.watching?.on(), false);
+  expect(controls.watching?.on()).toBe(false);
   client.send({ type: 'watch', root: '/repo', on: true });
   const on = await client.next(watchingIs(true));
-  assert.equal(controls.watching?.on(), true);
-  assert.equal(on.type === 'runs' && on.runs['/repo']!.status, 'running');
+  expect(controls.watching?.on()).toBe(true);
+  expect(on.type === 'runs' && on.runs['/repo']!.status).toBe('running');
   const changed = controls.watching!.changed();
   client.send({ type: 'watch', root: '/repo', on: false });
   await client.next(watchingIs(false));
-  assert.equal(changed.aborted, true);
-  assert.equal(controls.watching?.on(), false);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(controls.interrupts.afterIssue(), false);
+  expect(changed.aborted).toBe(true);
+  expect(controls.watching?.on()).toBe(false);
+  expect(fake.calls.length).toBe(1);
+  expect(controls.interrupts.afterIssue()).toBe(false);
 });
 
 test('a client that switches watching off for a run that hunts sees hunting turn off too', async (t) => {
@@ -218,9 +222,9 @@ test('a client that switches watching off for a run that hunts sees hunting turn
   await client.next(huntingIs(true));
   client.send({ type: 'watch', root: '/repo', on: false });
   const off = await client.next(watchingIs(false));
-  assert.equal(off.type === 'runs' && off.runs['/repo']!.hunting, false);
-  assert.equal(fake.controls().hunting?.on(), false);
-  assert.equal(fake.controls().watching?.on(), false);
+  expect(off.type === 'runs' && off.runs['/repo']!.hunting).toBe(false);
+  expect(fake.controls().hunting?.on()).toBe(false);
+  expect(fake.controls().watching?.on()).toBe(false);
 });
 
 test('a client that switches watching with no run going gets an error and no run starts', async (t) => {
@@ -228,12 +232,12 @@ test('a client that switches watching with no run going gets an error and no run
   const { socketPath } = await worker(t, fake);
   const client = await connect(t, socketPath);
   client.send({ type: 'watch', root: '/repo', on: true });
-  assert.deepEqual(await client.next((value) => value.type === 'error'), {
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual({
     type: 'error',
     root: '/repo',
     message: 'no run is going in this repository',
   });
-  assert.equal(fake.calls.length, 0);
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a client whose requests carry an id gets each refusal back with the id of the request it answers', async (t) => {
@@ -247,7 +251,7 @@ test('a client whose requests carry an id gets each refusal back with the id of 
   for (let count = 0; count < 3; count += 1) {
     errors.push(await client.next((value) => value.type === 'error'));
   }
-  assert.deepEqual(errors, [
+  expect(errors).toStrictEqual([
     { type: 'error', root: '/repo', message: 'no run is going in this repository', id: 'hunt-1' },
     { type: 'error', root: '/repo', message: 'Unknown argument: `--once`', id: 'start-1' },
     { type: 'error', root: '/repo', message: '`stop` does not take `--after later`', id: 'stop-1' },
@@ -273,13 +277,13 @@ test('a client that starts a run with a command or a flag that start does not ta
     [['--merge'], 'Unknown argument: `--merge`'],
   ] as const) {
     client.send({ type: 'start', root: '/repo', args: [...args] });
-    assert.deepEqual(await client.next((value) => value.type === 'error'), {
+    expect(await client.next((value) => value.type === 'error')).toStrictEqual({
       type: 'error',
       root: '/repo',
       message,
     });
   }
-  assert.equal(fake.calls.length, 0);
+  expect(fake.calls.length).toBe(0);
 });
 
 async function startedRun(t: TestContext, fake = fakeRuns()) {
@@ -311,9 +315,9 @@ test('a client that stops a run with no point sees it claim nothing new, finish 
   const asleep = controls.interrupts.sleep(60_000);
   client.send({ type: 'stop', root: '/repo' });
   await client.next(stopping);
-  assert.equal(controls.interrupts.afterIssue(), true);
-  assert.equal(controls.interrupts.afterRound(), false);
-  assert.equal(await asleep, false);
+  expect(controls.interrupts.afterIssue()).toBe(true);
+  expect(controls.interrupts.afterRound()).toBe(false);
+  expect(await asleep).toBe(false);
   fake.finish();
   await client.next(stoppedRun);
 });
@@ -331,8 +335,8 @@ test('a client that stops a run whose read of the open issues then fails sees th
   const ended = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.status !== 'stopping',
   );
-  assert.equal(ended.type === 'runs' && ended.runs['/repo']?.status, 'failed');
-  assert.equal(ended.type === 'runs' && ended.runs['/repo']?.error, 'gh failed');
+  expect(ended.type === 'runs' && ended.runs['/repo']?.status).toBe('failed');
+  expect(ended.type === 'runs' && ended.runs['/repo']?.error).toBe('gh failed');
 });
 
 test('a client that stops a run after the round sees each issue stop after its round and the run end as stopped', async (t) => {
@@ -340,8 +344,8 @@ test('a client that stops a run after the round sees each issue stop after its r
   const controls = fake.controls();
   client.send({ type: 'stop', root: '/repo', after: 'round' });
   await client.next(stopping);
-  assert.equal(controls.interrupts.afterIssue(), true);
-  assert.equal(controls.interrupts.afterRound(), true);
+  expect(controls.interrupts.afterIssue()).toBe(true);
+  expect(controls.interrupts.afterRound()).toBe(true);
   fake.finish();
   await client.next(stoppedRun);
 });
@@ -351,16 +355,16 @@ test('a client that asks for an earlier stop point gets it, and a later one chan
   const controls = fake.controls();
   client.send({ type: 'stop', root: '/repo', after: 'issue' });
   await client.next(stopping);
-  assert.equal(controls.interrupts.afterRound(), false);
+  expect(controls.interrupts.afterRound()).toBe(false);
   client.send({ type: 'stop', root: '/repo', after: 'round' });
   for (let left = 100; left > 0 && !controls.interrupts.afterRound(); left -= 1) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  assert.equal(controls.interrupts.afterRound(), true);
+  expect(controls.interrupts.afterRound()).toBe(true);
   client.send({ type: 'stop', root: '/repo', after: 'issue' });
   client.send({ type: 'stop', root: '/repo' });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(controls.interrupts.afterRound(), true);
+  expect(controls.interrupts.afterRound()).toBe(true);
 });
 
 test('a client that stops a run now sees its agents and commands stop at once while the worker keeps answering', async (t) => {
@@ -385,11 +389,11 @@ test('a client that stops a run now sees its agents and commands stop at once wh
   const { client, socketPath } = await startedRun(t, { ...fake, runRepo });
   client.send({ type: 'stop', root: '/repo', after: 'now' });
   await client.next(stopping);
-  assert.notEqual((await command!).code, 0);
-  assert.equal(agentStopped, true);
-  assert.equal(await later, 'The run stopped.');
-  assert.equal(fake.controls().interrupts.afterRound(), true);
-  assert.equal((await outside).code, 0);
+  expect((await command!).code).not.toBe(0);
+  expect(agentStopped).toBe(true);
+  expect(await later).toBe('The run stopped.');
+  expect(fake.controls().interrupts.afterRound()).toBe(true);
+  expect((await outside).code).toBe(0);
   const another = await connect(t, socketPath);
   await another.next((value) => value.type === 'hello');
   fake.finish();
@@ -399,12 +403,12 @@ test('a client that stops a run now sees its agents and commands stop at once wh
 test('a client that stops a run with an unknown point gets an error and the run goes on', async (t) => {
   const { fake, client } = await startedRun(t);
   client.send({ type: 'stop', root: '/repo', after: 'tool' } as never);
-  assert.deepEqual(await client.next((value) => value.type === 'error'), {
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual({
     type: 'error',
     root: '/repo',
     message: '`stop` does not take `--after tool`',
   });
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
 });
 
 test('a client that sends start, stop or hunt for another repository gets an error and no run starts or stops', async (t) => {
@@ -419,14 +423,14 @@ test('a client that sends start, stop or hunt for another repository gets an err
     { type: 'hunt', root: '/other', on: true },
   ] as const) {
     client.send(value);
-    assert.deepEqual(await client.next((reply) => reply.type === 'error'), {
+    expect(await client.next((reply) => reply.type === 'error')).toStrictEqual({
       type: 'error',
       root: value.root,
       message: 'the worker serves /repo only',
     });
   }
-  assert.equal(fake.calls.length, 1);
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
+  expect(fake.calls.length).toBe(1);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
 });
 
 test('a client that sends a malformed message gets no reply, no run starts and the worker keeps answering', async (t) => {
@@ -453,10 +457,10 @@ test('a client that sends a malformed message gets no reply, no run starts and t
     client.send(value as never);
   }
   client.send(AFTER);
-  assert.deepEqual(await client.next((value) => value.type === 'error'), AFTER_ERROR);
-  assert.equal(fake.calls.length, 0);
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual(AFTER_ERROR);
+  expect(fake.calls.length).toBe(0);
   const another = await connect(t, socketPath);
-  assert.deepEqual(await another.next(runsOf), { type: 'runs', runs: {} });
+  expect(await another.next(runsOf)).toStrictEqual({ type: 'runs', runs: {} });
 });
 
 test('a client that asks for the questions or the upcoming issues gets no reply, as for any unknown message, and the worker keeps answering', async (t) => {
@@ -466,10 +470,9 @@ test('a client that asks for the questions or the upcoming issues gets no reply,
     client.send({ type, root: '/repo' } as never);
   }
   client.send(AFTER);
-  assert.deepEqual(
+  expect(
     await client.next((value) => value.type !== 'hello' && value.type !== 'runs'),
-    AFTER_ERROR,
-  );
+  ).toStrictEqual(AFTER_ERROR);
 });
 
 async function sendMalformedFrame(socketPath: string): Promise<void> {
@@ -494,8 +497,8 @@ test('a client that sends a malformed frame loses its connection while the worke
   await new Promise((resolve) => setTimeout(resolve, 50));
   const another = await connect(t, socketPath);
   const runs = await another.next(runsOf);
-  assert.equal(runs.type === 'runs' && runs.runs['/repo']?.status, 'running');
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
+  expect(runs.type === 'runs' && runs.runs['/repo']?.status).toBe('running');
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
 });
 
 test('a client that sends a hello with no version or a version that is not a string gets an error that names the version', async (t) => {
@@ -504,7 +507,7 @@ test('a client that sends a hello with no version or a version that is not a str
   for (const hello of [{ type: 'hello' }, { type: 'hello', version: 5 }]) {
     client.send(hello as never);
     const reply = await client.next((value) => value.type === 'error');
-    assert.deepEqual(reply, {
+    expect(reply).toStrictEqual({
       type: 'error',
       root: '/repo',
       message: 'a hello message needs its version as a string',
@@ -515,7 +518,7 @@ test('a client that sends a hello with no version or a version that is not a str
 test('a second worker does not start while the first one holds the lock', async (t) => {
   const fake = fakeRuns();
   const { socketPath, lockPath } = await worker(t, fake);
-  assert.equal(
+  expect(
     await startWorker({
       root: '/repo',
       socketPath,
@@ -524,8 +527,7 @@ test('a second worker does not start while the first one holds the lock', async 
       runRepo: fake.runRepo,
       lockWaitMs: 0,
     }),
-    undefined,
-  );
+  ).toBe(undefined);
 });
 
 test('a worker takes over a lock that holds only the process id of a live process', async (t) => {
@@ -533,18 +535,22 @@ test('a worker takes over a lock that holds only the process id of a live proces
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
   const other = spawn('sleep', ['30']);
-  t.after(() => other.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await other.kill('SIGKILL');
+  });
   await writeFile(lockPath, `${other.pid}\n`);
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     lockWaitMs: 0,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   await connect(t, socketPath);
 });
 
@@ -554,37 +560,39 @@ test('a worker started while the last one closes takes the lock once it is relea
   const lockPath = join(dir, 'w.lock');
   await writeFile(lockPath, `${process.pid} ${await processStart(process.pid)}\n`);
   setTimeout(() => void rm(lockPath, { force: true }), 100);
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   await connect(t, socketPath);
 });
 
 test('a worker that no client connects to closes and removes its socket and lock', async () => {
   const dir = await tempDir();
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath: join(dir, 'w.sock'),
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     idleMs: 50,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   await started.closed;
-  assert.deepEqual(await readdir(dir), []);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker that no client connects to writes worker.exit with reason idle and code 0 when it closes', async () => {
   const dir = await tempDir();
   let log = '';
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath: join(dir, 'w.sock'),
     lockPath: join(dir, 'w.lock'),
@@ -592,55 +600,54 @@ test('a worker that no client connects to writes worker.exit with reason idle an
     runRepo: fakeRuns().runRepo,
     idleMs: 50,
     log: (text) => (log += text),
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   await started.closed;
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=idle code=0\n$/m);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=idle code=0\n$/m);
 });
 
 test('a worker that closes for a newer client writes worker.exit with reason upgrade, code 0 and the newer version', async (t) => {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
   let log = '';
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     log: (text) => (log += text),
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   const client = await connect(t, socketPath);
   client.send({ type: 'hello', version: '2.1.0' });
   await started.closed;
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=upgrade code=0 to=2\.1\.0\n$/m);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=upgrade code=0 to=2\.1\.0\n$/m);
 });
 
 test('a client that sends an HTTP request to the worker gets 426 Upgrade Required and no next-issue answer', async (t) => {
   const { socketPath } = await worker(t, fakeRuns());
-  assert.deepEqual(await http(socketPath, 'GET'), { status: 426, body: 'Upgrade Required' });
-  assert.deepEqual(
+  expect(await http(socketPath, 'GET')).toStrictEqual({ status: 426, body: 'Upgrade Required' });
+  expect(
     await http(socketPath, 'POST', JSON.stringify({ type: 'start', root: '/repo' })),
-    {
-      status: 426,
-      body: 'Upgrade Required',
-    },
-  );
+  ).toStrictEqual({
+    status: 426,
+    body: 'Upgrade Required',
+  });
 });
 
 test('a worker that gets HTTP requests and no client connection closes after the idle time', async () => {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     idleMs: 200,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   let closed = false;
   void started.closed.then(() => {
     closed = true;
@@ -649,8 +656,8 @@ test('a worker that gets HTTP requests and no client connection closes after the
     await http(socketPath, 'GET').catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  assert.equal(closed, true);
-  assert.deepEqual(await readdir(dir), []);
+  expect(closed).toBe(true);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker takes over the lock and the socket file that a dead worker left', async (t) => {
@@ -659,15 +666,17 @@ test('a worker takes over the lock and the socket file that a dead worker left',
   const lockPath = join(dir, 'w.lock');
   await writeFile(lockPath, '999999999\n');
   await writeFile(socketPath, '');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   await connect(t, socketPath);
 });
 
@@ -688,11 +697,11 @@ async function startTogetherInProcess(
       }),
     ),
   );
-  t.after(() =>
-    Promise.all(
+  t.onTestFinished(async () => {
+    await Promise.all(
       results.map((result) => (result.status === 'fulfilled' ? result.value?.close() : undefined)),
-    ),
-  );
+    );
+  });
   return results;
 }
 
@@ -712,14 +721,14 @@ test('workers that start together while a dead worker left its lock end with one
   const dir = await tempDir();
   await writeFile(join(dir, 'w.lock'), '999999999 Thu Jan  1 00:00:00 1970\n');
   const results = await startTogetherInProcess(t, dir, 8);
-  assert.deepEqual(outcomes(results), [...Array(7).fill('refused'), 'started']);
+  expect(outcomes(results)).toStrictEqual([...Array(7).fill('refused'), 'started']);
   await connect(t, join(dir, 'w.sock'));
 });
 
 test('workers that start together with no lock file end with one worker that listens', async (t) => {
   const dir = await tempDir();
   const results = await startTogetherInProcess(t, dir, 8);
-  assert.deepEqual(outcomes(results), [...Array(7).fill('refused'), 'started']);
+  expect(outcomes(results)).toStrictEqual([...Array(7).fill('refused'), 'started']);
   await connect(t, join(dir, 'w.sock'));
 });
 
@@ -737,31 +746,33 @@ test('a worker that reads the lock file while another worker takes the lock neve
     }
     await taking;
   }
-  assert.equal(seen.has(''), false);
+  expect(seen.has('')).toBe(false);
 });
 
 test('a worker that closes leaves the socket and lock files that another worker owns', async (t) => {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   const other = spawn('sleep', ['30']);
-  t.after(() => other.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await other.kill('SIGKILL');
+  });
   const otherLock = `${other.pid} ${await processStart(other.pid!)}\n`;
   await rm(lockPath);
   await writeFile(lockPath, otherLock);
   await rm(socketPath);
   await writeFile(socketPath, '');
   await started.close();
-  assert.equal(await readFile(lockPath, 'utf8'), otherLock);
-  assert.ok(await stat(socketPath));
+  expect(await readFile(lockPath, 'utf8')).toBe(otherLock);
+  expect(await stat(socketPath)).toBeTruthy();
 });
 
 function exists(code: string): Error {
@@ -770,11 +781,15 @@ function exists(code: string): Error {
 
 async function withFs(t: TestContext, mocks: Record<string, (...args: never[]) => unknown>) {
   for (const [name, implementation] of Object.entries(mocks)) {
-    t.mock.method(fsPromises, name as keyof typeof fsPromises, implementation as never);
+    const spied = vi.spyOn(
+      fsPromises as unknown as Record<string, (...args: never[]) => unknown>,
+      name,
+    );
+    spied.mockImplementation(implementation);
   }
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
     syncBuiltinESMExports();
   });
 }
@@ -803,8 +818,8 @@ test('a worker that breaks a stale lock keeps the lock file that another worker 
       return file ?? Promise.reject(exists('ENOENT'));
     },
   });
-  assert.equal(await lock(lockPath, 0), undefined);
-  assert.equal(await readFile(lockPath, 'utf8'), otherLock);
+  expect(await lock(lockPath, 0)).toBe(undefined);
+  expect(await readFile(lockPath, 'utf8')).toBe(otherLock);
 });
 
 test('a worker whose break file link fails keeps the break file that another worker takes after it finds none', async (t) => {
@@ -843,9 +858,9 @@ test('a worker whose break file link fails keeps the break file that another wor
   });
   const taking = lock(lockPath, 5000);
   await heldTwice;
-  assert.equal(await readFile(breakPath, 'utf8').catch(() => 'missing'), otherBreak);
+  expect(await readFile(breakPath, 'utf8').catch(() => 'missing')).toBe(otherBreak);
   await rm(breakPath);
-  assert.ok(await taking);
+  expect(await taking).toBeTruthy();
 });
 
 test('a worker takes over an empty lock file that a worker which crashed while writing it left', async () => {
@@ -854,23 +869,19 @@ test('a worker takes over an empty lock file that a worker which crashed while w
   const taking = lock(lockPath, 0);
   const timeout = new Promise((resolve) => setTimeout(resolve, 2000, 'still waiting'));
   const result = await Promise.race([taking, timeout]);
-  assert.notEqual(result, 'still waiting');
-  assert.ok(result);
-  assert.equal(
-    await readFile(lockPath, 'utf8'),
+  expect(result).not.toBe('still waiting');
+  expect(result).toBeTruthy();
+  expect(await readFile(lockPath, 'utf8')).toBe(
     `${process.pid} ${await processStart(process.pid)}\n`,
   );
 });
 
 test('a worker that cannot read its own start time gets an error and leaves no lock file', async () => {
   const lockPath = join(await tempDir(), 'w.lock');
-  await assert.rejects(
-    lock(lockPath, 0, async () => undefined),
-    {
-      message: 'cannot read the start time of this process',
-    },
+  await expect(lock(lockPath, 0, async () => undefined)).rejects.toThrow(
+    expect.objectContaining({ message: 'cannot read the start time of this process' }),
   );
-  await assert.rejects(stat(lockPath), { code: 'ENOENT' });
+  await expect(stat(lockPath)).rejects.toThrow(expect.objectContaining({ code: 'ENOENT' }));
 });
 
 test('a worker takes over the lock when its process id now belongs to a process that is not a worker', async (t) => {
@@ -878,18 +889,22 @@ test('a worker takes over the lock when its process id now belongs to a process 
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
   const other = spawn('sleep', ['30']);
-  t.after(() => other.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await other.kill('SIGKILL');
+  });
   await writeFile(lockPath, `${other.pid} Thu Jan  1 00:00:00 1970\n`);
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     lockWaitMs: 0,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   await connect(t, socketPath);
 });
 
@@ -913,7 +928,9 @@ async function startTogether(t: TestContext, dir: string, count: number): Promis
     const child = spawn(process.execPath, ['--input-type=module', '-e', inner], {
       stdio: ['pipe', 'pipe', 'inherit'],
     });
-    t.after(() => child.kill('SIGKILL'));
+    t.onTestFinished(async () => {
+      await child.kill('SIGKILL');
+    });
     let output = '';
     child.stdout.setEncoding('utf8');
     const ready = new Promise<void>((resolve) =>
@@ -948,9 +965,9 @@ test('two workers that start together in one repository, with or without a stale
       await writeFile(join(dir, 'w.lock'), '999999999 Thu Jan  1 00:00:00 1970\n');
     }
     const results = await startTogether(t, dir, 2);
-    assert.deepEqual(results.sort(), ['refused', 'serving'], `stale lock: ${stale}`);
+    expect(results.sort(), `stale lock: ${stale}`).toStrictEqual(['refused', 'serving']);
     const client = await connect(t, join(dir, 'w.sock'));
-    assert.deepEqual(await client.next(runsOf), { type: 'runs', runs: {} });
+    expect(await client.next(runsOf)).toStrictEqual({ type: 'runs', runs: {} });
   }
 });
 
@@ -958,26 +975,28 @@ test('a worker that closes leaves a lock file that another worker in the same pr
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     idleMs: 50,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   await writeFile(join(dir, 'other.lock'), `${process.pid} ${await processStart(process.pid)}\n`);
   await rename(join(dir, 'other.lock'), lockPath);
   await started.closed;
-  assert.deepEqual(await readdir(dir), ['w.lock']);
+  expect(await readdir(dir)).toStrictEqual(['w.lock']);
 });
 
 async function spawnWorker(t: TestContext, script: string) {
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   let output = '';
   await new Promise<void>((resolve) => {
@@ -1011,7 +1030,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     await rename(join(dir, 'other.lock'), lockPath);
     child.kill(signal);
     await exited;
-    assert.deepEqual((await readdir(dir)).sort(), ['worker.lock', 'worker.sock']);
+    expect((await readdir(dir)).sort()).toStrictEqual(['worker.lock', 'worker.sock']);
   });
 }
 
@@ -1022,8 +1041,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     const { child, exited, output } = await servingWorker(t, await tempDir());
     child.kill(signal);
     await exited;
-    assert.match(
-      output(),
+    expect(output()).toMatch(
       new RegExp(
         `^\\d\\d:\\d\\d:\\d\\d worker\\.exit reason=${signal} code=${SIGNAL_CODES[signal]}\n$`,
         'm',
@@ -1060,7 +1078,7 @@ async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number)
   while (pid === 0) {
     pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
   }
-  t.after(() => {
+  t.onTestFinished(() => {
     try {
       process.kill(-pid, 'SIGKILL');
     } catch (error) {
@@ -1093,20 +1111,19 @@ async function crashWithStubbornCommand(t: TestContext, crash: string) {
 
 test('a worker that throws an uncaught error while a command runs kills the command, prints the error, removes its lock and socket files and exits with code 1', async (t) => {
   const result = await crashWithStubbornCommand(t, "throw new Error('worker boom');");
-  assert.equal(result.code, 1);
-  assert.equal(result.commandAlive, false);
-  assert.equal(result.lockLeft, false);
-  assert.equal(result.socketLeft, false);
-  assert.match(result.output, /worker boom/);
+  expect(result.code).toBe(1);
+  expect(result.commandAlive).toBe(false);
+  expect(result.lockLeft).toBe(false);
+  expect(result.socketLeft).toBe(false);
+  expect(result.output).toMatch(/worker boom/);
 });
 
 test('a worker that crashes writes worker.exit with reason crash, code 1 and the error, then the stack on the lines below', async (t) => {
   const result = await crashWithStubbornCommand(t, "throw new Error('worker boom');");
-  assert.match(
-    result.output,
+  expect(result.output).toMatch(
     /^\d\d:\d\d:\d\d worker\.exit reason=crash code=1 error=worker boom\nError: worker boom\n {4}at /m,
   );
-  assert.doesNotMatch(result.output, /worker crashed/);
+  expect(result.output).not.toMatch(/worker crashed/);
 });
 
 test('a worker that leaves a promise rejection unhandled while a command runs kills the command, prints the error, removes its lock and socket files and exits with code 1', async (t) => {
@@ -1114,11 +1131,11 @@ test('a worker that leaves a promise rejection unhandled while a command runs ki
     t,
     "void Promise.reject(new Error('worker boom'));",
   );
-  assert.equal(result.code, 1);
-  assert.equal(result.commandAlive, false);
-  assert.equal(result.lockLeft, false);
-  assert.equal(result.socketLeft, false);
-  assert.match(result.output, /worker boom/);
+  expect(result.code).toBe(1);
+  expect(result.commandAlive).toBe(false);
+  expect(result.lockLeft).toBe(false);
+  expect(result.socketLeft).toBe(false);
+  expect(result.output).toMatch(/worker boom/);
 });
 
 const AGENTS = new URL('../src/worker/agents.mts', import.meta.url).href;
@@ -1151,7 +1168,7 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
   while (pid === 0) {
     pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
   }
-  t.after(() => {
+  t.onTestFinished(() => {
     try {
       process.kill(-pid, 'SIGKILL');
     } catch (error) {
@@ -1161,12 +1178,12 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
     }
   });
   child.kill('SIGUSR2');
-  assert.equal(await exited, 1);
+  expect(await exited).toBe(1);
   const deadline = Date.now() + 2000;
   while (alive(pid) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(alive(pid), false);
+  expect(alive(pid)).toBe(false);
 });
 
 test('a worker whose server emits an error after it listens writes worker.error with the error to its log, keeps its command running and still takes connections', async (t) => {
@@ -1179,11 +1196,11 @@ test('a worker whose server emits an error after it listens writes worker.error 
   while (!/worker\.(error|exit)/.test(output()) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.match(output(), /^\d\d:\d\d:\d\d worker\.error error=accept EMFILE\n/m);
-  assert.equal(child.exitCode, null);
-  assert.equal(alive(pid), true);
+  expect(output()).toMatch(/^\d\d:\d\d:\d\d worker\.error error=accept EMFILE\n/m);
+  expect(child.exitCode).toBe(null);
+  expect(alive(pid)).toBe(true);
   const client = await connect(t, workerPaths(root).socketPath);
-  assert.equal((await client.next(runsOf)).type, 'runs');
+  expect((await client.next(runsOf)).type).toBe('runs');
 });
 
 const STOP_GRACE_MS = 1_000;
@@ -1210,9 +1227,9 @@ test(
       ),
     );
     for (const { elapsed, commandAlive, laterStarted } of results) {
-      assert.equal(commandAlive, false);
-      assert.equal(laterStarted, false);
-      assert.ok(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`);
+      expect(commandAlive).toBe(false);
+      expect(laterStarted).toBe(false);
+      expect(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`).toBeTruthy();
     }
   },
 );
@@ -1229,7 +1246,7 @@ test('a client that sends start or stop to a worker that got SIGTERM while a com
     await client.next((value) => value.type === 'error'),
     await client.next((value) => value.type === 'error'),
   ];
-  assert.deepEqual(errors, [
+  expect(errors).toStrictEqual([
     { type: 'error', root, message: 'the worker is stopping', id: 'start' },
     { type: 'error', root, message: 'the worker is stopping', id: 'stop' },
   ]);
@@ -1248,13 +1265,15 @@ test('a worker that gets SIGTERM while a command ignores it keeps its lock from 
     runRepo: fakeRuns().runRepo,
     lockWaitMs: 0,
   });
-  t.after(() => second?.close());
-  assert.equal(second, undefined);
+  t.onTestFinished(async () => {
+    await second?.close();
+  });
+  expect(second).toBe(undefined);
   process.kill(-pid, 'SIGKILL');
   await exited;
   const left = await readdir(dirname(lockPath));
-  assert.equal(left.includes('worker.lock'), false);
-  assert.equal(left.includes('worker.sock'), false);
+  expect(left.includes('worker.lock')).toBe(false);
+  expect(left.includes('worker.sock')).toBe(false);
 });
 
 test('a worker that gets SIGTERM waits for a clean-up command started after the signal before it removes its lock and exits', async (t) => {
@@ -1275,8 +1294,8 @@ test('a worker that gets SIGTERM waits for a clean-up command started after the 
   child.kill('SIGTERM');
   await exited;
   const { lockPath } = workerPaths(root);
-  assert.equal(existsSync(done), true);
-  assert.equal((await readdir(dirname(lockPath))).includes('worker.lock'), false);
+  expect(existsSync(done)).toBe(true);
+  expect((await readdir(dirname(lockPath))).includes('worker.lock')).toBe(false);
 });
 
 test(
@@ -1304,8 +1323,8 @@ test(
       process.kill(-cleanupPid, 'SIGKILL');
     }
     const { lockPath } = workerPaths(root);
-    assert.equal(cleanupAlive, false);
-    assert.equal((await readdir(dirname(lockPath))).includes('worker.lock'), false);
+    expect(cleanupAlive).toBe(false);
+    expect((await readdir(dirname(lockPath))).includes('worker.lock')).toBe(false);
   },
 );
 
@@ -1316,30 +1335,33 @@ test('a worker removes the draft files that a dead worker left', async () => {
   await writeFile(draft, '');
   await writeFile(guardDraft, '');
   await writeFile(join(dir, '~w'), '');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath: join(dir, 'w.sock'),
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
     idleMs: 50,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   await started.closed;
-  assert.deepEqual(await readdir(dir), []);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
-test('a worker that cannot publish its socket rejects and leaves no lock file and no listening socket', async (t) => {
+test('a worker that cannot publish its socket rejects and leaves no lock file and no listening socket', async () => {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
   await mkdir(join(socketPath, 'taken'), { recursive: true });
   const servers: Server[] = [];
   const listen = Server.prototype.listen;
-  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+  vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+    this: Server,
+    ...args: unknown[]
+  ) {
     servers.push(this);
     return listen.apply(this, args as Parameters<typeof listen>);
-  });
-  await assert.rejects(
+  } as never);
+  await expect(
     startWorker({
       root: '/repo',
       socketPath,
@@ -1347,12 +1369,9 @@ test('a worker that cannot publish its socket rejects and leaves no lock file an
       version: '2.0.0',
       runRepo: fakeRuns().runRepo,
     }),
-  );
-  assert.deepEqual(await readdir(dir), ['w.sock']);
-  assert.deepEqual(
-    servers.map((server) => server.listening),
-    [false],
-  );
+  ).rejects.toThrow();
+  expect(await readdir(dir)).toStrictEqual(['w.sock']);
+  expect(servers.map((server) => server.listening)).toStrictEqual([false]);
 });
 
 test('a worker that cannot publish its socket nor remove its draft rejects and leaves no lock file and no listening socket', async (t) => {
@@ -1361,10 +1380,13 @@ test('a worker that cannot publish its socket nor remove its draft rejects and l
   await mkdir(join(socketPath, 'taken'), { recursive: true });
   const servers: Server[] = [];
   const listen = Server.prototype.listen;
-  t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+  vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+    this: Server,
+    ...args: unknown[]
+  ) {
     servers.push(this);
     return listen.apply(this, args as Parameters<typeof listen>);
-  });
+  } as never);
   const realRm = fsPromises.rm;
   await withFs(t, {
     rm: async (path: string, options: Parameters<typeof realRm>[1]) => {
@@ -1374,7 +1396,7 @@ test('a worker that cannot publish its socket nor remove its draft rejects and l
       return realRm(path, options);
     },
   });
-  await assert.rejects(
+  await expect(
     startWorker({
       root: '/repo',
       socketPath,
@@ -1382,21 +1404,18 @@ test('a worker that cannot publish its socket nor remove its draft rejects and l
       version: '2.0.0',
       runRepo: fakeRuns().runRepo,
     }),
-  );
-  assert.equal(existsSync(join(dir, 'w.lock')), false);
-  assert.deepEqual(
-    servers.map((server) => server.listening),
-    [false],
-  );
+  ).rejects.toThrow();
+  expect(existsSync(join(dir, 'w.lock'))).toBe(false);
+  expect(servers.map((server) => server.listening)).toStrictEqual([false]);
 });
 
-test('a worker that cannot listen on its socket rejects and leaves no lock file', async (t) => {
+test('a worker that cannot listen on its socket rejects and leaves no lock file', async () => {
   const dir = await tempDir();
-  t.mock.method(Server.prototype, 'listen', function (this: Server) {
+  vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server) {
     process.nextTick(() => this.emit('error', new Error('listen failed')));
     return this;
-  });
-  await assert.rejects(
+  } as never);
+  await expect(
     startWorker({
       root: '/repo',
       socketPath: join(dir, 'w.sock'),
@@ -1404,16 +1423,15 @@ test('a worker that cannot listen on its socket rejects and leaves no lock file'
       version: '2.0.0',
       runRepo: fakeRuns().runRepo,
     }),
-    /listen failed/,
-  );
-  assert.deepEqual(await readdir(dir), []);
+  ).rejects.toThrow(/listen failed/);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker whose socket path is as long as the system allows starts and runs a client', async (t) => {
   const longest = process.platform === 'linux' ? 107 : 103;
   const padding = longest - Buffer.byteLength(join(await tempDir(), 'a', 'w.sock')) + 1;
   const { socketPath } = await worker(t, fakeRuns(), '2.0.0', 'a'.repeat(padding));
-  assert.equal(Buffer.byteLength(socketPath), longest);
+  expect(Buffer.byteLength(socketPath)).toBe(longest);
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
@@ -1428,8 +1446,8 @@ test('a worker that meets a newer client closes once no run is going', async (t)
   client.send({ type: 'hello', version: '2.1.0' });
   client.send({ type: 'start', root: '/repo', id: 'again' });
   await client.next((value) => value.type === 'runs' && value.id === 'again');
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
-  assert.equal(fake.calls.length, 1);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
   await started.closed;
   await client.closed;
@@ -1448,13 +1466,13 @@ test('a worker that meets a newer client during a watching run stops it after th
   controls.onEvent!({ kind: 'issue.start', issue: 7, ts: '2026-11-02T10:00:00.000Z' });
   client.send({ type: 'hello', version: '2.1.0' });
   const asked = await client.next(upgrading);
-  assert.equal(asked.type === 'runs' && asked.runs['/repo']!.status, 'stopping');
-  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+  expect(asked.type === 'runs' && asked.runs['/repo']!.status).toBe('stopping');
+  expect(asked.type === 'runs' && asked.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.1.0',
   });
-  assert.equal(controls.interrupts.afterIssue(), true);
-  assert.equal(controls.interrupts.afterRound(), false);
+  expect(controls.interrupts.afterIssue()).toBe(true);
+  expect(controls.interrupts.afterRound()).toBe(false);
   fake.finish();
   await started.closed;
   await client.closed;
@@ -1469,7 +1487,7 @@ test('a worker that meets a newer client and then sees watching turn on stops th
   client.send({ type: 'hello', version: '2.1.0' });
   client.send({ type: 'watch', root: '/repo', on: true });
   await client.next(upgrading);
-  assert.equal(fake.controls().interrupts.afterIssue(), true);
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
 });
 
 test('a person who stops a run that stops for an upgrade sees the upgrade dropped from its progress', async (t) => {
@@ -1484,7 +1502,7 @@ test('a person who stops a run that stops for an upgrade sees the upgrade droppe
   const dropped = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined,
   );
-  assert.equal(dropped.type === 'runs' && dropped.runs['/repo']!.status, 'stopping');
+  expect(dropped.type === 'runs' && dropped.runs['/repo']!.status).toBe('stopping');
   fake.finish();
   await started.closed;
 });
@@ -1501,7 +1519,7 @@ test('a person who turns watching off on a run that stops for an upgrade sees th
   const dropped = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined,
   );
-  assert.equal(dropped.type === 'runs' && dropped.runs['/repo']!.watching, false);
+  expect(dropped.type === 'runs' && dropped.runs['/repo']!.watching).toBe(false);
   fake.finish();
   await started.closed;
 });
@@ -1538,7 +1556,7 @@ test('a person who turns watching off on a run that stops for an upgrade sees th
   await client.next(watchingIs(false));
   release();
   await client.next((value) => value.type === 'end');
-  assert.deepEqual(processed, [1, 2]);
+  expect(processed).toStrictEqual([1, 2]);
   await started.closed;
 });
 
@@ -1583,9 +1601,9 @@ test('a person who turns watching off on a run that stops because npm serves a n
       value.type === 'runs' &&
       (value.runs['/repo']?.status === 'finished' || value.runs['/repo']?.status === 'stopped'),
   );
-  assert.equal(ended.type === 'runs' && ended.runs['/repo']!.status, 'finished');
-  assert.equal(ended.type === 'runs' && ended.runs['/repo']!.upgrade, undefined);
-  assert.deepEqual(processed, [1, 2]);
+  expect(ended.type === 'runs' && ended.runs['/repo']!.status).toBe('finished');
+  expect(ended.type === 'runs' && ended.runs['/repo']!.upgrade).toBe(undefined);
+  expect(processed).toStrictEqual([1, 2]);
   await started.closed;
 });
 
@@ -1593,7 +1611,7 @@ async function clockedWorker(t: TestContext, registry: string, clock: Clock) {
   const fake = fakeRuns();
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath: join(dir, 'w.lock'),
@@ -1601,9 +1619,11 @@ async function clockedWorker(t: TestContext, registry: string, clock: Clock) {
     runRepo: (root, args, controls) => fake.runRepo(root, args, controls),
     registry,
     npmClock: clock,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   return { fake, socketPath };
 }
 
@@ -1650,7 +1670,7 @@ test('a watching run asks npm for the latest version at the start of a pass only
   client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
   await client.next((value) => value.type === 'end');
-  assert.deepEqual(asks, [1, 2, 2, 3]);
+  expect(asks).toStrictEqual([1, 2, 2, 3]);
 });
 
 test('a watching run asks npm for the latest version at the start of a pass only when the last check, of a pass or a hunt, is over an hour old', async (t) => {
@@ -1715,7 +1735,7 @@ test('a watching run asks npm for the latest version at the start of a pass only
   client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
   await client.next((value) => value.type === 'end');
-  assert.deepEqual(asks, [1, 2, 2, 3]);
+  expect(asks).toStrictEqual([1, 2, 2, 3]);
 });
 
 type PassAfterUpgrade = {
@@ -1780,8 +1800,8 @@ test('a person who turns watching off on a run that stops for an upgrade after o
   const ended = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.status === 'finished',
   );
-  assert.equal(ended.type === 'runs' && ended.runs['/repo']!.status, 'finished');
-  assert.deepEqual(pass.processed, [1, 2, 3]);
+  expect(ended.type === 'runs' && ended.runs['/repo']!.status).toBe('finished');
+  expect(pass.processed).toStrictEqual([1, 2, 3]);
   await started.closed;
 });
 
@@ -1802,7 +1822,7 @@ test('a person who stops a run that stops for an upgrade after one of its issues
   await client.next(watchingIs(false));
   pass.release(2);
   await client.next(stoppedRun);
-  assert.deepEqual(pass.processed, [1, 2]);
+  expect(pass.processed).toStrictEqual([1, 2]);
   await started.closed;
 });
 
@@ -1818,8 +1838,8 @@ test('a person who stops a run that stops for an upgrade and then turns watching
   await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
   client.send({ type: 'watch', root: '/repo', on: false });
   const stopping = await client.next(watchingIs(false));
-  assert.equal(stopping.type === 'runs' && stopping.runs['/repo']!.status, 'stopping');
-  assert.equal(fake.controls().interrupts.afterIssue(), true);
+  expect(stopping.type === 'runs' && stopping.runs['/repo']!.status).toBe('stopping');
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
   fake.finish();
   await started.closed;
 });
@@ -1836,10 +1856,10 @@ test('a person who turns watching off and then on for a run that stops for an up
   await client.next(watchingIs(false));
   client.send({ type: 'watch', root: '/repo', on: true });
   const resumed = await client.next(upgrading);
-  assert.equal(resumed.type === 'runs' && resumed.runs['/repo']!.watching, true);
+  expect(resumed.type === 'runs' && resumed.runs['/repo']!.watching).toBe(true);
   fake.finish();
   const ended = await client.next(stoppedRun);
-  assert.deepEqual(ended.type === 'runs' && ended.runs['/repo']!.upgrade, {
+  expect(ended.type === 'runs' && ended.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.1.0',
   });
@@ -1852,7 +1872,7 @@ async function loggedRun(t: TestContext, options: Partial<Parameters<typeof star
   const runLog = join(dir, 'run.jsonl');
   const fake = fakeRuns();
   let log = '';
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath: join(dir, 'w.lock'),
@@ -1861,9 +1881,11 @@ async function loggedRun(t: TestContext, options: Partial<Parameters<typeof star
     versionCheck: versionCheck(0),
     log: (text) => (log += text),
     ...options,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'] });
   await client.next(watchingIs(true));
@@ -1886,14 +1908,13 @@ test('a worker whose run log cannot be written says so once in its own log and g
   await mkdir(runLog);
   client.send({ type: 'hello', version: '2.1.0' });
   await client.next(upgrading);
-  assert.match(
-    workerLog(),
+  expect(workerLog()).toMatch(
     /the run log .*run\.jsonl cannot be written \(.*\); the run goes on without it/,
   );
   client.send({ type: 'watch', root: '/repo', on: false });
   await client.next(watchingIs(false));
-  assert.equal(workerLog().match(/cannot be written/g)?.length, 1);
-  assert.deepEqual(await runKinds(), []);
+  expect(workerLog().match(/cannot be written/g)?.length).toBe(1);
+  expect(await runKinds()).toStrictEqual([]);
   fake.finish();
   await started.closed;
 });
@@ -1903,11 +1924,10 @@ test('a worker that meets a newer client during a watching run writes worker.upg
   client.send({ type: 'hello', version: '2.1.0' });
   await client.next(upgrading);
   const records = await runKinds();
-  assert.deepEqual(
-    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
-    [{ kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' }],
-  );
-  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n/m);
+  expect(records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId }))).toStrictEqual([
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+  ]);
+  expect(workerLog()).toMatch(/^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n/m);
   fake.finish();
   await started.closed;
 });
@@ -1924,21 +1944,17 @@ test('a worker that has stopped a run for a newer client retargets the upgrade w
   const asked = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
   );
-  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+  expect(asked.type === 'runs' && asked.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.2.0',
     resumes: true,
   });
   const records = await runKinds();
-  assert.deepEqual(
-    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
-    [
-      { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
-      { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
-    ],
-  );
-  assert.match(
-    workerLog(),
+  expect(records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId }))).toStrictEqual([
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
+  ]);
+  expect(workerLog()).toMatch(
     /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.2\.0 resumes=true\n$/m,
   );
   client.send({ type: 'stop', root: '/repo' });
@@ -1958,11 +1974,11 @@ test('a worker that raises an upgrade target for a still newer client does not r
   const asked = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
   );
-  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+  expect(asked.type === 'runs' && asked.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.2.0',
   });
-  assert.deepEqual(checked, []);
+  expect(checked).toStrictEqual([]);
   fake.finish();
   await started.closed;
 });
@@ -1980,22 +1996,18 @@ test('a worker that has stopped a run for a newer client retargets to a still ne
   const asked = await client.next(
     (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
   );
-  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+  expect(asked.type === 'runs' && asked.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.2.0',
     resumes: true,
   });
-  assert.deepEqual(checked, ['2.2.0']);
+  expect(checked).toStrictEqual(['2.2.0']);
   const records = await runKinds();
-  assert.deepEqual(
-    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
-    [
-      { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
-      { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
-    ],
-  );
-  assert.match(
-    workerLog(),
+  expect(records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId }))).toStrictEqual([
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
+  ]);
+  expect(workerLog()).toMatch(
     /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.2\.0 resumes=true\n$/m,
   );
   client.send({ type: 'stop', root: '/repo' });
@@ -2023,20 +2035,19 @@ test('a worker that receives a client version or npm version that is not newer t
     launch: { command: 'npx', args: ['-y', 'next-issue@2.0.5', 'serve'] },
   });
   await fake.controls().beforeClaim?.();
-  assert.deepEqual(checked, []);
+  expect(checked).toStrictEqual([]);
   const observer = await connect(t, socketPath);
   const observed = await observer.next(runsOf);
-  assert.deepEqual(observed.type === 'runs' && observed.runs['/repo']!.upgrade, {
+  expect(observed.type === 'runs' && observed.runs['/repo']!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.1.0',
     resumes: true,
   });
   await observer.close();
   const records = await runKinds();
-  assert.deepEqual(
-    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
-    [{ kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' }],
-  );
+  expect(records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId }))).toStrictEqual([
+    { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+  ]);
   client.send({ type: 'stop', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
   fake.finish();
@@ -2049,11 +2060,11 @@ test('a person who turns watching off on a run that stops for an upgrade finds w
   await client.next(upgrading);
   client.send({ type: 'watch', root: '/repo', on: false });
   await client.next(watchingIs(false));
-  assert.deepEqual(
-    (await runKinds()).map(({ kind }) => kind),
-    ['worker.upgrade', 'worker.upgrade-cancelled'],
-  );
-  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
+  expect((await runKinds()).map(({ kind }) => kind)).toStrictEqual([
+    'worker.upgrade',
+    'worker.upgrade-cancelled',
+  ]);
+  expect(workerLog()).toMatch(/^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
   fake.finish();
   await started.closed;
 });
@@ -2064,11 +2075,11 @@ test('a person who starts with --watch off while the run stops for an upgrade fi
   await client.next(upgrading);
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'off'] });
   await client.next(watchingIs(false));
-  assert.deepEqual(
-    (await runKinds()).map(({ kind }) => kind),
-    ['worker.upgrade', 'worker.upgrade-cancelled'],
-  );
-  assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
+  expect((await runKinds()).map(({ kind }) => kind)).toStrictEqual([
+    'worker.upgrade',
+    'worker.upgrade-cancelled',
+  ]);
+  expect(workerLog()).toMatch(/^\d\d:\d\d:\d\d worker\.upgrade-cancelled\n/m);
   fake.finish();
   await started.closed;
 });
@@ -2081,11 +2092,8 @@ test('a person who stops a run that stops for an upgrade finds no worker.upgrade
   await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
   fake.finish();
   await started.closed;
-  assert.deepEqual(
-    (await runKinds()).map(({ kind }) => kind),
-    ['worker.upgrade'],
-  );
-  assert.doesNotMatch(workerLog(), /worker\.upgrade-cancelled/);
+  expect((await runKinds()).map(({ kind }) => kind)).toStrictEqual(['worker.upgrade']);
+  expect(workerLog()).not.toMatch(/worker\.upgrade-cancelled/);
 });
 
 test('a worker that hands its watching run over to a newer worker writes worker.upgrade with resumes and then worker.hand-over to the old run log and its own log, before the newer worker writes run.start', async (t) => {
@@ -2094,16 +2102,16 @@ test('a worker that hands its watching run over to a newer worker writes worker.
   const runLog = join(root, 'run.jsonl');
   const fake = fakeRuns();
   let log = '';
-  const started = await startWorker({
+  const started = (await startWorker({
     root,
     ...paths,
     version: '2.0.0',
     runRepo: fake.runRepo,
     versionCheck: versionCheck(0),
     log: (text) => (log += text),
-  });
-  assert.ok(started);
-  t.after(async () => {
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
     await started.close();
     const holder = await lockHolder(paths.lockPath);
     if (holder !== undefined && holder !== process.pid) {
@@ -2141,17 +2149,13 @@ test('a worker that hands its watching run over to a newer worker writes worker.
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line) as Record<string, unknown>);
-  assert.deepEqual(
-    records.map(({ kind, to, version }) => ({ kind, to, version })),
-    [
-      { kind: 'worker.upgrade', to: '2.1.0', version: undefined },
-      { kind: 'worker.hand-over', to: '2.1.0', version: undefined },
-      { kind: 'run.start', to: undefined, version: '2.1.0' },
-    ],
-  );
-  assert.equal(records[0]!.resumes, true);
-  assert.match(
-    log,
+  expect(records.map(({ kind, to, version }) => ({ kind, to, version }))).toStrictEqual([
+    { kind: 'worker.upgrade', to: '2.1.0', version: undefined },
+    { kind: 'worker.hand-over', to: '2.1.0', version: undefined },
+    { kind: 'run.start', to: undefined, version: '2.1.0' },
+  ]);
+  expect(records[0]!.resumes).toBe(true);
+  expect(log).toMatch(
     /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0 resumes=true\n\d\d:\d\d:\d\d worker\.hand-over to=2\.1\.0\n\d\d:\d\d:\d\d worker\.exit reason=hand-over code=0\n$/,
   );
   fresh.send({ type: 'stop', root });
@@ -2172,14 +2176,14 @@ test('a person who turns watching or hunting on for a run they stopped gets an e
   for (let count = 0; count < 2; count += 1) {
     errors.push(await client.next((value) => value.type === 'error'));
   }
-  assert.deepEqual(errors, [
+  expect(errors).toStrictEqual([
     { type: 'error', root: '/repo', message: 'the run is stopping', id: 'watch-1' },
     { type: 'error', root: '/repo', message: 'the run is stopping', id: 'hunt-1' },
   ]);
   const controls = fake.controls();
-  assert.equal(controls.watching?.on(), false);
-  assert.equal(controls.hunting?.on(), false);
-  assert.equal(controls.interrupts.afterIssue(), true);
+  expect(controls.watching?.on()).toBe(false);
+  expect(controls.hunting?.on()).toBe(false);
+  expect(controls.interrupts.afterIssue()).toBe(true);
 });
 
 test('a person who starts a run they stopped after the issue gets an error with the id of the start and the run ends as stopped', async (t) => {
@@ -2187,13 +2191,13 @@ test('a person who starts a run they stopped after the issue gets an error with 
   client.send({ type: 'stop', root: '/repo' });
   await client.next(stopping);
   client.send({ type: 'start', root: '/repo', id: 'start-1' });
-  assert.deepEqual(await client.next((value) => value.type === 'error'), {
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual({
     type: 'error',
     root: '/repo',
     message: 'the run is stopping',
     id: 'start-1',
   });
-  assert.equal(fake.controls().interrupts.afterIssue(), true);
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
   fake.finish();
   await client.next(stoppedRun);
 });
@@ -2206,8 +2210,8 @@ test('a client that resumes a run while a run is going gets no error and no seco
   await client.next(watchingIs(true));
   client.send({ type: 'start', root: '/repo', args: ['--watch', 'on'], resume: true });
   client.send(AFTER);
-  assert.deepEqual(await client.next((value) => value.type === 'error'), AFTER_ERROR);
-  assert.equal(fake.calls.length, 1);
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual(AFTER_ERROR);
+  expect(fake.calls.length).toBe(1);
 });
 
 test('a client that resumes a run while the worker stops for an upgrade gets the restarting refusal with the id of its start and no second run starts', async (t) => {
@@ -2221,13 +2225,13 @@ test('a client that resumes a run while the worker stops for an upgrade gets the
     resume: true,
     id: 'resume-1',
   });
-  assert.deepEqual(await client.next((value) => value.type === 'error'), {
+  expect(await client.next((value) => value.type === 'error')).toStrictEqual({
     type: 'error',
     root: '/repo',
     message: 'the worker is restarting, try again soon',
     id: 'resume-1',
   });
-  assert.equal(fake.calls.length, 1);
+  expect(fake.calls.length).toBe(1);
 });
 
 test('a worker that meets an older or equal client keeps running', async (t) => {
@@ -2238,7 +2242,7 @@ test('a worker that meets an older or equal client keeps running', async (t) => 
   client.send({ type: 'hello', version: '2.0.0' });
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
-  assert.equal(fake.calls.length, 1);
+  expect(fake.calls.length).toBe(1);
 });
 
 test('a worker closes and removes its socket and lock once the last client leaves and no run is going', async (t) => {
@@ -2249,10 +2253,10 @@ test('a worker closes and removes its socket and lock once the last client leave
   await second.next(runsOf);
   await first.close();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.deepEqual((await readdir(dir)).sort(), ['w.lock', 'w.sock']);
+  expect((await readdir(dir)).sort()).toStrictEqual(['w.lock', 'w.sock']);
   await second.close();
   await started.closed;
-  assert.deepEqual(await readdir(dir), []);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker whose last client leaves during a run keeps the run going and closes when it ends', async (t) => {
@@ -2263,10 +2267,10 @@ test('a worker whose last client leaves during a run keeps the run going and clo
   await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
   await client.close();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.deepEqual((await readdir(dir)).sort(), ['w.lock', 'w.sock']);
+  expect((await readdir(dir)).sort()).toStrictEqual(['w.lock', 'w.sock']);
   fake.finish();
   await started.closed;
-  assert.deepEqual(await readdir(dir), []);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker whose run ends while a client is connected sends the client the end, then closes and removes its socket and lock', async (t) => {
@@ -2276,10 +2280,10 @@ test('a worker whose run ends while a client is connected sends the client the e
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
   fake.finish();
-  assert.equal((await client.next((value) => value.type === 'end')).type, 'end');
+  expect((await client.next((value) => value.type === 'end')).type).toBe('end');
   await started.closed;
   await client.closed;
-  assert.deepEqual(await readdir(dir), []);
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 for (const [resume, what] of [
@@ -2292,7 +2296,9 @@ for (const [resume, what] of [
     const raw = createConnection(socketPath);
     const slow = new WebSocket('ws://localhost/', { createConnection: () => raw });
     await new Promise((resolve) => slow.once('open', resolve));
-    t.after(() => slow.terminate());
+    t.onTestFinished(async () => {
+      await slow.terminate();
+    });
     raw.pause();
     const client = await connect(t, socketPath);
     client.send({ type: 'start', root: '/repo', args: ['--watch', 'off'] });
@@ -2325,13 +2331,13 @@ for (const [resume, what] of [
     );
     raw.resume();
     await started.closed;
-    assert.deepEqual(answer, {
+    expect(answer).toStrictEqual({
       type: 'error',
       root: '/repo',
       message: 'the worker is shutting down, try again soon',
       id: 'late',
     });
-    assert.equal(fake.calls.length, 1);
+    expect(fake.calls.length).toBe(1);
   });
 }
 
@@ -2348,7 +2354,7 @@ test('a client starts a run in one repository while the worker of another reposi
   client.send({ type: 'hello', version: '2.0.0' });
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo']?.status === 'running');
-  assert.equal(other.calls.length, 1);
+  expect(other.calls.length).toBe(1);
   busy.finish();
   other.finish();
 });
@@ -2371,7 +2377,9 @@ test('a worker that runs a long time keeps only the newest whole lines of worker
     { stdio: ['ignore', log, log] },
   );
   closeSync(log);
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   const trimmed = async (first: string, last: string): Promise<string> => {
     const deadline = Date.now() + 10_000;
     let text = '';
@@ -2385,21 +2393,24 @@ test('a worker that runs a long time keeps only the newest whole lines of worker
     return text;
   };
   const first = await trimmed('old ', 'worker.start');
-  assert.ok(first.length <= 5 * 1024 * 1024 + 200, `worker.log holds ${first.length} bytes`);
-  assert.match(first, /^old x+\n/);
+  expect(
+    first.length <= 5 * 1024 * 1024 + 200,
+    `worker.log holds ${first.length} bytes`,
+  ).toBeTruthy();
+  expect(first).toMatch(/^old x+\n/);
   await writeFile(`${logPath}.next`, `${first}${`new ${line}`.repeat(110_000)}`);
   await rename(`${logPath}.next`, logPath);
   const second = await trimmed('new ', `new ${line}`);
-  assert.ok(second.length <= 5 * 1024 * 1024);
-  assert.match(second, /^new x+\n/);
-  assert.ok(second.endsWith(`new ${line}`));
+  expect(second.length <= 5 * 1024 * 1024).toBeTruthy();
+  expect(second).toMatch(/^new x+\n/);
+  expect(second.endsWith(`new ${line}`)).toBeTruthy();
 });
 
 test('a second worker that starts while another holds the lock only appends its own lines to an oversized worker.log', async (t) => {
   const root = await tempDir();
   const { lockPath, logPath } = workerPaths(root);
   await mkdir(dirname(logPath), { recursive: true });
-  assert.ok(await lock(lockPath, 0));
+  expect(await lock(lockPath, 0)).toBeTruthy();
   const old = `old ${'x'.repeat(99)}\n`.repeat(110_000);
   await writeFile(logPath, old);
   const log = openSync(logPath, 'a');
@@ -2413,15 +2424,20 @@ test('a second worker that starts while another holds the lock only appends its 
     { stdio: ['ignore', log, log] },
   );
   closeSync(log);
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   const code = await new Promise((resolve) => child.on('exit', resolve));
-  assert.equal(code, 1);
+  expect(code).toBe(1);
   const text = await readFile(logPath, 'utf8');
-  assert.ok(text === `${old}another worker is running\n`, `worker.log holds ${text.length} bytes`);
+  expect(
+    text === `${old}another worker is running\n`,
+    `worker.log holds ${text.length} bytes`,
+  ).toBeTruthy();
 });
 
 test('a client of a run whose log cannot be written still sees its progress and the worker keeps answering', async (t) => {
-  t.mock.method(process.stderr, 'write', () => true);
+  vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const fake = fakeRuns();
   let recorder: Recorder | undefined;
   const runRepo: typeof fake.runRepo = async (root, args, controls) => {
@@ -2460,10 +2476,10 @@ test('a client of a watch run gets the summary of each pass, and a client of any
     const client = await connect(t, socketPath);
     client.send({ type: 'start', root: '/repo', args });
     await client.next((value) => value.type === 'runs' && value.runs['/repo'] !== undefined);
-    assert.equal(fake.controls().print !== undefined, sent);
+    expect(fake.controls().print !== undefined).toBe(sent);
     await fake.controls().print?.(pass);
     if (sent) {
-      assert.deepEqual(await client.next((value) => value.type === 'pass'), {
+      expect(await client.next((value) => value.type === 'pass')).toStrictEqual({
         type: 'pass',
         root: '/repo',
         summary: pass,
@@ -2480,14 +2496,14 @@ test('a client that stops a run waiting between passes is told it waits, and whe
     fake.controls().onHunter?.(() => hunting);
     const slept = fake.controls().interrupts.sleep(60_000);
     client.send({ type: 'stop', root: '/repo', id: 'stop-1' });
-    assert.deepEqual(await client.next((value) => value.type === 'stopping'), {
+    expect(await client.next((value) => value.type === 'stopping')).toStrictEqual({
       type: 'stopping',
       root: '/repo',
       waiting: true,
       hunting,
       id: 'stop-1',
     });
-    assert.equal(await slept, false);
+    expect(await slept).toBe(false);
     fake.finish();
   }
 });
@@ -2497,7 +2513,7 @@ test('a client that stops a run working on issues is told it does not wait, and 
     const { fake, client } = await startedRun(t);
     fake.controls().onHunter?.(() => hunting);
     client.send({ type: 'stop', root: '/repo', after: 'round' });
-    assert.deepEqual(await client.next((value) => value.type === 'stopping'), {
+    expect(await client.next((value) => value.type === 'stopping')).toStrictEqual({
       type: 'stopping',
       root: '/repo',
       waiting: false,
@@ -2521,8 +2537,7 @@ async function endedResume(t: TestContext) {
 test('a client that starts a resumed run gets its end, and the worker then closes without answering a start sent after it', async (t) => {
   const { starter, started } = await endedResume(t);
   starter.send({ type: 'start', root: '/repo', id: 'late' });
-  await assert.rejects(
-    starter.next((value) => value.type === 'error'),
+  await expect(starter.next((value) => value.type === 'error')).rejects.toThrow(
     /the connection closed/,
   );
   await started.closed;
@@ -2532,20 +2547,22 @@ async function stalledWorker(
   t: TestContext,
   limits: { endSendMs?: number; maxBufferedBytes?: number },
 ) {
-  t.mock.method(process.stderr, 'write', () => true);
+  vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const fake = fakeRuns();
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fake.runRepo,
     ...limits,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => runsOf(value) && value.runs['/repo']?.status === 'running');
@@ -2563,8 +2580,8 @@ test('a worker whose run ends while a client stops reading exits and removes its
   const ended = Date.now();
   fake.finish(0);
   await started.closed;
-  assert.ok(Date.now() - ended < 2_000);
-  assert.deepEqual(await readdir(dir), []);
+  expect(Date.now() - ended < 2_000).toBeTruthy();
+  expect(await readdir(dir)).toStrictEqual([]);
 });
 
 test('a worker disconnects a client that stops reading once its output buffer passes the limit, while another client keeps getting the output', async (t) => {
@@ -2585,10 +2602,9 @@ test('a worker disconnects a client that stops reading once its output buffer pa
   await reading.next((value) => value.type === 'output' && value.text === 'last line\n');
   stalled.resume();
   await stalled.closed;
-  await assert.rejects(
+  await expect(
     stalled.next((value) => value.type === 'output' && value.text === 'last line\n'),
-    /the connection closed/,
-  );
+  ).rejects.toThrow(/the connection closed/);
 });
 
 test('a client that is still receiving the run end when a newer client connects gets the end before the worker closes for the upgrade', async (t) => {
@@ -2604,7 +2620,7 @@ test('a client that is still receiving the run end when a newer client connects 
   newer.send({ type: 'stop', root: '/repo', after: 'never' as never, id: 'answered' });
   await newer.next((value) => value.type === 'error' && value.id === 'answered');
   slow.resume();
-  assert.deepEqual(await slow.next((value) => value.type === 'end'), {
+  expect(await slow.next((value) => value.type === 'end')).toStrictEqual({
     type: 'end',
     root: '/repo',
     code: 0,
@@ -2619,7 +2635,7 @@ async function socketWorker(
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
   const fake = fakeRuns();
-  const started = await startWorker({
+  const started = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
@@ -2628,9 +2644,11 @@ async function socketWorker(
     versionCheck: versionCheck(0),
     idleMs: 60_000,
     ...options,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   return { dir, socketPath, lockPath, started, fake };
 }
 
@@ -2653,12 +2671,10 @@ for (const [what, remove] of [
     const client = await connect(t, socketPath);
     await client.next(runsOf);
     await remove({ socketPath, dir });
-    assert.equal(
-      await closedSoon(started.closed),
+    expect(await closedSoon(started.closed), `the worker stayed up after ${what} was removed`).toBe(
       true,
-      `the worker stayed up after ${what} was removed`,
     );
-    assert.equal(existsSync(lockPath), false);
+    expect(existsSync(lockPath)).toBe(false);
   });
 }
 
@@ -2669,22 +2685,22 @@ test('a worker whose socket directory gets unrelated changes keeps running and a
   await writeFile(join(dir, 'other.txt'), 'other\n');
   await mkdir(join(dir, 'subdir'));
   await sleep(200);
-  assert.equal(await closedSoon(started.closed, 100), false);
-  assert.deepEqual(await http(socketPath, 'GET'), { status: 426, body: 'Upgrade Required' });
+  expect(await closedSoon(started.closed, 100)).toBe(false);
+  expect(await http(socketPath, 'GET')).toStrictEqual({ status: 426, body: 'Upgrade Required' });
   const another = await connect(t, socketPath);
   await another.next((value) => value.type === 'hello');
 });
 
 test('a worker whose socket notifications are unavailable detects a missing socket at its next check', async (t) => {
-  t.mock.method(fs, 'watch', () => {
+  vi.spyOn(fs, 'watch').mockImplementation((() => {
     throw new Error('watching is unavailable');
-  });
+  }) as never);
   const { socketPath, lockPath, started } = await socketWorker(t, { socketCheckMs: 100 });
   const client = await connect(t, socketPath);
   await client.next(runsOf);
   await rm(socketPath);
-  assert.equal(await closedSoon(started.closed), true);
-  assert.equal(existsSync(lockPath), false);
+  expect(await closedSoon(started.closed)).toBe(true);
+  expect(existsSync(lockPath)).toBe(false);
 });
 
 async function replaceWorkerSocket(
@@ -2695,7 +2711,7 @@ async function replaceWorkerSocket(
   const socketPath = join(dir, 'w.sock');
   const lockPath = join(dir, 'w.lock');
   const oldFake = fakeRuns();
-  const old = await startWorker({
+  const old = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
@@ -2704,14 +2720,16 @@ async function replaceWorkerSocket(
     versionCheck: versionCheck(0),
     idleMs: 60_000,
     ...oldOptions,
+  }))!;
+  expect(old).toBeTruthy();
+  t.onTestFinished(async () => {
+    await old.close();
   });
-  assert.ok(old);
-  t.after(() => old.close());
   const oldClient = await connect(t, socketPath);
   await oldClient.next(runsOf);
   await rename(lockPath, join(dir, 'old.lock'));
   const freshFake = fakeRuns();
-  const fresh = await startWorker({
+  const fresh = (await startWorker({
     root: '/repo',
     socketPath,
     lockPath,
@@ -2720,20 +2738,22 @@ async function replaceWorkerSocket(
     versionCheck: versionCheck(0),
     idleMs: 60_000,
     ...oldOptions,
+  }))!;
+  expect(fresh).toBeTruthy();
+  t.onTestFinished(async () => {
+    await fresh.close();
   });
-  assert.ok(fresh);
-  t.after(() => fresh.close());
   const socketId = (await stat(socketPath)).ino;
   const lockText = await readFile(lockPath, 'utf8');
-  assert.equal(await closedSoon(old.closed), true);
-  assert.equal((await stat(socketPath)).ino, socketId);
-  assert.equal(await readFile(lockPath, 'utf8'), lockText);
+  expect(await closedSoon(old.closed)).toBe(true);
+  expect((await stat(socketPath)).ino).toBe(socketId);
+  expect(await readFile(lockPath, 'utf8')).toBe(lockText);
   const freshClient = await connect(t, socketPath);
-  assert.deepEqual(await freshClient.next((value) => value.type === 'hello'), {
+  expect(await freshClient.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.0.0',
   });
-  assert.equal(await closedSoon(fresh.closed, 100), false);
+  expect(await closedSoon(fresh.closed, 100)).toBe(false);
 }
 
 test('a worker whose socket is replaced stops on the notification and leaves the replacement socket and lock usable', async (t) => {
@@ -2741,9 +2761,9 @@ test('a worker whose socket is replaced stops on the notification and leaves the
 });
 
 test('a worker whose socket notifications are unavailable detects a replaced socket at its next check without removing the replacement', async (t) => {
-  t.mock.method(fs, 'watch', () => {
+  vi.spyOn(fs, 'watch').mockImplementation((() => {
     throw new Error('watching is unavailable');
-  });
+  }) as never);
   await replaceWorkerSocket(t, { socketCheckMs: 100 });
 });
 
@@ -2751,7 +2771,7 @@ test('a worker whose socket disappears stops claiming, ends its agent, disconnec
   const home = await tempDir();
   const previousHome = process.env['HOME'];
   process.env['HOME'] = home;
-  t.after(() => {
+  t.onTestFinished(() => {
     if (previousHome === undefined) {
       delete process.env['HOME'];
     } else {
@@ -2771,7 +2791,7 @@ test('a worker whose socket disappears stops claiming, ends its agent, disconnec
     socket.on('close', disconnected);
   });
   await new Promise<void>((resolve) => daemonServer.listen(daemonSocketPath, resolve));
-  t.after(async () => {
+  t.onTestFinished(async () => {
     daemonSockets.close();
     daemonServer.closeAllConnections();
     await new Promise<void>((resolve) => daemonServer.close(() => resolve()));
@@ -2801,7 +2821,9 @@ test('a worker whose socket disappears stops claiming, ends its agent, disconnec
     daemonRetryMs: 50,
     log: (text) => (log += text),
   });
-  t.after(() => killChildren());
+  t.onTestFinished(async () => {
+    await killChildren();
+  });
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root: '/repo' });
   await client.next((value) => value.type === 'runs' && value.runs['/repo']?.status === 'running');
@@ -2812,11 +2834,11 @@ test('a worker whose socket disappears stops claiming, ends its agent, disconnec
     }),
   ]);
   await rm(socketPath);
-  assert.equal(await closedSoon(started.closed, 3_000), true);
-  assert.equal(stopped, true);
-  assert.equal(runControls!.interrupts.afterIssue(), true);
-  assert.notEqual((await command!).code, 0);
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=socket-lost code=0\n$/m);
+  expect(await closedSoon(started.closed, 3_000)).toBe(true);
+  expect(stopped).toBe(true);
+  expect(runControls!.interrupts.afterIssue()).toBe(true);
+  expect((await command!).code).not.toBe(0);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=socket-lost code=0\n$/m);
   await Promise.race([
     daemonDisconnected,
     sleep(2_000).then(() => {

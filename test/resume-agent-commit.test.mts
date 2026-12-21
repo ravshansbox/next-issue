@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness, result } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
+import { expect, test } from 'vitest';
 
 const ISSUE = {
   number: 7,
@@ -40,7 +39,7 @@ test('a user who resumes after the implementer committed and changed HEAD keeps 
     return result('commit: fix: work on issue');
   };
   const firstReport = await first.run();
-  assert.equal(firstReport.reason, 'agent changed HEAD', JSON.stringify(firstReport));
+  expect(firstReport.reason, JSON.stringify(firstReport)).toBe('agent changed HEAD');
 
   const second = await harness(t, {
     root: repo.root,
@@ -51,7 +50,7 @@ test('a user who resumes after the implementer committed and changed HEAD keeps 
   useGit(second, async () => undefined);
   Object.assign(second.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const secondReport = await second.run();
-  assert.equal(secondReport.outcome, 'done', secondReport.reason);
+  expect(secondReport.outcome, secondReport.reason).toBe('done');
   const names = await landedNames(other);
-  assert.ok(names.includes('agent.txt'), `agent commit lost; landed: ${names.join(',')}`);
+  expect(names.includes('agent.txt'), `agent commit lost; landed: ${names.join(',')}`).toBe(true);
 });

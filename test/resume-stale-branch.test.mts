@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { newState } from '../src/shared/state.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, commit, git } from './clones.mts';
@@ -35,18 +34,18 @@ test('a maintainer resuming a hand-over with a blocked branch update keeps the i
   Object.assign(target.context.ports, { pushBranch: PORTS.pushBranch });
 
   const report = await target.run();
-  assert.equal(await remoteMain(other), base, `Worker reported ${report.outcome} and changed main`);
-  assert.deepEqual(target.closed, []);
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.match(target.comments.at(-1) ?? '', /overwritten by merge:[\s\S]*settings\.json/);
-  assert.equal(await readFile(settings, 'utf8'), 'local settings\n');
-  assert.equal(await git(worktree, 'rev-parse', 'HEAD'), branchHead);
-  assert.equal(await git(other, 'ls-remote', 'origin', 'refs/heads/7'), `${updated}\trefs/heads/7`);
+  expect(await remoteMain(other), `Worker reported ${report.outcome} and changed main`).toBe(base);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(target.comments.at(-1) ?? '').toMatch(/overwritten by merge:[\s\S]*settings\.json/);
+  expect(await readFile(settings, 'utf8')).toBe('local settings\n');
+  expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(branchHead);
+  expect(await git(other, 'ls-remote', 'origin', 'refs/heads/7')).toBe(`${updated}\trefs/heads/7`);
 
   await rename(settings, join(repo.root, 'settings.json'));
   const retry = await harness(t, { root: repo.root, issue });
   useGit(retry, async () => undefined);
   Object.assign(retry.context.ports, { pushBranch: PORTS.pushBranch });
-  assert.equal((await retry.run()).outcome, 'done');
-  assert.equal((await landedFiles(other))['settings.json'], 'settings.json');
+  expect((await retry.run()).outcome).toBe('done');
+  expect((await landedFiles(other))['settings.json']).toBe('settings.json');
 });

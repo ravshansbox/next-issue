@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import type { Issue, IssueSearchStart } from '../src/shared/github.mts';
 import { hunter } from '../src/worker/hunt.mts';
@@ -83,7 +82,7 @@ async function outcomes(target: Harness): Promise<Array<[number, string]>> {
 
 test('a user whose given-up and waiting issues fill the issue limit gets a newer ready issue claimed and the given-up issue left alone', async (t) => {
   const target = await limited(t, [GIVEN_UP, WAITING, OTHER_GIVEN_UP, ISSUE]);
-  assert.deepEqual(await outcomes(target), [
+  expect(await outcomes(target)).toStrictEqual([
     [4, 'skipped'],
     [7, 'done'],
   ]);
@@ -95,7 +94,7 @@ test('a user who reopens a completed issue still gets newer ready work landed', 
     config: { issueLimit: 1 },
   });
   target.context.config.labels.ready = '';
-  assert.deepEqual(await outcomes(target), [[ISSUE.number, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[ISSUE.number, 'done']]);
 });
 
 for (const answered of [false, true]) {
@@ -145,21 +144,19 @@ for (const answered of [false, true]) {
     let startedDuringCi: boolean | undefined;
     ports.waitForCiChecks = async (...args) => {
       if (startedDuringCi === undefined) {
-        assert.deepEqual(older.labels, [config.labels.inReview]);
+        expect(older.labels).toStrictEqual([config.labels.inReview]);
         const deadline = setTimeout(() => nextClaim?.(false), 3_000);
         startedDuringCi = await started;
         clearTimeout(deadline);
       }
       return waitForCiChecks(...args);
     };
-    assert.deepEqual(await outcomes(target), [
+    expect(await outcomes(target)).toStrictEqual([
       [older.number, 'done'],
       [ISSUE.number, 'done'],
     ]);
-    assert.equal(
-      startedDuringCi,
+    expect(startedDuringCi, 'the next implementer should start before base CI completes').toBe(
       true,
-      'the next implementer should start before base CI completes',
     );
   });
 }
@@ -169,10 +166,9 @@ test('the worker claims a newer unlabelled issue when the ready requirement is o
   const unlabelled = { ...ISSUE, labels: [] };
   const target = await limited(t, [givenUp, unlabelled], { config: { issueLimit: 1 } });
   target.context.config.labels.ready = '';
-  assert.deepEqual(
-    (await outcomes(target)).filter(([issue]) => issue === unlabelled.number),
-    [[unlabelled.number, 'done']],
-  );
+  expect((await outcomes(target)).filter(([issue]) => issue === unlabelled.number)).toStrictEqual([
+    [unlabelled.number, 'done'],
+  ]);
 });
 
 for (const status of ['in-progress', 'in-review']) {
@@ -188,7 +184,7 @@ for (const status of ['in-progress', 'in-review']) {
         target.context.config.labels.ready = '';
       }
       await outcomes(target);
-      assert.deepEqual(target.closed, [newer.number]);
+      expect(target.closed).toStrictEqual([newer.number]);
     });
   }
 }
@@ -198,11 +194,11 @@ test('the worker reports an older hand-over as waiting and claims newer unlabell
   const unlabelled = { ...ISSUE, labels: [] };
   const target = await limited(t, [waiting, unlabelled], { config: { issueLimit: 1 } });
   target.context.config.labels.ready = '';
-  assert.deepEqual(await outcomes(target), [
+  expect(await outcomes(target)).toStrictEqual([
     [waiting.number, 'skipped'],
     [unlabelled.number, 'done'],
   ]);
-  assert.deepEqual(target.events.find((event) => event.kind === 'issues')?.waiting, [
+  expect(target.events.find((event) => event.kind === 'issues')?.waiting).toStrictEqual([
     waiting.number,
   ]);
 });
@@ -214,7 +210,7 @@ test('the worker retries an answered hand-over without a ready label when the re
     writers: ['owner', 'bot'],
   });
   target.context.config.labels.ready = '';
-  assert.deepEqual(await outcomes(target), [[answered.number, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[answered.number, 'done']]);
 });
 
 test('a writer who answers a waiting issue with no state file behind a full issue limit of given-up issues gets it claimed', async (t) => {
@@ -223,7 +219,7 @@ test('a writer who answers a waiting issue with no state file behind a full issu
     thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
     writers: ['owner', 'bot'],
   });
-  assert.deepEqual(await outcomes(target), [[7, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[7, 'done']]);
 });
 
 test('a writer who answers a waiting ready issue with no state file behind a full issue limit of waiting issues without the ready label gets it claimed', async (t) => {
@@ -238,7 +234,7 @@ test('a writer who answers a waiting ready issue with no state file behind a ful
     thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
     writers: ['owner', 'bot'],
   });
-  assert.deepEqual(await outcomes(target), [[7, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[7, 'done']]);
 });
 
 test('a user who answers a newer hand-over sees a fresh clone claim it past an older unanswered hand-over', async (t) => {
@@ -252,7 +248,7 @@ test('a user who answers a newer hand-over sees a fresh clone claim it past an o
   target.context.ports.threadComments = (repo, number) =>
     number === WAITING.number ? Promise.resolve([HAND_OVER_NOTE]) : threadComments(repo, number);
 
-  assert.deepEqual(await outcomes(target), [
+  expect(await outcomes(target)).toStrictEqual([
     [WAITING.number, 'skipped'],
     [answered.number, 'done'],
   ]);
@@ -262,10 +258,7 @@ test('a user who hunts with given-up and waiting issues filling the issue limit 
   const target = await limited(t, [GIVEN_UP, WAITING, OTHER_GIVEN_UP, ISSUE]);
   target.context.ports.openBlockers = async () => [];
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [7],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([7]);
 });
 
 for (const answered of [true, false]) {
@@ -280,11 +273,8 @@ for (const answered of [true, false]) {
     target.context.ports.openBlockers = async () => [];
 
     const ready = await hunter(target.context).ready(new Set(), new Set());
-    assert.deepEqual(await outcomes(target), [[WAITING.number, answered ? 'done' : 'skipped']]);
-    assert.deepEqual(
-      ready.map((issue) => issue.number),
-      answered ? [WAITING.number] : [],
-    );
+    expect(await outcomes(target)).toStrictEqual([[WAITING.number, answered ? 'done' : 'skipped']]);
+    expect(ready.map((issue) => issue.number)).toStrictEqual(answered ? [WAITING.number] : []);
   });
 }
 
@@ -299,11 +289,8 @@ test('a maintainer who answers a saved hand-over without the ready label fills t
   target.context.ports.openBlockers = async () => [];
 
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(await outcomes(target), [[answered.number, 'done']]);
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [answered.number],
-  );
+  expect(await outcomes(target)).toStrictEqual([[answered.number, 'done']]);
+  expect(ready.map((issue) => issue.number)).toStrictEqual([answered.number]);
 });
 
 test('the hunter counts a saved in-progress issue that the watch can resume', async (t) => {
@@ -315,15 +302,9 @@ test('the hunter counts a saved in-progress issue that the watch can resume', as
   });
   target.context.ports.openBlockers = async () => [];
   const batch = await pendingIssueBatch(target.context);
-  assert.deepEqual(
-    batch.issues.map((issue) => issue.number),
-    [stopped.number],
-  );
+  expect(batch.issues.map((issue) => issue.number)).toStrictEqual([stopped.number]);
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [stopped.number],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([stopped.number]);
 });
 
 test('the hunter leaves out a saved preserved-worktree hand-over that waits for a reply', async (t) => {
@@ -334,8 +315,8 @@ test('the hunter leaves out a saved preserved-worktree hand-over that waits for 
   });
   target.context.ports.openBlockers = async () => [];
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(await outcomes(target), [[stopped.number, 'skipped']]);
-  assert.deepEqual(ready, []);
+  expect(await outcomes(target)).toStrictEqual([[stopped.number, 'skipped']]);
+  expect(ready).toStrictEqual([]);
 });
 
 test('the hunter skips a hand-over with unreadable state and counts a newer answered hand-over', async (t) => {
@@ -350,10 +331,7 @@ test('the hunter skips a hand-over with unreadable state and counts a newer answ
   target.context.ports.openBlockers = async () => [];
 
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [answered.number],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([answered.number]);
 });
 
 test('the hunter counts newer unlabelled work when an older hand-over fills the search limit and the ready requirement is off', async (t) => {
@@ -363,10 +341,7 @@ test('the hunter counts newer unlabelled work when an older hand-over fills the 
   target.context.config.labels.ready = '';
   target.context.ports.openBlockers = async () => [];
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [unlabelled.number],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([unlabelled.number]);
 });
 
 test('a user who hunts after reopening a completed issue sees newer unlabelled work count towards huntCap', async (t) => {
@@ -378,10 +353,7 @@ test('a user who hunts after reopening a completed issue sees newer unlabelled w
   target.context.config.labels.ready = '';
   target.context.ports.openBlockers = async () => [];
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [unlabelled.number],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([unlabelled.number]);
 });
 
 const FOREIGN: Issue = {
@@ -393,7 +365,7 @@ const FOREIGN: Issue = {
 
 test('the worker claims a newer ready issue when an older foreign issue fills the search limit', async (t) => {
   const target = await limited(t, [FOREIGN, ISSUE], { config: { issueLimit: 1 } });
-  assert.deepEqual(await outcomes(target), [[ISSUE.number, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[ISSUE.number, 'done']]);
 });
 
 test('the worker claims an answered hand-over when an older foreign hand-over fills the search limit', async (t) => {
@@ -404,7 +376,7 @@ test('the worker claims an answered hand-over when an older foreign hand-over fi
     thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
     writers: ['owner', 'bot'],
   });
-  assert.deepEqual(await outcomes(target), [[waiting.number, 'done']]);
+  expect(await outcomes(target)).toStrictEqual([[waiting.number, 'done']]);
 });
 
 for (const handOver of [false, true]) {
@@ -427,17 +399,16 @@ for (const handOver of [false, true]) {
       thread: [HAND_OVER_NOTE, { author: 'owner', body: 'Ready, take it.' }],
       writers: ['owner', 'bot'],
     });
-    assert.deepEqual(await outcomes(target), [[eligible.number, 'done']]);
+    expect(await outcomes(target)).toStrictEqual([[eligible.number, 'done']]);
   });
 }
 
 test('the hunter excludes foreign ready issues from the count that limits hunting', async (t) => {
   const target = await limited(t, [FOREIGN], { config: { issueLimit: 1, huntCap: 1 } });
   target.context.ports.openBlockers = async () => [];
-  assert.deepEqual(
+  expect(
     (await hunter(target.context).ready(new Set(), new Set())).map((issue) => issue.number),
-    [],
-  );
+  ).toStrictEqual([]);
 });
 
 for (const label of ['status:in-progress', 'status:in-review']) {
@@ -480,8 +451,8 @@ for (const label of ['status:in-progress', 'status:in-review']) {
         },
         async () => undefined,
       );
-      assert.ifError(result.crash?.failure);
-      assert.deepEqual(roles(target), []);
+      expect(result.crash?.failure ?? undefined).toBeUndefined();
+      expect(roles(target)).toStrictEqual([]);
     });
   }
 }
@@ -559,8 +530,8 @@ for (const startsAtExhaustion of [false, true]) {
       },
       async () => undefined,
     );
-    assert.ifError(result.crash?.failure);
-    assert.deepEqual(roles(target), []);
+    expect(result.crash?.failure ?? undefined).toBeUndefined();
+    expect(roles(target)).toStrictEqual([]);
   });
 }
 
@@ -578,7 +549,7 @@ for (const movable of [true, false]) {
 
     const running = new Set(movable ? [ISSUE.number] : []);
     const ready = await hunter(target.context).ready(running, new Set());
-    assert.equal(ready.length >= target.context.config.huntCap, movable);
+    expect(ready.length >= target.context.config.huntCap).toBe(movable);
   });
 }
 
@@ -601,7 +572,7 @@ async function blockedFirst(t: TestContext): Promise<Harness> {
 
 test('a user whose blocked ready issues fill the issue limit gets a newer unblocked ready issue claimed', async (t) => {
   const target = await blockedFirst(t);
-  assert.deepEqual(await outcomes(target), [
+  expect(await outcomes(target)).toStrictEqual([
     [3, 'skipped'],
     [4, 'skipped'],
     [7, 'done'],
@@ -613,8 +584,5 @@ test('a user whose blocked ready issues fill the issue limit gets a newer unbloc
 test('a user who hunts with blocked ready issues filling the issue limit sees the hunter count a newer unblocked ready issue', async (t) => {
   const target = await blockedFirst(t);
   const ready = await hunter(target.context).ready(new Set(), new Set());
-  assert.deepEqual(
-    ready.map((issue) => issue.number),
-    [7],
-  );
+  expect(ready.map((issue) => issue.number)).toStrictEqual([7]);
 });

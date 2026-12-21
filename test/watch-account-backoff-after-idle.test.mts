@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { AccountError } from '../src/worker/agents.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 
@@ -32,5 +31,5 @@ test('a user whose watching run waits through empty passes and then hits a rate 
     unavailable: () => undefined,
     agentCalls: () => 0,
   });
-  assert.deepEqual(waits, [1, 2, 1]);
+  expect(waits).toStrictEqual([1, 2, 1]);
 });

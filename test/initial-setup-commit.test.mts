@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -34,7 +33,7 @@ test('a user who retries after the first setup fails with a committed fixture ge
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const report = await first.run();
-  assert.equal(report.reason, 'setup failed');
+  expect(report.reason).toBe('setup failed');
 
   const next = await harness(t, {
     root: repo.root,
@@ -46,10 +45,9 @@ test('a user who retries after the first setup fails with a committed fixture ge
   Object.assign(next.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const second = await next.run();
   const landed = await landedFiles(other);
-  assert.equal(second.outcome, 'done');
-  assert.equal(
+  expect(second.outcome).toBe('done');
+  expect(
     'fixture.txt' in landed,
-    false,
     `landed: ${Object.keys(landed).join(',')} first=${JSON.stringify(report)} second=${JSON.stringify(second)}`,
-  );
+  ).toBe(false);
 });

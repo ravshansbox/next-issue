@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { Issue } from '../src/shared/github.mts';
 import { exitCode, type Loop, runIssues } from '../src/worker/loop.mts';
 import { until } from './helpers.mts';
@@ -24,12 +23,13 @@ function loop(outcomes: Record<number, Outcome>, stops: boolean[] = []): Fake {
 test('the run handles every issue in order', async () => {
   const fake = loop({ 1: 'skipped', 2: 'done', 3: 'needs-human' });
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2, 3]);
-  assert.deepEqual(
-    result.reports.map((entry) => entry.outcome),
-    ['skipped', 'done', 'needs-human'],
-  );
-  assert.equal(result.stoppedAt, undefined);
+  expect(fake.processed).toStrictEqual([1, 2, 3]);
+  expect(result.reports.map((entry) => entry.outcome)).toStrictEqual([
+    'skipped',
+    'done',
+    'needs-human',
+  ]);
+  expect(result.stoppedAt).toBe(undefined);
 });
 
 test('a user who asks to stop ends the run after the current issue', async () => {
@@ -42,16 +42,16 @@ test('a user who asks to stop ends the run after the current issue', async () =>
   };
   fake.stop = () => stopped;
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
-  assert.equal(result.stoppedAt, 2);
+  expect(fake.processed).toStrictEqual([1, 2]);
+  expect(result.stoppedAt).toBe(2);
 });
 
 test('a user who asks to stop before the run fetches the open issues gets no issue claimed', async () => {
   const fake = loop({ 1: 'done', 2: 'done' });
   fake.stop = () => true;
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, []);
-  assert.deepEqual(result.reports, []);
+  expect(fake.processed).toStrictEqual([]);
+  expect(result.reports).toStrictEqual([]);
 });
 
 test('a user who asks to stop while the run fetches the open issues gets no issue claimed', async () => {
@@ -65,8 +65,8 @@ test('a user who asks to stop while the run fetches the open issues gets no issu
   };
   fake.stop = () => stopped;
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, []);
-  assert.deepEqual(result.reports, []);
+  expect(fake.processed).toStrictEqual([]);
+  expect(result.reports).toStrictEqual([]);
 });
 
 test('a run ends after an issue that leaves main broken', async () => {
@@ -76,8 +76,8 @@ test('a run ends after an issue that leaves main broken', async () => {
     return { ...report(target.number, 'needs-human'), halt: true };
   };
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(result.stoppedAt, 1);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(result.stoppedAt).toBe(1);
 });
 
 test('the run handles an issue opened during the run in the same run', async () => {
@@ -85,7 +85,7 @@ test('the run handles an issue opened during the run in the same run', async () 
   const lists = [[issue(1)], [issue(1), issue(2)], [issue(1), issue(2)]];
   fake.issues = async () => lists.shift() ?? [];
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
+  expect(fake.processed).toStrictEqual([1, 2]);
 });
 
 test('the run does not handle an issue closed during the run', async () => {
@@ -93,7 +93,7 @@ test('the run does not handle an issue closed during the run', async () => {
   const lists = [[issue(1), issue(2), issue(3)], [issue(3)], []];
   fake.issues = async () => lists.shift() ?? [];
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 3]);
+  expect(fake.processed).toStrictEqual([1, 3]);
 });
 
 test('the run handles each issue with the details fetched just before it', async () => {
@@ -107,7 +107,7 @@ test('the run handles each issue with the details fetched just before it', async
     return report(target.number, 'done');
   };
   await runIssues(fake);
-  assert.deepEqual(handled, [issue(1), changed]);
+  expect(handled).toStrictEqual([issue(1), changed]);
 });
 
 test('a run that cannot fetch the open issues ends with the reports of the issues it handled', async () => {
@@ -122,19 +122,16 @@ test('a run that cannot fetch the open issues ends with the reports of the issue
     return next;
   };
   const result = await runIssues(fake);
-  assert.deepEqual(
-    result.reports.map((entry) => entry.issue),
-    [1],
-  );
-  assert.equal(result.error, failure);
+  expect(result.reports.map((entry) => entry.issue)).toStrictEqual([1]);
+  expect(result.error).toBe(failure);
 });
 
 test('the run exits with code 1 only when an issue needs a person or failed', () => {
-  assert.equal(exitCode([report(1, 'done'), report(2, 'skipped')]), 0);
-  assert.equal(exitCode([report(1, 'needs-human')]), 1);
-  assert.equal(exitCode([report(1, 'error')]), 1);
-  assert.equal(exitCode([report(1, 'stopped')]), 0);
-  assert.equal(exitCode([]), 0);
+  expect(exitCode([report(1, 'done'), report(2, 'skipped')])).toBe(0);
+  expect(exitCode([report(1, 'needs-human')])).toBe(1);
+  expect(exitCode([report(1, 'error')])).toBe(1);
+  expect(exitCode([report(1, 'stopped')])).toBe(0);
+  expect(exitCode([])).toBe(0);
 });
 
 function labelled(number: number, labels: string[]): Issue {
@@ -162,7 +159,7 @@ test('a person who answers a hand-over during the run gets the issue claimed aga
     ['needs-human', 'done', 'done', 'done'],
   );
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2, 1, 3]);
+  expect(fake.processed).toStrictEqual([1, 2, 1, 3]);
 });
 
 test('a person who makes a skipped issue ready during the run gets it claimed again at the next fetch', async () => {
@@ -173,7 +170,7 @@ test('a person who makes a skipped issue ready during the run gets it claimed ag
     ['skipped', 'done', 'done'],
   );
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2, 1]);
+  expect(fake.processed).toStrictEqual([1, 2, 1]);
 });
 
 test('the run does not claim again an issue that comes back with the labels it had after its attempt, and ends', async () => {
@@ -183,9 +180,9 @@ test('the run does not claim again an issue that comes back with the labels it h
     ['needs-human', 'done'],
   );
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
-  assert.equal(fake.fetches, 3);
-  assert.equal(result.reports.length, 2);
+  expect(fake.processed).toStrictEqual([1, 2]);
+  expect(fake.fetches).toBe(3);
+  expect(result.reports.length).toBe(2);
 });
 
 test('the run does not claim again an issue that failed with an error, even when its labels change', async () => {
@@ -194,7 +191,7 @@ test('the run does not claim again an issue that failed with an error, even when
     ['error', 'done'],
   );
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
+  expect(fake.processed).toStrictEqual([1, 2]);
 });
 
 test('the run claims again an issue that failed with an error and was handed over, once a person makes it ready', async () => {
@@ -209,7 +206,7 @@ test('the run claims again an issue that failed with an error and was handed ove
     return { ...report(target.number, outcome), handedOver: outcome === 'error' };
   };
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2, 1]);
+  expect(fake.processed).toStrictEqual([1, 2, 1]);
 });
 
 test('the run does not claim again an issue that is done, even when its labels change', async () => {
@@ -218,7 +215,7 @@ test('the run does not claim again an issue that is done, even when its labels c
     ['done', 'done'],
   );
   await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
+  expect(fake.processed).toStrictEqual([1, 2]);
 });
 
 function reclaimedBlocked(
@@ -271,15 +268,15 @@ function reclaimedBlocked(
 test('a person who changes the labels of a blocked issue gets it claimed once while it runs, even when another issue ends done meanwhile', async () => {
   const fake = reclaimedBlocked('done', 'while it runs');
   await runIssues({ ...fake, concurrency: 2 });
-  assert.equal(fake.overlapped, false);
-  assert.deepEqual(fake.processed, [1, 2, 3, 1]);
+  expect(fake.overlapped).toBe(false);
+  expect(fake.processed).toStrictEqual([1, 2, 3, 1]);
 });
 
 for (const outcome of ['done', 'error'] as const) {
   test(`a person who changes the labels of a blocked issue that then ends ${outcome} does not get it claimed again when another issue ends done`, async () => {
     const fake = reclaimedBlocked(outcome, 'after it ends');
     await runIssues({ ...fake, concurrency: 2 });
-    assert.deepEqual(fake.processed, [1, 2, 3, 1]);
+    expect(fake.processed).toStrictEqual([1, 2, 3, 1]);
   });
 }
 
@@ -331,10 +328,10 @@ test('a person who reads the run log sees the open count drop when an issue ends
   };
   const run = runIssues({ ...fake, concurrency: 1 });
   await until(() => fake.status() === 2, 'an open count of 2');
-  assert.deepEqual(fake.processed, [1, 2]);
+  expect(fake.processed).toStrictEqual([1, 2]);
   firstEnds.open();
   await run;
-  assert.deepEqual(fake.processed, [1, 2, 3]);
+  expect(fake.processed).toStrictEqual([1, 2, 3]);
 });
 
 test('a person who reads the run log sees the open count drop when the run closes an issue after a stop was asked for', async () => {
@@ -348,9 +345,9 @@ test('a person who reads the run log sees the open count drop when the run close
   };
   fake.stop = () => stopped;
   const result = await runIssues(fake);
-  assert.equal(result.stoppedAt, 1);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(fake.status(), 1);
+  expect(result.stoppedAt).toBe(1);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(fake.status()).toBe(1);
 });
 
 test('a run whose check before a claim asks it to stop claims no issue', async () => {
@@ -361,7 +358,7 @@ test('a run whose check before a claim asks it to stop claims no issue', async (
     stop = true;
   };
   await runIssues(stopping);
-  assert.deepEqual(stopping.processed, []);
+  expect(stopping.processed).toStrictEqual([]);
 });
 
 test('a run whose check before a claim changes nothing claims each issue after its check', async () => {
@@ -376,7 +373,7 @@ test('a run whose check before a claim changes nothing claims each issue after i
     return process(target, slot);
   };
   await runIssues(going);
-  assert.deepEqual(order, ['check', 'claim 1', 'check', 'claim 2']);
+  expect(order).toStrictEqual(['check', 'claim 1', 'check', 'claim 2']);
 });
 
 test('a person who takes back a stop that the run saw while claiming gets the rest of the pass claimed', async () => {
@@ -400,6 +397,6 @@ test('a person who takes back a stop that the run saw while claiming gets the re
     return report(target.number, 'done');
   };
   const result = await runIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2]);
-  assert.equal(result.stoppedAt, undefined);
+  expect(fake.processed).toStrictEqual([1, 2]);
+  expect(result.stoppedAt).toBe(undefined);
 });

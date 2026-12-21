@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { failedCiLogs, rerunFailedCi, waitForCiChecks } from '../src/worker/ci-checks.mts';
 import { pollChecks } from '../src/worker/check-poll.mts';
 import type { Config } from '../src/shared/config.mts';
@@ -135,19 +134,18 @@ test('the worker reports timeout within the checks wait when GitHub lists a pass
     ...BASE_WAIT,
     timeoutMs,
   });
-  assert.equal(outcome, 'timeout');
+  expect(outcome).toBe('timeout');
   const elapsed = Date.now() - started;
-  assert.ok(elapsed < timeoutMs + 1_250, `the wait took ${elapsed} ms`);
+  expect(elapsed < timeoutMs + 1_250, `the wait took ${elapsed} ms`).toBeTruthy();
 });
 
 test('the worker reports a read error when GitHub keeps exceeding the command timeout within the checks wait', async (t) => {
   const dir = await slowStatusGh(t, 1);
-  await assert.rejects(
+  await expect(
     withDefaultTimeout(200, () =>
       waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
     ),
-    /\/status\?.* did not finish in time\./,
-  );
+  ).rejects.toThrow(/\/status\?.* did not finish in time\./);
 });
 
 test('the worker passes the checks when every run on the commit ends without a failure or a cancel', async (t) => {
@@ -161,10 +159,9 @@ test('the worker passes the checks when every run on the commit ends without a f
     },
     { databaseId: 3, name: 'Docs', status: 'completed', conclusion: 'skipped' },
   ]);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'pass',
-  );
+  ).toBe('pass');
 });
 
 test('the worker reports the checks cancelled when every run on the commit was cancelled before it finished', async (t) => {
@@ -172,10 +169,9 @@ test('the worker reports the checks cancelled when every run on the commit was c
     { databaseId: 1, name: 'CI', status: 'completed', conclusion: 'cancelled' },
     { databaseId: 2, name: 'Docs', status: 'completed', conclusion: 'skipped' },
   ]);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'cancelled',
-  );
+  ).toBe('cancelled');
 });
 
 test('the worker reports the checks cancelled when the CI run on the commit was cancelled and another workflow succeeded', async (t) => {
@@ -188,10 +184,9 @@ test('the worker reports the checks cancelled when the CI run on the commit was 
       conclusion: 'success',
     },
   ]);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'cancelled',
-  );
+  ).toBe('cancelled');
 });
 
 test('the worker fails the checks when a workflow run on the commit ends waiting for someone to approve it', async (t) => {
@@ -204,10 +199,9 @@ test('the worker fails the checks when a workflow run on the commit ends waiting
     },
     { databaseId: 2, name: 'Docs', status: 'completed', conclusion: 'success' },
   ]);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'fail',
-  );
+  ).toBe('fail');
 });
 
 test('the worker reruns a failed workflow run and leaves one that waits for approval alone', async (t) => {
@@ -247,16 +241,15 @@ test('the worker reruns a failed workflow run and leaves one that waits for appr
     ],
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main'), ['2']);
-  assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '2\n');
+  expect(await rerunFailedCi(repo, 'abc', 'main')).toStrictEqual(['2']);
+  expect(await readFile(join(dir, 'reruns'), 'utf8')).toBe('2\n');
 });
 
 test('the worker reports no checks when the commit starts no run', async (t) => {
   const dir = await fakeRunsGh(t, []);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'none',
-  );
+  ).toBe('none');
 });
 
 test('the worker fails the checks when a check run from a CI other than GitHub Actions fails on the commit', async (t) => {
@@ -271,10 +264,9 @@ test('the worker fails the checks when a check run from a CI other than GitHub A
       },
     ],
   });
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'fail',
-  );
+  ).toBe('fail');
 });
 
 test('the worker fails the checks when a check run from a CI other than GitHub Actions waits for someone to act on the commit', async (t) => {
@@ -289,10 +281,9 @@ test('the worker fails the checks when a check run from a CI other than GitHub A
       },
     ],
   });
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'fail',
-  );
+  ).toBe('fail');
 });
 
 test('the worker waits for a pending commit status and fails the checks when it then fails', async (t) => {
@@ -302,10 +293,9 @@ test('the worker waits for a pending commit status and fails the checks when it 
       [{ name: 'ci/jenkins', state: 'failure', url: 'https://ci.example/2' }],
     ],
   });
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'fail',
-  );
+  ).toBe('fail');
 });
 
 test('the worker fails the checks when a failing commit status shows up after the first check has passed', async (t) => {
@@ -318,26 +308,24 @@ test('the worker fails the checks when a failing commit status shows up after th
       ],
     ],
   });
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', {
       ...BASE_WAIT,
       graceMs: 60_000,
     }),
-    'fail',
-  );
+  ).toBe('fail');
 });
 
 test('the worker times out the checks while a commit status stays pending', async (t) => {
   const dir = await fakeRunsGh(t, [], [], {
     statuses: [[{ name: 'ci/jenkins', state: 'pending', url: '' }]],
   });
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', {
       ...BASE_WAIT,
       timeoutMs: 1500,
     }),
-    'timeout',
-  );
+  ).toBe('timeout');
 });
 
 test('the worker passes the checks when every run and every commit status on the commit succeeds', async (t) => {
@@ -358,10 +346,9 @@ test('the worker passes the checks when every run and every commit status on the
       statuses: [[{ name: 'ci/jenkins', state: 'success', url: '' }]],
     },
   );
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'pass',
-  );
+  ).toBe('pass');
 });
 
 test('the worker reruns the failed jobs of the failed runs on the commit only and goes on once they restart', async (t) => {
@@ -409,9 +396,9 @@ test('the worker reruns the failed jobs of the failed runs on the commit only an
       sent.push('started');
     },
   );
-  assert.deepEqual(runs, ['1']);
-  assert.deepEqual(sent, ['started']);
-  assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '1\n');
+  expect(runs).toStrictEqual(['1']);
+  expect(sent).toStrictEqual(['started']);
+  expect(await readFile(join(dir, 'reruns'), 'utf8')).toBe('1\n');
 });
 
 test('the worker gives the fixer the logs of the failed runs on the commit only', async (t) => {
@@ -425,9 +412,9 @@ test('the worker gives the fixer the logs of the failed runs on the commit only'
     'main',
     1000,
   );
-  assert.match(report, /## CI/);
-  assert.match(report, /boom in 1/);
-  assert.doesNotMatch(report, /Docs|boom in 2/);
+  expect(report).toMatch(/## CI/);
+  expect(report).toMatch(/boom in 1/);
+  expect(report).not.toMatch(/Docs|boom in 2/);
 });
 
 test('the worker names the failed checks from other CI services with their links in the logs for the fixer', async (t) => {
@@ -456,9 +443,9 @@ test('the worker names the failed checks from other CI services with their links
     'main',
     1000,
   );
-  assert.match(report, /## build\nhttps:\/\/ci\.example\/1/);
-  assert.match(report, /## ci\/jenkins\nhttps:\/\/ci\.example\/2/);
-  assert.doesNotMatch(report, /lint/);
+  expect(report).toMatch(/## build\nhttps:\/\/ci\.example\/1/);
+  expect(report).toMatch(/## ci\/jenkins\nhttps:\/\/ci\.example\/2/);
+  expect(report).not.toMatch(/lint/);
 });
 
 test('the worker gives the one failed run the whole log budget when external checks failed next to it', async (t) => {
@@ -489,10 +476,10 @@ test('the worker gives the one failed run the whole log budget when external che
   const log = `${'a'.repeat(30)}real error${'b'.repeat(60)}`;
   await writeFile(join(dir, 'log'), log);
   const report = await failedCiLogs({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', 100);
-  assert.ok(report.includes(log), report);
-  assert.match(report, /## deploy/);
-  assert.match(report, /## bot/);
-  assert.match(report, /## ci\/jenkins/);
+  expect(report.includes(log), report).toBeTruthy();
+  expect(report).toMatch(/## deploy/);
+  expect(report).toMatch(/## bot/);
+  expect(report).toMatch(/## ci\/jenkins/);
 });
 
 const ISSUE_RUNS = [
@@ -531,17 +518,16 @@ const ISSUE_RUNS = [
 
 test('the worker passes the checks when the push run of the commit passes, whatever the runs that other events started on it do', async (t) => {
   const dir = await fakeRunsGh(t, ISSUE_RUNS);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'pass',
-  );
+  ).toBe('pass');
 });
 
 test('the worker neither reruns nor reads the logs of a failed run that an event other than push started on the commit', async (t) => {
   const dir = await fakeRunsGh(t, ISSUE_RUNS);
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await failedCiLogs(repo, 'abc', 'main', 1000), '');
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main'), []);
+  expect(await failedCiLogs(repo, 'abc', 'main', 1000)).toBe('');
+  expect(await rerunFailedCi(repo, 'abc', 'main')).toStrictEqual([]);
 });
 
 test('a user whose landed commit has a passed push run and a failed issues run gets the issue closed and done', async (t) => {
@@ -551,9 +537,9 @@ test('a user whose landed commit has a passed push run and a failed issues run g
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(target.labels.at(-1)!.label, 'status:done');
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.at(-1)!.label).toBe('status:done');
 });
 
 const OTHER_REF_RUNS = [
@@ -592,17 +578,16 @@ const OTHER_REF_RUNS = [
 
 test('the worker passes the checks when the push run of the base branch passes, whatever the push runs of a tag or another branch do', async (t) => {
   const dir = await fakeRunsGh(t, OTHER_REF_RUNS);
-  assert.equal(
+  expect(
     await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'pass',
-  );
+  ).toBe('pass');
 });
 
 test('the worker neither reruns nor reads the logs of a failed push run of a tag or another branch on the commit', async (t) => {
   const dir = await fakeRunsGh(t, OTHER_REF_RUNS);
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await failedCiLogs(repo, 'abc', 'main', 1000), '');
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main'), []);
+  expect(await failedCiLogs(repo, 'abc', 'main', 1000)).toBe('');
+  expect(await rerunFailedCi(repo, 'abc', 'main')).toStrictEqual([]);
 });
 
 test('a user whose landed commit has a passed push run on the base branch and a failed push run on a tag gets the issue closed and done', async (t) => {
@@ -614,9 +599,9 @@ test('a user whose landed commit has a passed push run on the base branch and a 
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(target.labels.at(-1)!.label, 'status:done');
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.at(-1)!.label).toBe('status:done');
 });
 
 test('a user whose landed commit gets a failing commit status after the first check has passed gets the issue handed to a person, not closed', async (t) => {
@@ -637,9 +622,9 @@ test('a user whose landed commit gets a failing commit status after the first ch
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.reason, 'check budget');
-  assert.deepEqual(target.closed, []);
-  assert.ok(target.labels.every((entry) => entry.label !== 'status:done'));
+  expect(report.reason).toBe('check budget');
+  expect(target.closed).toStrictEqual([]);
+  expect(target.labels.every((entry) => entry.label !== 'status:done')).toBeTruthy();
 });
 
 test(
@@ -659,11 +644,11 @@ test(
     };
     const started = Date.now();
     const report = await target.run();
-    assert.equal(report.outcome, 'stopped');
-    assert.ok(Date.now() - started < 60_000);
-    assert.ok(target.comments.every((comment) => !comment.includes('needs help')));
-    assert.equal((await target.state())?.handedOver, undefined);
-    assert.equal(target.labels.at(-1)?.label, 'status:in-review');
+    expect(report.outcome).toBe('stopped');
+    expect(Date.now() - started < 60_000).toBeTruthy();
+    expect(target.comments.every((comment) => !comment.includes('needs help'))).toBeTruthy();
+    expect((await target.state())?.handedOver).toBe(undefined);
+    expect(target.labels.at(-1)?.label).toBe('status:in-review');
   },
 );
 
@@ -691,10 +676,10 @@ for (const [checks, state] of [
         time,
       );
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
-    assert.deepEqual(target.closed, [7]);
-    assert.equal(target.labels.at(-1)!.label, 'status:done');
-    assert.equal(time.time, 60_000);
+    expect(report.outcome).toBe('done');
+    expect(target.closed).toStrictEqual([7]);
+    expect(target.labels.at(-1)!.label).toBe('status:done');
+    expect(time.time).toBe(60_000);
   });
 }
 
@@ -730,20 +715,19 @@ const RATE_LIMIT = 'gh: API rate limit exceeded for user ID 1. (HTTP 403)';
 test('a user whose read of the checks on main hits a rate limit five times and then passes gets the issue closed and done after a minute between reads', async (t) => {
   const { target, time } = await failingReads(t, {}, 5, RATE_LIMIT);
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(time.time, 300_000);
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(time.time).toBe(300_000);
 });
 
 test('a user whose read of the checks on main hits a rate limit past the check timeout gets the issue handed over with the timeout reason and a comment that names the rate limit', async (t) => {
   const { target, time } = await failingReads(t, { checkTimeoutMinutes: 2 }, Infinity, RATE_LIMIT);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks timeout');
-  assert.equal(report.halt, true);
-  assert.equal(time.time, 120_000);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks timeout');
+  expect(report.halt).toBe(true);
+  expect(time.time).toBe(120_000);
+  expect(target.comments.at(-1)!).toMatch(
     /GitHub refused to read the checks on main with a rate limit/,
   );
 });
@@ -751,10 +735,10 @@ test('a user whose read of the checks on main hits a rate limit past the check t
 test('a user whose read of the checks on main fails three times in a row with another error gets the issue handed over with checks error', async (t) => {
   const { target, time } = await failingReads(t, {}, 3, 'gh: could not resolve host');
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'checks error');
-  assert.equal(report.halt, true);
-  assert.equal(time.time, 30_000);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('checks error');
+  expect(report.halt).toBe(true);
+  expect(time.time).toBe(30_000);
 });
 
 type RerunPlan = {
@@ -880,10 +864,10 @@ test(
       after: [[], [FAILED_CI], [QUEUED_CI], [PASSED_CI]],
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
-    assert.equal(report.ciFixes, 0);
-    assert.deepEqual(fixerReads, []);
-    assert.deepEqual(target.reverts, []);
+    expect(report.outcome).toBe('done');
+    expect(report.ciFixes).toBe(0);
+    expect(fixerReads).toStrictEqual([]);
+    expect(target.reverts).toStrictEqual([]);
   },
 );
 
@@ -898,13 +882,12 @@ test(
       after: [[PASSED_CI]],
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'needs-human');
-    assert.equal(report.reason, 'checks error');
-    assert.equal(report.halt, true);
-    assert.deepEqual(target.reverts, []);
-    assert.match(target.comments.at(-1)!, /Bad credentials/);
-    assert.match(
-      target.comments.at(-1)!,
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe('checks error');
+    expect(report.halt).toBe(true);
+    expect(target.reverts).toStrictEqual([]);
+    expect(target.comments.at(-1)!).toMatch(/Bad credentials/);
+    expect(target.comments.at(-1)!).toMatch(
       /landed commit is on `main`, and its checks were not awaited/,
     );
   },
@@ -920,8 +903,8 @@ test(
       after: [[], [], [QUEUED_CI], [{ ...FAILED_CI, attempt: 2 }]],
     });
     await target.run();
-    assert.deepEqual(fixerReads, ['5\n']);
-    assert.ok(target.prompts.some((entry) => entry.role === 'fixer'));
+    expect(fixerReads).toStrictEqual(['5\n']);
+    expect(target.prompts.some((entry) => entry.role === 'fixer')).toBeTruthy();
   },
 );
 
@@ -939,9 +922,9 @@ test(
       ],
     });
     await target.run();
-    assert.deepEqual(fixerReads, ['4\n']);
+    expect(fixerReads).toStrictEqual(['4\n']);
     const fixer = target.prompts.find((entry) => entry.role === 'fixer');
-    assert.match(fixer!.prompt, /boom in 2/);
+    expect(fixer!.prompt).toMatch(/boom in 2/);
   },
 );
 
@@ -955,9 +938,9 @@ test(
       after: [[{ ...QUEUED_CI, status: 'in_progress' }], [PASSED_CI]],
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
-    assert.equal(report.ciFixes, 0);
-    assert.deepEqual(fixerReads, []);
+    expect(report.outcome).toBe('done');
+    expect(report.ciFixes).toBe(0);
+    expect(fixerReads).toStrictEqual([]);
   },
 );
 
@@ -986,11 +969,11 @@ test('a user without rerun permission gets the remaining workflow results before
     after: [[FAILED_CI, FAILED_E2E]],
   });
   await target.run();
-  const fixer = target.prompts.find((entry) => entry.role === 'fixer');
-  assert.ok(fixer);
-  assert.match(fixer.prompt, /boom in 1/);
-  assert.match(fixer.prompt, /boom in 2/);
-  assert.ok(Number(await readFile(join(dir, 'before-reads'), 'utf8')) > 2);
+  const fixer = target.prompts.find((entry) => entry.role === 'fixer')!;
+  expect(fixer).toBeTruthy();
+  expect(fixer.prompt).toMatch(/boom in 1/);
+  expect(fixer.prompt).toMatch(/boom in 2/);
+  expect(Number(await readFile(join(dir, 'before-reads'), 'utf8')) > 2).toBeTruthy();
 });
 
 test(
@@ -1010,10 +993,10 @@ test(
       ],
     });
     await target.run();
-    assert.equal(await readFile(join(dir, 'rerun-ids'), 'utf8'), '1\n2\n');
-    assert.deepEqual(fixerReads, ['8\n']);
+    expect(await readFile(join(dir, 'rerun-ids'), 'utf8')).toBe('1\n2\n');
+    expect(fixerReads).toStrictEqual(['8\n']);
     const fixer = target.prompts.find((entry) => entry.role === 'fixer');
-    assert.match(fixer!.prompt, /boom in 2/);
+    expect(fixer!.prompt).toMatch(/boom in 2/);
   },
 );
 
@@ -1030,8 +1013,8 @@ test('the worker leaves alone a failed run whose failed jobs were already rerun'
     ],
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main'), ['2']);
-  assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '2\n');
+  expect(await rerunFailedCi(repo, 'abc', 'main')).toStrictEqual(['2']);
+  expect(await readFile(join(dir, 'reruns'), 'utf8')).toBe('2\n');
 });
 
 test(
@@ -1053,8 +1036,8 @@ test(
       ],
     });
     await target.run();
-    assert.equal(await readFile(join(dir, 'rerun-ids'), 'utf8'), '1\n2\n');
-    assert.deepEqual(fixerReads, ['9\n']);
+    expect(await readFile(join(dir, 'rerun-ids'), 'utf8')).toBe('1\n2\n');
+    expect(fixerReads).toStrictEqual(['9\n']);
   },
 );
 
@@ -1081,8 +1064,8 @@ test('a user whose landed commit fails only a check from another CI service gets
   const rerun = target.events.findIndex(
     (event) => event.kind === 'ci-checks.rerun' && event.sha === '2',
   );
-  assert.ok(rerun !== -1 && (fixer === -1 || rerun < fixer));
-  assert.deepEqual(target.events[rerun]!.runs, []);
+  expect(rerun !== -1 && (fixer === -1 || rerun < fixer)).toBeTruthy();
+  expect(target.events[rerun]!.runs).toStrictEqual([]);
 });
 
 const RELEASE_FAILED_CI = {
@@ -1114,8 +1097,8 @@ test('the worker passes the checks when the only failed job of a workflow run is
     jobs: RELEASE_FAILED_JOBS,
   });
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'pass');
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'fail');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release'])).toBe('pass');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], [])).toBe('fail');
 });
 
 test('a user whose cancelled workflow run only lists a skipped test job gets cancelled with and without an unrelated ignored check', async (t) => {
@@ -1130,8 +1113,8 @@ test('a user whose cancelled workflow run only lists a skipped test job gets can
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'cancelled');
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], [])).toBe('cancelled');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release'])).toBe('cancelled');
 });
 
 test('a user whose cancelled workflow run lists a skipped test and a skipped ignored release job gets cancelled', async (t) => {
@@ -1149,7 +1132,7 @@ test('a user whose cancelled workflow run lists a skipped test and a skipped ign
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'cancelled');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release'])).toBe('cancelled');
 });
 
 test('the worker keeps waiting when a running workflow has only listed its ignored matrix setup job', async (t) => {
@@ -1159,7 +1142,7 @@ test('the worker keeps waiting when a running workflow has only listed its ignor
     undefined,
     { jobs: { 1: [{ databaseId: 11, name: 'plan', status: 'in_progress', conclusion: '' }] } },
   );
-  assert.equal(
+  expect(
     await waitForCiChecks(
       { owner: 'acme', name: 'tool', root: dir },
       'abc',
@@ -1168,8 +1151,7 @@ test('the worker keeps waiting when a running workflow has only listed its ignor
       [],
       ['plan'],
     ),
-    'timeout',
-  );
+  ).toBe('timeout');
 });
 
 test('the worker keeps waiting for a running workflow after every non-ignored job passes', async (t) => {
@@ -1205,10 +1187,9 @@ test('the worker keeps waiting for a running workflow after every non-ignored jo
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(
+  expect(
     await waitForCiChecks(repo, 'abc', 'main', { ...BASE_WAIT, timeoutMs: 1500 }, [], ['release']),
-    'timeout',
-  );
+  ).toBe('timeout');
 });
 
 test('the worker keeps waiting for a running workflow run whose listed jobs have all finished', async (t) => {
@@ -1238,10 +1219,9 @@ test('the worker keeps waiting for a running workflow run whose listed jobs have
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(
+  expect(
     await waitForCiChecks(repo, 'abc', 'main', { ...BASE_WAIT, timeoutMs: 1500 }, [], ['release']),
-    'timeout',
-  );
+  ).toBe('timeout');
 });
 
 test('the worker fails the checks when a job outside the ignored checks fails next to an ignored one', async (t) => {
@@ -1264,7 +1244,7 @@ test('the worker fails the checks when a job outside the ignored checks fails ne
     },
   });
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'fail');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release'])).toBe('fail');
 });
 
 const APPROVAL_CI = {
@@ -1284,11 +1264,11 @@ const APPROVAL_JOBS = {
 test('the worker fails the checks and reruns no workflow run that waits for approval next to an ignored job', async (t) => {
   const dir = await fakeRunsGh(t, [APPROVAL_CI], [], { jobs: APPROVAL_JOBS });
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release']), 'fail');
-  assert.equal(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], []), 'fail');
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release']), []);
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, []), []);
-  await assert.rejects(readFile(join(dir, 'reruns'), 'utf8'));
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['release'])).toBe('fail');
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], [])).toBe('fail');
+  expect(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release'])).toStrictEqual([]);
+  expect(await rerunFailedCi(repo, 'abc', 'main', () => {}, [])).toStrictEqual([]);
+  await expect(readFile(join(dir, 'reruns'), 'utf8')).rejects.toThrow();
 });
 
 test('the worker still reruns a workflow run whose kept job fails next to a skipped ignored one', async (t) => {
@@ -1306,8 +1286,8 @@ test('the worker still reruns a workflow run whose kept job fails next to a skip
     },
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release']), ['1']);
-  assert.equal(await readFile(join(dir, 'reruns'), 'utf8'), '1\n');
+  expect(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release'])).toStrictEqual(['1']);
+  expect(await readFile(join(dir, 'reruns'), 'utf8')).toBe('1\n');
 });
 
 test('the worker leaves out a check run and a commit status whose names are in the ignored checks', async (t) => {
@@ -1331,8 +1311,7 @@ test('the worker leaves out a check run and a commit status whose names are in t
     statuses: [[{ name: 'ci/jenkins', state: 'pending', url: '' }]],
   });
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(
-    await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['deploy', 'ci/jenkins']),
+  expect(await waitForCiChecks(repo, 'abc', 'main', BASE_WAIT, [], ['deploy', 'ci/jenkins'])).toBe(
     'pass',
   );
 });
@@ -1342,8 +1321,8 @@ test('the worker neither reruns nor reads the logs of a run whose only failed jo
     jobs: RELEASE_FAILED_JOBS,
   });
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await failedCiLogs(repo, 'abc', 'main', 1000, ['release']), '');
-  assert.deepEqual(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release']), []);
+  expect(await failedCiLogs(repo, 'abc', 'main', 1000, ['release'])).toBe('');
+  expect(await rerunFailedCi(repo, 'abc', 'main', () => {}, ['release'])).toStrictEqual([]);
 });
 
 test('the worker gives the fixer the logs of the failed jobs outside the ignored checks only', async (t) => {
@@ -1381,9 +1360,9 @@ test('the worker gives the fixer the logs of the failed jobs outside the ignored
     1000,
     ['release', 'deploy'],
   );
-  assert.match(report, /## ci \/ check/);
-  assert.match(report, /boom in job 11/);
-  assert.doesNotMatch(report, /release|boom in job 12|deploy/);
+  expect(report).toMatch(/## ci \/ check/);
+  expect(report).toMatch(/boom in job 11/);
+  expect(report).not.toMatch(/release|boom in job 12|deploy/);
 });
 
 for (const ignoredChecks of [['release'], []]) {
@@ -1405,13 +1384,13 @@ for (const ignoredChecks of [['release'], []]) {
     target.context.ports.failedCiLogs = failedCiLogs;
     const report = await target.run();
     if (ignoredChecks.length > 0) {
-      assert.equal(report.outcome, 'done');
-      assert.deepEqual(target.closed, [7]);
-      assert.deepEqual(target.reverts, []);
+      expect(report.outcome).toBe('done');
+      expect(target.closed).toStrictEqual([7]);
+      expect(target.reverts).toStrictEqual([]);
     } else {
-      assert.equal(report.reason, 'check budget');
-      assert.deepEqual(target.closed, []);
-      assert.notDeepEqual(target.reverts, []);
+      expect(report.reason).toBe('check budget');
+      expect(target.closed).toStrictEqual([]);
+      expect(target.reverts).not.toStrictEqual([]);
     }
   });
 }
@@ -1459,11 +1438,11 @@ for (const [runConclusion, reason, comment] of [
     target.context.ports.rerunFailedCi = rerunFailedCi;
     target.context.ports.failedCiLogs = failedCiLogs;
     const report = await target.run();
-    assert.equal(report.outcome, 'needs-human');
-    assert.equal(report.reason, reason);
-    assert.equal(report.halt, true);
-    assert.match(target.comments.at(-1)!, comment);
-    assert.deepEqual(target.reverts, []);
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe(reason);
+    expect(report.halt).toBe(true);
+    expect(target.comments.at(-1)!).toMatch(comment);
+    expect(target.reverts).toStrictEqual([]);
   });
 }
 
@@ -1488,15 +1467,14 @@ test('a user whose ignored build job fails so GitHub skips the kept test job tha
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks cut short');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks cut short');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nA job in `ignoredChecks` failed on main and GitHub cancelled or skipped another job of its workflow run/,
   );
-  assert.deepEqual(target.closed, []);
-  assert.deepEqual(target.reverts, []);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
 });
 
 test('a user whose cancelled workflow run skips the kept test job next to an ignored release gets a hand-over with main checks cancelled and no close', async (t) => {
@@ -1520,15 +1498,14 @@ test('a user whose cancelled workflow run skips the kept test job next to an ign
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks cancelled');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks cancelled');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main were cancelled before they finished/,
   );
-  assert.deepEqual(target.closed, []);
-  assert.deepEqual(target.reverts, []);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
 });
 
 test('a maintainer who cancels a workflow with a failed job and an ignored job gets a hand-over without a revert', async (t) => {
@@ -1555,11 +1532,11 @@ test('a maintainer who cancels a workflow with a failed job and an ignored job g
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.deepEqual(target.reverts, []);
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks cancelled');
-  assert.equal(report.halt, true);
-  assert.deepEqual(target.closed, []);
+  expect(target.reverts).toStrictEqual([]);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks cancelled');
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
 });
 
 test('a maintainer who cancels one workflow while another fails its rerun gets a hand-over without a revert', async (t) => {
@@ -1575,11 +1552,11 @@ test('a maintainer who cancels one workflow while another fails its rerun gets a
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.deepEqual(target.reverts, []);
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks cancelled');
-  assert.equal(report.halt, true);
-  assert.deepEqual(target.closed, []);
+  expect(target.reverts).toStrictEqual([]);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks cancelled');
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
 });
 
 test('a user with ignoredChecks whose landed commit fails a continue-on-error job in a run that GitHub concludes success gets the issue closed and done with no rerun, fixer or hand-over', async (t) => {
@@ -1606,9 +1583,9 @@ test('a user with ignoredChecks whose landed commit fails a continue-on-error jo
   target.context.ports.rerunFailedCi = rerunFailedCi;
   target.context.ports.failedCiLogs = failedCiLogs;
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.deepEqual(target.reverts, []);
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.reverts).toStrictEqual([]);
 });
 
 const TEST_FAILED = {
@@ -1676,9 +1653,9 @@ test(
       { checkTimeoutMinutes: 1, ignoredChecks: ['release'] },
     );
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
-    assert.equal(await readFile(join(dir, 'rerun-ids'), 'utf8'), '1\n');
-    assert.equal((await target.state())?.halted, undefined);
-    assert.deepEqual(target.reverts, []);
+    expect(report.outcome).toBe('done');
+    expect(await readFile(join(dir, 'rerun-ids'), 'utf8')).toBe('1\n');
+    expect((await target.state())?.halted).toBe(undefined);
+    expect(target.reverts).toStrictEqual([]);
   },
 );

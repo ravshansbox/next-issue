@@ -1,9 +1,8 @@
-import assert from 'node:assert/strict';
 import fs, { existsSync } from 'node:fs';
 import { appendFile, realpath, stat } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, vi, type TestContext, test } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Clock } from '../src/shared/durations.mts';
 import { hasCode } from '../src/shared/errors.mts';
@@ -29,16 +28,16 @@ async function oldWorker(
   const root = await realpath(await tempDir('/tmp'));
   const { logPath: _logPath, ...paths } = workerPaths(root);
   const fake = fakeRuns();
-  const started = await startWorker({
+  const started = (await startWorker({
     root,
     ...paths,
     version: '2.0.0',
     runRepo: (root, args, controls) => fake.runRepo(root, args, controls),
     versionCheck: versionCheck(0),
     ...options,
-  });
-  assert.ok(started);
-  t.after(async () => {
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
     await started.close();
     const holder = await lockHolder(paths.lockPath);
     if (holder !== undefined && holder !== process.pid) {
@@ -76,19 +75,19 @@ test('a watching run that stops for a newer client comes back on the newer worke
     launch: { command: process.execPath, args: [SUCCESSOR] },
   });
   const asked = await client.next((value) => runOf(root, value)?.upgrade !== undefined);
-  assert.deepEqual(runOf(root, asked)?.upgrade, { from: '2.0.0', to: '2.1.0', resumes: true });
+  expect(runOf(root, asked)?.upgrade).toStrictEqual({ from: '2.0.0', to: '2.1.0', resumes: true });
   await client.close();
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.1.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
-  assert.equal(resumed?.watching, true);
-  assert.equal(resumed?.hunting, true);
+  expect(resumed?.status).toBe('running');
+  expect(resumed?.watching).toBe(true);
+  expect(resumed?.hunting).toBe(true);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -100,15 +99,18 @@ test('a person who connects to the newer worker after a hand-over still reaches 
   await client.next((value) => runOf(root, value)?.watching === true);
   const oldSocket = fs.statSync(socketPath);
   const realStatSync = fs.statSync;
-  t.mock.method(fs, 'statSync', ((path: fs.PathLike, options?: fs.StatSyncOptions) => {
+  vi.spyOn(fs, 'statSync').mockImplementation(((
+    path: fs.PathLike,
+    options?: fs.StatSyncOptions,
+  ) => {
     const actual = (
       realStatSync as (path: fs.PathLike, options?: fs.StatSyncOptions) => fs.Stats | undefined
     )(path, options);
     return path === socketPath && actual !== undefined ? oldSocket : actual;
-  }) as typeof fs.statSync);
+  }) as typeof fs.statSync as never);
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
     syncBuiltinESMExports();
   });
   client.send({
@@ -121,12 +123,12 @@ test('a person who connects to the newer worker after a hand-over still reaches 
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.1.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
+  expect(resumed?.status).toBe('running');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -148,7 +150,7 @@ test('a run whose upgrade a still newer client raises comes back on the newer cl
     launch: { command: process.execPath, args: [SUCCESSOR, '2.2.0', '0', '0'] },
   });
   const asked = await client.next((value) => runOf(root, value)?.upgrade?.to === '2.2.0');
-  assert.deepEqual(runOf(root, asked)?.upgrade, {
+  expect(runOf(root, asked)?.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.2.0',
     resumes: true,
@@ -157,12 +159,12 @@ test('a run whose upgrade a still newer client raises comes back on the newer cl
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.2.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
+  expect(resumed?.status).toBe('running');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => value.type === 'end');
 });
@@ -195,7 +197,7 @@ test('a worker whose npm version check finishes after a newer client connects ha
   while (checked.length === 0) {
     await delay(10);
   }
-  assert.deepEqual(checked, ['2.1.0']);
+  expect(checked).toStrictEqual(['2.1.0']);
   client.send({
     type: 'hello',
     version: '2.2.0',
@@ -206,18 +208,18 @@ test('a worker whose npm version check finishes after a newer client connects ha
   await checking;
   const observer = await connect(t, socketPath);
   const observed = runOf(root, await observer.next((value) => value.type === 'runs'));
-  assert.deepEqual(observed?.upgrade, { from: '2.0.0', to: '2.2.0', resumes: true });
+  expect(observed?.upgrade).toStrictEqual({ from: '2.0.0', to: '2.2.0', resumes: true });
   await observer.close();
   await client.close();
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.2.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
+  expect(resumed?.status).toBe('running');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => value.type === 'end');
 });
@@ -244,22 +246,22 @@ test('a run whose upgrade npm raises after a newer client comes back on the npm 
   await client.next((value) => runOf(root, value)?.upgrade?.to === '2.1.0');
   await fake.controls().beforeClaim?.();
   const asked = await client.next((value) => runOf(root, value)?.upgrade?.to === '2.2.0');
-  assert.deepEqual(runOf(root, asked)?.upgrade, {
+  expect(runOf(root, asked)?.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.2.0',
     resumes: true,
   });
-  assert.deepEqual(checked, ['2.2.0']);
+  expect(checked).toStrictEqual(['2.2.0']);
   await client.close();
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.2.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
+  expect(resumed?.status).toBe('running');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => value.type === 'end');
 });
@@ -285,8 +287,8 @@ test('a person who switches the hunt severity of a running run to low sees the r
     root,
     await fresh.next((value) => runOf(root, value)?.status === 'running'),
   );
-  assert.equal(resumed?.hunting, true);
-  assert.equal(resumed?.huntSeverity, 'low');
+  expect(resumed?.hunting).toBe(true);
+  expect(resumed?.huntSeverity).toBe('low');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -299,7 +301,7 @@ test('a person who switches a run on pi to claude while an issue runs sees the r
   fake.controls().onEvent!({ kind: 'issue.start', issue: 7 });
   client.send({ type: 'start', root, args: ['--cli', 'claude'] });
   const switched = await client.next((value) => runOf(root, value)?.nextCli === 'claude');
-  assert.equal(runOf(root, switched)?.cli, 'pi');
+  expect(runOf(root, switched)?.cli).toBe('pi');
   client.send({
     type: 'hello',
     version: '2.1.0',
@@ -314,8 +316,8 @@ test('a person who switches a run on pi to claude while an issue runs sees the r
     root,
     await fresh.next((value) => runOf(root, value)?.status === 'running'),
   );
-  assert.equal(resumed?.cli, 'claude');
-  assert.equal(resumed?.nextCli, undefined);
+  expect(resumed?.cli).toBe('claude');
+  expect(resumed?.nextCli).toBe(undefined);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -335,7 +337,7 @@ test('a worker that hands its watching run over to a newer worker writes worker.
   await client.close();
   fake.finish();
   await started.closed;
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=hand-over code=0\n$/m);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=hand-over code=0\n$/m);
   const fresh = await connect(t, socketPath);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
@@ -359,8 +361,8 @@ test('a person whose watching run stops for a newer client sees it come back on 
   await started.closed;
   const fresh = await connect(t, socketPath);
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
-  assert.equal(resumed?.watching, true);
+  expect(resumed?.status).toBe('running');
+  expect(resumed?.watching).toBe(true);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -378,8 +380,7 @@ test('a client of a watching run whose worker cannot start the newer worker sees
   await client.next((value) => runOf(root, value)?.upgrade !== undefined);
   fake.finish();
   const failed = runOf(root, await client.next((value) => runOf(root, value)?.status === 'failed'));
-  assert.match(
-    failed?.error ?? '',
+  expect(failed?.error ?? '').toMatch(
     /^the worker could not start next-issue 2\.1\.0: the next-issue worker exited before it listened: .*ENOENT/,
   );
   await started.closed;
@@ -399,9 +400,8 @@ test('a worker that cannot start the newer worker writes worker.exit with reason
   });
   await client.next((value) => runOf(root, value)?.upgrade !== undefined);
   fake.finish();
-  assert.equal(await started.closed, 1);
-  assert.match(
-    log,
+  expect(await started.closed).toBe(1);
+  expect(log).toMatch(
     /^\d\d:\d\d:\d\d worker\.exit reason=hand-over-failed code=1 error=the worker could not start next-issue 2\.1\.0: .*\n$/m,
   );
   await client.closed;
@@ -424,13 +424,11 @@ test('a worker that hands its watching run over to a newer worker that refuses t
   await client.next((value) => runOf(root, value)?.upgrade !== undefined);
   fake.finish();
   const failed = runOf(root, await client.next((value) => runOf(root, value)?.status === 'failed'));
-  assert.equal(
-    failed?.error,
+  expect(failed?.error).toBe(
     'the worker could not start next-issue 2.1.0: the worker is shutting down, try again soon',
   );
-  assert.equal(await started.closed, 1);
-  assert.match(
-    log,
+  expect(await started.closed).toBe(1);
+  expect(log).toMatch(
     /^\d\d:\d\d:\d\d worker\.exit reason=hand-over-failed code=1 error=the worker could not start next-issue 2\.1\.0: the worker is shutting down, try again soon\n$/m,
   );
 });
@@ -456,11 +454,11 @@ test('a client of a watching run that fails while it stops for a newer client se
     root,
     await client.next((value) => runOf(root, value)?.status !== 'stopping'),
   );
-  assert.equal(ended?.status, 'failed');
-  assert.equal(ended?.error, 'gh failed');
+  expect(ended?.status).toBe('failed');
+  expect(ended?.error).toBe('gh failed');
   await started.closed;
   await client.closed;
-  assert.equal(await lockHolder(workerPaths(root).lockPath), undefined);
+  expect(await lockHolder(workerPaths(root).lockPath)).toBe(undefined);
 });
 
 test('a client that says hello with a malformed way to start the worker gets an error that names it', async (t) => {
@@ -468,7 +466,7 @@ test('a client that says hello with a malformed way to start the worker gets an 
   const client = await connect(t, socketPath);
   for (const launch of [{ command: 5, args: [] }, { command: 'npx' }, 'npx']) {
     client.send({ type: 'hello', version: '2.1.0', launch } as never);
-    assert.deepEqual(await client.next((value) => value.type === 'error'), {
+    expect(await client.next((value) => value.type === 'error')).toStrictEqual({
       type: 'error',
       root: '/repo',
       message: 'a hello message needs its launch as a command and a list of args',
@@ -488,24 +486,24 @@ test('a run with watching off that stops because npm serves a newer next-issue t
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
   await client.next((value) => runOf(root, value)?.status === 'running');
   await fake.controls().beforeClaim?.();
-  assert.equal(fake.controls().interrupts.afterIssue(), true);
-  assert.deepEqual(checked, ['2.1.0']);
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
+  expect(checked).toStrictEqual(['2.1.0']);
   fake.finish();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.1.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.watching, false);
-  assert.equal(resumed?.hunting, false);
+  expect(resumed?.watching).toBe(false);
+  expect(resumed?.hunting).toBe(false);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => value.type === 'end');
 });
 
 test('a run that is about to claim an issue and hunt at the same time shares one registry read and one npx check, and a later check runs again', async (t) => {
-  t.mock.method(process.stderr, 'write', () => true);
+  vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const registry = await fakeRegistry(t, { version: '2.1.0' });
   const checked: string[] = [];
   const { root, fake, started, socketPath } = await oldWorker(t, {
@@ -517,11 +515,11 @@ test('a run that is about to claim an issue and hunt at the same time shares one
   client.send({ type: 'start', root, args: ['--watch', 'on'] });
   await client.next((value) => runOf(root, value)?.status === 'running');
   await Promise.all([fake.controls().beforeClaim?.(), fake.controls().beforeHunt?.()]);
-  assert.equal(registry.asked(), 1);
-  assert.deepEqual(checked, ['2.1.0']);
+  expect(registry.asked()).toBe(1);
+  expect(checked).toStrictEqual(['2.1.0']);
   await fake.controls().beforeClaim?.();
-  assert.equal(registry.asked(), 2);
-  assert.deepEqual(checked, ['2.1.0', '2.1.0']);
+  expect(registry.asked()).toBe(2);
+  expect(checked).toStrictEqual(['2.1.0', '2.1.0']);
   await client.close();
   fake.finish();
   await started.closed;
@@ -530,10 +528,10 @@ test('a run that is about to claim an issue and hunt at the same time shares one
 test('a run that is about to claim an issue while npm serves a newer next-issue that npx cannot run yet goes on without an upgrade, the worker says it stays on its version and checks again before the issue after', async (t) => {
   let log = '';
   const written: string[] = [];
-  t.mock.method(process.stderr, 'write', (chunk: unknown) => {
+  vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
     written.push(String(chunk));
     return true;
-  });
+  }) as never);
   const registry = await fakeRegistry(t, { version: '2.1.0' });
   const checked: string[] = [];
   const { root, fake, started, socketPath } = await oldWorker(t, {
@@ -546,19 +544,19 @@ test('a run that is about to claim an issue while npm serves a newer next-issue 
   client.send({ type: 'start', root, args: ['--watch', 'on'] });
   await client.next((value) => runOf(root, value)?.status === 'running');
   await fake.controls().beforeClaim?.();
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
   await fake.controls().beforeClaim?.();
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
-  assert.deepEqual(checked, ['2.1.0', '2.1.0']);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
+  expect(checked).toStrictEqual(['2.1.0', '2.1.0']);
   const stays = written.filter((line) => line.startsWith('the worker stays on next-issue '));
-  assert.equal(stays.length, 2);
+  expect(stays.length).toBe(2);
   for (const line of stays) {
-    assert.match(line, /^the worker stays on next-issue 2\.0\.0: .+\n$/);
+    expect(line).toMatch(/^the worker stays on next-issue 2\.0\.0: .+\n$/);
   }
   await client.close();
   fake.finish();
   await started.closed;
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=idle code=0\n$/m);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=idle code=0\n$/m);
 });
 
 test('a worker that starts a newer worker leaves worker.log whole, so it keeps the lines the newer worker appends meanwhile', async (t) => {
@@ -587,7 +585,10 @@ test('a worker that starts a newer worker leaves worker.log whole, so it keeps t
     trimLog(logPath);
     await delay(10);
   }
-  assert.ok((await stat(logPath)).size >= before, 'worker.log was cut during the hand-over');
+  expect(
+    (await stat(logPath)).size >= before,
+    'worker.log was cut during the hand-over',
+  ).toBeTruthy();
   const fresh = await connect(t, socketPath);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
@@ -668,18 +669,18 @@ test('a hunting run with no ready issues that is about to hunt while npm serves 
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root, args: ['--hunt', 'on'] });
   const asked = await client.next((value) => runOf(root, value)?.upgrade !== undefined);
-  assert.deepEqual(runOf(root, asked)?.upgrade, { from: '2.0.0', to: '2.1.0', resumes: true });
+  expect(runOf(root, asked)?.upgrade).toStrictEqual({ from: '2.0.0', to: '2.1.0', resumes: true });
   await client.close();
   await started.closed;
-  assert.equal(run.hunts(), 0);
+  expect(run.hunts()).toBe(0);
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.1.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
-  assert.equal(resumed?.hunting, true);
+  expect(resumed?.status).toBe('running');
+  expect(resumed?.hunting).toBe(true);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -694,18 +695,18 @@ test('a watching run with no open issues and hunting off that starts a pass whil
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root, args: ['--watch', 'on'] });
   const asked = await client.next((value) => runOf(root, value)?.upgrade !== undefined);
-  assert.deepEqual(runOf(root, asked)?.upgrade, { from: '2.0.0', to: '2.1.0', resumes: true });
+  expect(runOf(root, asked)?.upgrade).toStrictEqual({ from: '2.0.0', to: '2.1.0', resumes: true });
   await client.close();
   await started.closed;
   const fresh = await connect(t, socketPath);
-  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+  expect(await fresh.next((value) => value.type === 'hello')).toStrictEqual({
     type: 'hello',
     version: '2.1.0',
   });
   const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
-  assert.equal(resumed?.status, 'running');
-  assert.equal(resumed?.watching, true);
-  assert.equal(resumed?.hunting, false);
+  expect(resumed?.status).toBe('running');
+  expect(resumed?.watching).toBe(true);
+  expect(resumed?.hunting).toBe(false);
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
@@ -723,8 +724,8 @@ for (const [answer, what] of [
     const client = await connect(t, socketPath);
     client.send({ type: 'start', root, args: ['--hunt', 'on'] });
     await run.hunted;
-    assert.equal(run.hunts(), 1);
-    assert.equal(registry.asked(), 1);
+    expect(run.hunts()).toBe(1);
+    expect(registry.asked()).toBe(1);
     client.send({ type: 'stop', root });
     const ended = runOf(
       root,
@@ -732,7 +733,7 @@ for (const [answer, what] of [
         (value) => value.type === 'runs' && runOf(root, value)?.status === 'stopped',
       ),
     );
-    assert.equal(ended?.upgrade, undefined);
+    expect(ended?.upgrade).toBe(undefined);
     await started.close();
   });
 }
@@ -745,7 +746,7 @@ test('a hunting run that is about to hunt while npm cannot be reached starts the
   const client = await connect(t, socketPath);
   client.send({ type: 'start', root, args: ['--hunt', 'on'] });
   await run.hunted;
-  assert.equal(run.hunts(), 1);
+  expect(run.hunts()).toBe(1);
   client.send({ type: 'stop', root });
   await client.next((value) => runOf(root, value)?.status === 'stopped');
   await started.close();

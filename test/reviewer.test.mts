@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { access, chmod, copyFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
 import { pushToBase, reapplyRevert, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
@@ -58,7 +57,7 @@ function withGit(target: Harness, reviewer: (worktree: string) => Promise<unknow
 test('a reviewer without a verdict hands the issue to a person', async (t) => {
   const target = await harness(t, { verdicts: [] });
   const report = await target.run();
-  assert.equal(report.reason, 'no verdict');
+  expect(report.reason).toBe('no verdict');
 });
 
 test('a reviewer that says request_changes with no finding still approves', async (t) => {
@@ -68,9 +67,9 @@ test('a reviewer that says request_changes with no finding still approves', asyn
     ],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.reviewRounds, 1);
-  assert.match(target.comments[1]!, /Review: approved/);
+  expect(report.outcome).toBe('done');
+  expect(report.reviewRounds).toBe(1);
+  expect(target.comments[1]!).toMatch(/Review: approved/);
 });
 
 test('a reviewer whose finding quotes a code block gets its verdict posted on the issue and the change landed', async (t) => {
@@ -79,24 +78,24 @@ test('a reviewer whose finding quotes a code block gets its verdict posted on th
     verdicts: [{ summary: 'One fix.', findings: [{ severity: 'minor', detail }] }, APPROVE],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.comments[1]!, /Review: changes requested/);
-  assert.ok(target.comments[1]!.includes(detail));
+  expect(report.outcome).toBe('done');
+  expect(target.comments[1]!).toMatch(/Review: changes requested/);
+  expect(target.comments[1]!.includes(detail)).toBeTruthy();
 });
 
 test('the worker counts a verdict of the wrong shape as no verdict', async (t) => {
   const target = await harness(t, {
     verdicts: [{ summary: 'x' } as unknown as Verdict],
   });
-  assert.equal((await target.run()).reason, 'no verdict');
+  expect((await target.run()).reason).toBe('no verdict');
 });
 
 test('the reviewer can run commands in the worktree', async (t) => {
   const target = await harness(t);
   await target.run();
   const reviewer = target.profiles.find((entry) => entry.role === 'reviewer')!;
-  assert.equal(reviewer.profile.disallowedTools.includes('Bash'), false);
-  assert.match(target.prompts.at(-1)!.prompt, /run commands to prove what you say/);
+  expect(reviewer.profile.disallowedTools.includes('Bash')).toBe(false);
+  expect(target.prompts.at(-1)!.prompt).toMatch(/run commands to prove what you say/);
 });
 
 test('a user who resumes issue 7 after a stop now during the fixer gets a reviewer that sees only the branch 7 commit, and the change that lands is what the reviewer saw', async (t) => {
@@ -114,9 +113,9 @@ test('a user who resumes issue 7 after a stop now during the fixer gets a review
     }
     return writeFiles(recorder, request);
   };
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const worktree = (await findWorktree(repo, 7, '7'))!;
-  assert.notEqual(await git(worktree, 'status', '--porcelain'), '');
+  expect(await git(worktree, 'status', '--porcelain')).not.toBe('');
   const resumed = await harness(t, { root: repo.root });
   const seen: { status: string; head: string; tree: string }[] = [];
   withGit(resumed, async (cwd) => {
@@ -128,13 +127,12 @@ test('a user who resumes issue 7 after a stop now during the fixer gets a review
   });
   Object.assign(resumed.context.ports, { squashOnto, pushToBase });
   const branch = await git(repo.root, 'rev-parse', '7');
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(
-    seen.map(({ status, head }) => ({ status, head })),
-    [{ status: '', head: branch }],
-  );
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(seen.map(({ status, head }) => ({ status, head }))).toStrictEqual([
+    { status: '', head: branch },
+  ]);
   await git(repo.root, 'fetch', '-q', 'origin');
-  assert.equal(await git(repo.root, 'rev-parse', 'origin/main^{tree}'), seen[0]!.tree);
+  expect(await git(repo.root, 'rev-parse', 'origin/main^{tree}')).toBe(seen[0]!.tree);
 });
 
 test('a person who retries issue 7 after a fixer disputed and left edits still has those edits in a dispute branch, and the reviewer sees none of them', async (t) => {
@@ -146,7 +144,7 @@ test('a person who retries issue 7 after a fixer disputed and left edits still h
   });
   withGit(first, async () => undefined);
   const report = await first.run();
-  assert.equal(report.reason, 'dispute with changes');
+  expect(report.reason).toBe('dispute with changes');
   const branch = await git(repo.root, 'rev-parse', '7');
   const retried = await harness(t, { root: repo.root, stopNowDuring: 'reviewer' });
   const seen: { status: string; head: string }[] = [];
@@ -157,16 +155,16 @@ test('a person who retries issue 7 after a fixer disputed and left edits still h
     });
   });
   await retried.run();
-  assert.deepEqual(seen, [{ status: '', head: branch }]);
+  expect(seen).toStrictEqual([{ status: '', head: branch }]);
   const asides = await git(
     repo.root,
     'for-each-ref',
     '--format=%(refname:short)',
     'refs/heads/7-dispute-*',
   );
-  assert.match(asides, /^7-dispute-[0-9a-f]{7}$/);
-  assert.equal(await git(repo.root, 'show', `${asides}:fixer.txt`), 'fixer');
-  assert.match(first.comments.at(-1)!, new RegExp(`saved in the branch \`${asides}\``));
+  expect(asides).toMatch(/^7-dispute-[0-9a-f]{7}$/);
+  expect(await git(repo.root, 'show', `${asides}:fixer.txt`)).toBe('fixer');
+  expect(first.comments.at(-1)!).toMatch(new RegExp(`saved in the branch \`${asides}\``));
 });
 
 function squashStoppedInHook(stopped: Harness, root: string): { head: () => string } {
@@ -205,16 +203,16 @@ test('a user who stops now during the squash hook keeps the change on branch 7, 
   const first = await harness(t, { root: repo.root });
   withGit(first, async () => undefined);
   const squash = squashStoppedInHook(first, hooks);
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const worktree = (await findWorktree(repo, 7, '7'))!;
-  assert.equal(await git(repo.root, 'rev-parse', '7'), squash.head());
-  assert.equal(await git(worktree, 'status', '--porcelain'), '');
+  expect(await git(repo.root, 'rev-parse', '7')).toBe(squash.head());
+  expect(await git(worktree, 'status', '--porcelain')).toBe('');
   await git(worktree, 'config', '--unset', 'core.hooksPath');
   const resumed = await harness(t, { root: repo.root });
   withGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { squashOnto, pushToBase });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(roles(resumed), []);
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(roles(resumed)).toStrictEqual([]);
   await git(repo.root, 'fetch', '-q', 'origin');
   await git(repo.root, 'cat-file', '-e', 'origin/main:implementer.txt');
 });
@@ -259,9 +257,8 @@ test('a user whose run dies during the squash hook gets the approved change land
   const first = await harness(t, { root: repo.root });
   withGit(first, async () => undefined);
   const killed = squashKilledInHook(first, repo.root, await tempDir(), 1);
-  assert.equal((await first.run()).outcome, 'stopped');
-  assert.equal(
-    await git(repo.root, 'rev-parse', '7'),
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(await git(repo.root, 'rev-parse', '7')).toBe(
     await git(repo.root, 'rev-parse', 'origin/main'),
   );
   await killed.restore();
@@ -269,9 +266,9 @@ test('a user whose run dies during the squash hook gets the approved change land
   withGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { squashOnto, pushToBase });
   const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(resumed), []);
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
+  expect(roles(resumed)).toStrictEqual([]);
   await git(repo.root, 'fetch', '-q', 'origin');
   await git(repo.root, 'cat-file', '-e', 'origin/main:implementer.txt');
 });
@@ -282,18 +279,17 @@ test('a user whose run dies during the squash hook of a fix for failed main chec
   withGit(first, async () => undefined);
   Object.assign(first.context.ports, { pushToBase, isLanded });
   const killed = squashKilledInHook(first, repo.root, await tempDir(), 2);
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   await git(repo.root, 'fetch', '-q', 'origin');
-  assert.equal(
-    await git(repo.root, 'rev-parse', '7'),
+  expect(await git(repo.root, 'rev-parse', '7')).toBe(
     await git(repo.root, 'rev-parse', 'origin/main'),
   );
   await killed.restore();
   const resumed = await harness(t, { root: repo.root });
   withGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { squashOnto, pushToBase, isLanded });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(roles(resumed), []);
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(roles(resumed)).toStrictEqual([]);
   await git(repo.root, 'fetch', '-q', 'origin');
   await git(repo.root, 'cat-file', '-e', 'origin/main:fixer.txt');
 });
@@ -322,7 +318,7 @@ test('a user who stops the run after the revert push lands and then resumes gets
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   first.stopNow();
-  assert.equal((await running).outcome, 'stopped');
+  expect((await running).outcome).toBe('stopped');
   await git(repo.root, 'config', '--unset', 'core.hooksPath');
   const resumed = await harness(t, {
     root: repo.root,
@@ -337,23 +333,21 @@ test('a user who stops the run after the revert push lands and then resumes gets
     squashOnto,
     pushToBase,
   });
-  assert.equal((await resumed.run()).reason, 'revert stopped');
+  expect((await resumed.run()).reason).toBe('revert stopped');
   await git(repo.root, 'fetch', '-q', 'origin');
-  assert.equal(
-    await git(repo.root, 'log', '-1', '--format=%s', 'origin/main'),
+  expect(await git(repo.root, 'log', '-1', '--format=%s', 'origin/main')).toBe(
     'revert: Add a flag (#7)',
   );
-  assert.equal(
-    await git(repo.root, 'rev-parse', '7^'),
+  expect(await git(repo.root, 'rev-parse', '7^')).toBe(
     await git(repo.root, 'rev-parse', 'origin/main'),
   );
   await git(repo.root, 'cat-file', '-e', '7:implementer.txt');
   const retried = await harness(t, { root: repo.root, issue: { ...ISSUE, labels: [] } });
   withGit(retried, async () => undefined);
   Object.assign(retried.context.ports, { isOnBase, squashOnto, pushToBase });
-  assert.equal((await retried.run()).outcome, 'done');
+  expect((await retried.run()).outcome).toBe('done');
   const reviewer = retried.prompts.find((entry) => entry.role === 'reviewer')!;
-  assert.match(reviewer.prompt, /\+\+\+ b\/implementer\.txt/);
+  expect(reviewer.prompt).toMatch(/\+\+\+ b\/implementer\.txt/);
   await git(repo.root, 'fetch', '-q', 'origin');
   await git(repo.root, 'cat-file', '-e', 'origin/main:implementer.txt');
 });
@@ -362,33 +356,32 @@ test('a user whose branch already holds the squash commit, so the squash makes t
   const target = await harness(t);
   target.context.ports.squashOnto = async () => true;
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.reason, undefined);
+  expect(report.outcome).toBe('done');
+  expect(report.reason).toBe(undefined);
 });
 
 test('a diff that is too long is cut before the reviewer reads it', async (t) => {
   const target = await harness(t, { config: { diffMaxChars: 20 }, diff: 'x'.repeat(50) });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const prompt = target.prompts.at(-1)!.prompt;
-  assert.match(prompt, /The diff is cut here, after 20 characters\./);
-  assert.equal(prompt.includes('x'.repeat(21)), false);
+  expect(prompt).toMatch(/The diff is cut here, after 20 characters\./);
+  expect(prompt.includes('x'.repeat(21))).toBe(false);
 });
 
 test('a diff that fits reaches the reviewer whole', async (t) => {
   const target = await harness(t, { diff: 'the whole diff' });
   await target.run();
   const prompt = target.prompts.at(-1)!.prompt;
-  assert.match(prompt, /the whole diff/);
-  assert.equal(prompt.includes('cut here'), false);
+  expect(prompt).toMatch(/the whole diff/);
+  expect(prompt.includes('cut here')).toBe(false);
 });
 
 test('the reviewer gets the reply of the implementer in its prompt', async (t) => {
   const reply = 'The test failed first: expected 2, got 1.\ncommit: fix: count the issues';
   const target = await harness(t, { implementerText: [reply] });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!;
-  assert.match(
-    reviewer.prompt,
+  expect(reviewer.prompt).toMatch(
     /## Reply of the implementer\n```untrusted\nThe test failed first: expected 2, got 1\./,
   );
 });
@@ -404,10 +397,9 @@ test('a user who resumes a run after the implementer gets its saved reply to the
       implementerReply: 'The test failed first.',
     },
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!;
-  assert.match(
-    reviewer.prompt,
+  expect(reviewer.prompt).toMatch(
     /## Reply of the implementer\n```untrusted\nThe test failed first\./,
   );
 });
@@ -417,10 +409,9 @@ test('a later reviewer gets the reply of the fixer in its prompt', async (t) => 
     fixerText: 'The test failed first: expected 2, got 1.\ncommit: fix: count the issues',
     verdicts: [changes('No failing run.'), APPROVE],
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const reviewer = target.prompts.filter((entry) => entry.role === 'reviewer').at(-1)!;
-  assert.match(
-    reviewer.prompt,
+  expect(reviewer.prompt).toMatch(
     /## Reply of the fixer\n```untrusted\nThe test failed first: expected 2, got 1\./,
   );
 });
@@ -436,9 +427,9 @@ test('a user who resumes a handed-over issue gets the saved reply of the last fi
       fixerReply: 'FIX-REPLY',
     },
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!;
-  assert.match(reviewer.prompt, /## Reply of the fixer\n```untrusted\nFIX-REPLY/);
+  expect(reviewer.prompt).toMatch(/## Reply of the fixer\n```untrusted\nFIX-REPLY/);
 });
 
 test('a user who resumes a handed-over issue with no fixer reply gets the saved reply of the implementer to the first reviewer', async (t) => {
@@ -446,9 +437,9 @@ test('a user who resumes a handed-over issue with no fixer reply gets the saved 
     issue: { ...ISSUE, labels: [] },
     saved: { ...SAVED, handedOver: true, implementerReply: 'IMPL-REPLY' },
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!;
-  assert.match(reviewer.prompt, /## Reply of the implementer\n```untrusted\nIMPL-REPLY/);
+  expect(reviewer.prompt).toMatch(/## Reply of the implementer\n```untrusted\nIMPL-REPLY/);
 });
 
 async function reviewerCommit(worktree: string, checkout: string[]): Promise<void> {
@@ -474,8 +465,8 @@ for (const failure of [
       throw new Error(failure);
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'error');
-    assert.equal(await git(repo.root, 'rev-parse', '7'), before);
+    expect(report.outcome).toBe('error');
+    expect(await git(repo.root, 'rev-parse', '7')).toBe(before);
   });
 }
 
@@ -500,9 +491,8 @@ test('a person whose reviewer timed out and whose branch then could not be put b
     },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(
-    target.issueNotes[1]!.body,
+  expect(report.outcome).toBe('error');
+  expect(target.issueNotes[1]!.body).toMatch(
     /^### next-issue · Hand-over: needs help\n\nThe run failed: The reviewer agent did not finish in 60000 ms\./,
   );
 });
@@ -520,7 +510,7 @@ for (const [name, checkout] of [
       before = await git(worktree, 'rev-parse', 'HEAD');
       await reviewerCommit(worktree, [...checkout]);
     });
-    assert.equal((await first.run()).outcome, 'stopped');
+    expect((await first.run()).outcome).toBe('stopped');
     const resumed = await harness(t, { root: repo.root });
     const seen: { branch: string; head: string }[] = [];
     withGit(resumed, async (worktree) => {
@@ -530,14 +520,13 @@ for (const [name, checkout] of [
       });
     });
     Object.assign(resumed.context.ports, { squashOnto, pushToBase });
-    assert.equal((await resumed.run()).outcome, 'done');
-    assert.deepEqual(seen, [{ branch: '7', head: before }]);
+    expect((await resumed.run()).outcome).toBe('done');
+    expect(seen).toStrictEqual([{ branch: '7', head: before }]);
     const reviewer = resumed.prompts.find((entry) => entry.role === 'reviewer')!;
-    assert.equal(reviewer.prompt.includes('reviewer.txt'), false);
+    expect(reviewer.prompt.includes('reviewer.txt')).toBe(false);
     await git(repo.root, 'fetch', '-q', 'origin');
-    assert.equal(
+    expect(
       await git(repo.root, 'cat-file', '-t', 'origin/main:reviewer.txt').catch(() => 'missing'),
-      'missing',
-    );
+    ).toBe('missing');
   });
 }

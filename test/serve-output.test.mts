@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, vi, type TestContext, test } from 'vitest';
 import { must } from '../src/shared/exec.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -25,7 +24,7 @@ async function repoWorker(
   commands: Partial<typeof COMMANDS> = COMMANDS,
   check = versionCheck(0),
 ) {
-  t.mock.method(process.stderr, 'write', () => true);
+  vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const root = await tempDir();
   await must('git', ['init', '-q'], { cwd: root });
   await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/output.git'], {
@@ -39,7 +38,7 @@ async function repoWorker(
   );
   await installGh(t, await tempDir(), gh);
   const dir = await tempDir();
-  const started = await startWorker({
+  const started = (await startWorker({
     root,
     socketPath: join(dir, 'w.sock'),
     lockPath: join(dir, 'w.lock'),
@@ -48,9 +47,11 @@ async function repoWorker(
     registry: registry ?? (await fakeRegistry(t, { version: '2.0.0' })).url,
     successorLaunch: () => ({ command: join(root, 'missing'), args: ['serve'] }),
     versionCheck: check,
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
   return { root, client: await connect(t, join(dir, 'w.sock')) };
 }
 
@@ -72,7 +73,7 @@ async function outputUntilEnd(
       (message) => message.type === 'output' || message.type === 'end',
     );
     if (value.type === 'output') {
-      assert.equal(value.root, root);
+      expect(value.root).toBe(root);
       lines += value.text;
     } else {
       return { lines, end: value };
@@ -84,19 +85,18 @@ test('a client that starts a run gets the milestone and normal lines but not the
   const { root, client } = await repoWorker(t, WORKING_GH);
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);
-  assert.match(lines, / run\.start /);
-  assert.match(lines, / issue\.skip /);
-  assert.doesNotMatch(lines, / command /);
+  expect(lines).toMatch(/ run\.start /);
+  expect(lines).toMatch(/ issue\.skip /);
+  expect(lines).not.toMatch(/ command /);
   const runs = join(root, '.next-issue', 'runs');
   const [log] = (await readdir(runs)).filter((name) => name.endsWith('.jsonl'));
-  assert.match(await readFile(join(runs, log!), 'utf8'), /"kind":"command"/);
-  assert.equal(end.type === 'end' && end.root, root);
-  assert.equal(end.type === 'end' && end.code, 0);
-  assert.equal(end.type === 'end' && end.error, undefined);
-  assert.deepEqual(
+  expect(await readFile(join(runs, log!), 'utf8')).toMatch(/"kind":"command"/);
+  expect(end.type === 'end' && end.root).toBe(root);
+  expect(end.type === 'end' && end.code).toBe(0);
+  expect(end.type === 'end' && end.error).toBe(undefined);
+  expect(
     end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
-    [[1, 'skipped']],
-  );
+  ).toStrictEqual([[1, 'skipped']]);
 });
 
 test('a client of a run that fails gets exit code 1 and the error text of next-issue start', async (t) => {
@@ -109,9 +109,9 @@ exit 1
   );
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
   const { end } = await outputUntilEnd(client, root);
-  assert.equal(end.type === 'end' && end.code, 1);
-  assert.match(end.type === 'end' ? String(end.error) : '', /gh is broken/);
-  assert.equal(end.type === 'end' && end.summary, undefined);
+  expect(end.type === 'end' && end.code).toBe(1);
+  expect(end.type === 'end' ? String(end.error) : '').toMatch(/gh is broken/);
+  expect(end.type === 'end' && end.summary).toBe(undefined);
 });
 
 const ready = { ...issues[0]!, labels: [{ name: 'status:todo' }] };
@@ -156,11 +156,11 @@ function useAgentApi(
   t: TestContext,
   fake: { close: () => Promise<void>; request: { runtime: { env: Record<string, string> } } },
 ): void {
-  t.after(fake.close);
+  t.onTestFinished(fake.close);
   for (const [name, value] of Object.entries(fake.request.runtime.env)) {
     const before = process.env[name];
     process.env[name] = value;
-    t.after(() => {
+    t.onTestFinished(() => {
       if (before === undefined) {
         delete process.env[name];
       } else {
@@ -174,25 +174,25 @@ test('a client of a run whose implementer fails with the account error billing_e
   await useClaude(t, [{ error: 'Your credit balance is too low to access the Anthropic API.' }]);
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   const written: string[] = [];
-  t.mock.method(process.stderr, 'write', (chunk: unknown) => {
+  vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
     written.push(String(chunk));
     return true;
-  });
+  }) as never);
   client.send({ type: 'start', root, args: ['--cli', 'claude', '--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);
   const failure = /^The implementer agent failed with the account error billing_error: /;
-  assert.equal(end.type === 'end' && end.code, 1);
-  assert.match(end.type === 'end' ? String(end.error) : '', failure);
-  assert.equal(end.type === 'end' && end.summary, undefined);
-  assert.ok(written.some((text) => failure.test(text)));
-  assert.match(lines, / issue\.stop /);
+  expect(end.type === 'end' && end.code).toBe(1);
+  expect(end.type === 'end' ? String(end.error) : '').toMatch(failure);
+  expect(end.type === 'end' && end.summary).toBe(undefined);
+  expect(written.some((text) => failure.test(text))).toBeTruthy();
+  expect(lines).toMatch(/ issue\.stop /);
   const runs = join(root, '.next-issue', 'runs');
   const [log] = (await readdir(runs)).filter((name) => name.endsWith('.jsonl'));
   const records = (await readFile(join(runs, log!), 'utf8'))
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line) as Fields);
-  assert.match(String(records.find((record) => record.kind === 'run.fail')?.error), failure);
+  expect(String(records.find((record) => record.kind === 'run.fail')?.error)).toMatch(failure);
 });
 
 test('a client that resumes a run in a repository whose config lacks commands.lint sees the run fail with an error naming lint, before it claims any issue', async (t) => {
@@ -205,11 +205,11 @@ test('a client that resumes a run in a repository whose config lacks commands.li
   const failed = await client.next(
     (message) => message.type === 'runs' && message.runs[root]?.status === 'failed',
   );
-  assert.match(failed.type === 'runs' ? String(failed.runs[root]!.error) : '', missing);
+  expect(failed.type === 'runs' ? String(failed.runs[root]!.error) : '').toMatch(missing);
   const { lines, end } = await outputUntilEnd(client, root);
-  assert.doesNotMatch(lines, / issue\./);
-  assert.equal(end.type === 'end' && end.code, 1);
-  assert.match(end.type === 'end' ? String(end.error) : '', missing);
+  expect(lines).not.toMatch(/ issue\./);
+  expect(end.type === 'end' && end.code).toBe(1);
+  expect(end.type === 'end' ? String(end.error) : '').toMatch(missing);
 });
 
 test('a client of a run whose summary is larger than 64 KiB gets the whole summary in the end message', async (t) => {
@@ -233,11 +233,11 @@ test('a client of a run whose summary is larger than 64 KiB gets the whole summa
       ms: 0,
     })),
   };
-  assert.ok(JSON.stringify(summary).length > 64 * 1024);
+  expect(JSON.stringify(summary).length > 64 * 1024).toBeTruthy();
   fake.controls().ended?.(summary);
   fake.finish(0);
   const end = await client.next((message) => message.type === 'end');
-  assert.deepEqual(end, { type: 'end', root, code: 0, summary });
+  expect(end).toStrictEqual({ type: 'end', root, code: 0, summary });
 });
 
 test('a client whose run starts a pass while npm serves a newer next-issue sees the run claim nothing and stop for an upgrade to that version, even with watching off', async (t) => {
@@ -247,14 +247,14 @@ test('a client whose run starts a pass while npm serves a newer next-issue sees 
   const asked = await client.next(
     (message) => message.type === 'runs' && message.runs[root]?.upgrade !== undefined,
   );
-  assert.deepEqual(asked.type === 'runs' && asked.runs[root]!.upgrade, {
+  expect(asked.type === 'runs' && asked.runs[root]!.upgrade).toStrictEqual({
     from: '2.0.0',
     to: '2.1.0',
     resumes: true,
   });
   const { end } = await outputUntilEnd(client, root);
-  assert.deepEqual(end.type === 'end' && end.summary?.issues, []);
-  assert.equal(registry.asked(), 1);
+  expect(end.type === 'end' && end.summary?.issues).toStrictEqual([]);
+  expect(registry.asked()).toBe(1);
 });
 
 for (const [answer, what] of [
@@ -268,11 +268,10 @@ for (const [answer, what] of [
     const { root, client } = await repoWorker(t, WORKING_GH, registry.url);
     client.send({ type: 'start', root, args: ['--watch', 'off'] });
     const { end } = await outputUntilEnd(client, root);
-    assert.deepEqual(
+    expect(
       end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
-      [[1, 'skipped']],
-    );
-    assert.equal(registry.asked(), 2);
+    ).toStrictEqual([[1, 'skipped']]);
+    expect(registry.asked()).toBe(2);
   });
 }
 
@@ -288,21 +287,19 @@ test('a client whose run is about to claim an issue while npm serves a newer nex
   );
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
   const { end } = await outputUntilEnd(client, root);
-  assert.deepEqual(
+  expect(
     end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
-    [[1, 'skipped']],
-  );
-  assert.deepEqual(checked, ['2.1.0', '2.1.0']);
+  ).toStrictEqual([[1, 'skipped']]);
+  expect(checked).toStrictEqual(['2.1.0', '2.1.0']);
 });
 
 test('a client whose run is about to claim an issue while npm cannot be reached sees the run claim the issue as before', async (t) => {
   const { root, client } = await repoWorker(t, WORKING_GH, 'http://127.0.0.1:1/next-issue/latest');
   client.send({ type: 'start', root, args: ['--watch', 'off'] });
   const { end } = await outputUntilEnd(client, root);
-  assert.deepEqual(
+  expect(
     end.type === 'end' && end.summary?.issues.map((report) => [report.issue, report.outcome]),
-    [[1, 'skipped']],
-  );
+  ).toStrictEqual([[1, 'skipped']]);
 });
 
 test('a client that starts a run with --cli pi while the config says claude gets the implementer run with pi and its failed message as a plain agent failure with exit code 1', async (t) => {
@@ -314,8 +311,8 @@ test('a client that starts a run with --cli pi while the config says claude gets
   );
   client.send({ type: 'start', root, args: ['--cli', 'pi', '--watch', 'off'] });
   const { lines, end } = await outputUntilEnd(client, root);
-  assert.equal(end.type === 'end' && end.code, 1);
-  assert.match(lines, / run\.start .*cli=pi/);
-  assert.match(lines, /The implementer agent failed: .*pi says no/);
-  assert.doesNotMatch(lines, / agent\.unavailable /);
+  expect(end.type === 'end' && end.code).toBe(1);
+  expect(lines).toMatch(/ run\.start .*cli=pi/);
+  expect(lines).toMatch(/The implementer agent failed: .*pi says no/);
+  expect(lines).not.toMatch(/ agent\.unavailable /);
 });

@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { type IssueState, writeState } from '../src/shared/state.mts';
 import { clones, git } from './clones.mts';
@@ -35,10 +34,10 @@ test('a user whose setup before the local checks writes a file that git does not
   };
   ports.runCheck = PORTS.runCheck;
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 0);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(0);
   const landed = await remoteMain(other);
-  assert.deepEqual((await git(other, 'ls-tree', '--name-only', landed)).split('\n'), [
+  expect((await git(other, 'ls-tree', '--name-only', landed)).split('\n')).toStrictEqual([
     'a.txt',
     'deps.txt',
     'implementer.txt',
@@ -71,7 +70,7 @@ test('a user whose run dies during a local check after the setup wrote a file th
     first.stopNow();
     return { code: 143, output: '', timedOut: false };
   };
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   await writeState(first.context.repo, killed!);
   await git(worktree, 'reset', '-q', '--hard', sitting);
   const resumed = await harness(t, {
@@ -82,9 +81,9 @@ test('a user whose run dies during a local check after the setup wrote a file th
   useGit(resumed, async () => {});
   Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done');
+  expect(report.outcome).toBe('done');
   const landed = await remoteMain(other);
-  assert.deepEqual((await git(other, 'ls-tree', '--name-only', landed)).split('\n'), [
+  expect((await git(other, 'ls-tree', '--name-only', landed)).split('\n')).toStrictEqual([
     'a.txt',
     'deps.txt',
     'implementer.txt',
@@ -114,9 +113,9 @@ test('a user whose base already holds the change and whose setup writes a tracke
   };
   ports.runCheck = PORTS.runCheck;
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'empty change');
-  assert.equal(await remoteMain(other), before);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('empty change');
+  expect(await remoteMain(other)).toBe(before);
 });
 
 for (const [failing, when] of [
@@ -135,14 +134,14 @@ for (const [failing, when] of [
         return setups < failing ? { code: 0, stderr: '' } : { code: 1, stderr: '', timedOut };
       };
       const report = await target.run();
-      assert.equal(report.outcome, 'needs-human');
-      assert.equal(report.reason, reason);
-      assert.equal(setups, failing);
-      assert.deepEqual(target.mergeAborts, []);
-      assert.deepEqual(target.checks, []);
-      assert.deepEqual(target.landed, []);
-      assert.ok((target.comments.at(-1) ?? '').includes(`${note} ${when}.`));
-      assert.ok(roles(target).includes('implementer'));
+      expect(report.outcome).toBe('needs-human');
+      expect(report.reason).toBe(reason);
+      expect(setups).toBe(failing);
+      expect(target.mergeAborts).toStrictEqual([]);
+      expect(target.checks).toStrictEqual([]);
+      expect(target.landed).toStrictEqual([]);
+      expect((target.comments.at(-1) ?? '').includes(`${note} ${when}.`)).toBeTruthy();
+      expect(roles(target).includes('implementer')).toBeTruthy();
     });
   }
 }

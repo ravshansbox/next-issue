@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { access, cp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { must } from '../src/shared/exec.mts';
 import { packageVersion } from '../src/shared/version.mts';
@@ -25,7 +24,9 @@ function startCommand(t: TestContext, root: string, home: string) {
   child.stdout.on('data', (chunk) => (stdout += chunk));
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   return { child, stdout: () => stdout, stderr: () => stderr, exited };
 }
 
@@ -54,25 +55,25 @@ test('a user who runs start with no terminal in a repository that tracks a marke
   await must('git', ['commit', '-q', '-m', 'first'], { cwd: root });
 
   const { socketPath, lockPath } = workerPaths(root);
-  const worker = await startWorker({
+  const worker = (await startWorker({
     root,
     socketPath,
     lockPath,
     version: await packageVersion(),
     runRepo: async () => 0,
+  }))!;
+  expect(worker).toBeTruthy();
+  t.onTestFinished(async () => {
+    await worker.close();
   });
-  assert.ok(worker);
-  t.after(() => worker.close());
 
   const started = startCommand(t, root, home);
-  assert.equal(await started.exited, 1, started.stderr());
-  assert.match(
-    started.stderr(),
+  expect(await started.exited, started.stderr()).toBe(1);
+  expect(started.stderr()).toMatch(
     /git tracks the next-issue skills in \.claude\/skills\/answer-hand-over\/.*`git rm -r --cached -- \.claude\/skills\/answer-hand-over\/`/s,
   );
-  assert.equal(await exists(join(project, OWNERSHIP_MARKER)), false);
-  assert.equal(
-    await must('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root }),
+  expect(await exists(join(project, OWNERSHIP_MARKER))).toBe(false);
+  expect(await must('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root })).toBe(
     '',
   );
 });

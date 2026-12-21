@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -33,6 +32,6 @@ test('a user whose testChanged command selects tests from uncommitted changes ge
     runCheck: PORTS.runCheck,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.deepEqual(target.landed, []);
+  expect(report.outcome).toBe('needs-human');
+  expect(target.landed).toStrictEqual([]);
 });

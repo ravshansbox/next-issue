@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { saveSetupOutput } from '../src/shared/git-commit.mts';
 import { discardChanges } from '../src/shared/git.mts';
 import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
@@ -50,25 +49,22 @@ for (const { updatedBy, conflict } of [
 
     const before = await git(root, 'rev-parse', 'HEAD');
     const { target, files } = await startMerge(root, 'main', 'origin');
-    assert.deepEqual(files, conflict ? ['shared.txt'] : []);
+    expect(files).toStrictEqual(conflict ? ['shared.txt'] : []);
     if (conflict) await writeFile(join(root, 'shared.txt'), 'resolved edit\n');
-    assert.equal(await commitMerge(root, { before, target, files, branch: '7' }, 'Merge'), true);
-    assert.equal(
+    expect(await commitMerge(root, { before, target, files: files!, branch: '7' }, 'Merge')).toBe(
+      true,
+    );
+    expect(
       await squashOnto(root, target, 'fix: add issue file', async () => {
         await writeFile(join(root, 'issue.txt'), 'formatted issue\n');
       }),
-      true,
-    );
-    assert.equal((await pushToBase(root, 'origin', 'main')).pushed, true);
+    ).toBe(true);
+    expect((await pushToBase(root, 'origin', 'main')).pushed).toBe(true);
 
     await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
-    assert.equal(await git(other, 'show', 'HEAD:issue.txt'), 'formatted issue');
-    if (conflict) assert.equal(await git(other, 'show', 'HEAD:shared.txt'), 'resolved edit');
-    assert.equal(
-      await git(other, 'rev-parse', 'HEAD:vendor'),
-      updated,
-      'landed submodule revision',
-    );
+    expect(await git(other, 'show', 'HEAD:issue.txt')).toBe('formatted issue');
+    if (conflict) expect(await git(other, 'show', 'HEAD:shared.txt')).toBe('resolved edit');
+    expect(await git(other, 'rev-parse', 'HEAD:vendor'), 'landed submodule revision').toBe(updated);
   });
 }
 
@@ -104,32 +100,33 @@ async function landAfterSubmoduleRemoval(conflict: boolean): Promise<void> {
 
   const before = await git(root, 'rev-parse', 'HEAD');
   const { target, files } = await startMerge(root, 'main', 'origin');
-  assert.deepEqual(files, conflict ? ['shared.txt'] : []);
+  expect(files).toStrictEqual(conflict ? ['shared.txt'] : []);
   if (conflict) await writeFile(join(root, 'shared.txt'), 'resolved edit\n');
-  assert.equal(await commitMerge(root, { before, target, files, branch: '7' }, 'Merge'), true);
+  expect(await commitMerge(root, { before, target, files: files!, branch: '7' }, 'Merge')).toBe(
+    true,
+  );
   await discardChanges(root, await git(root, 'rev-parse', 'HEAD'), '7');
-  assert.equal(
+  expect(
     await squashOnto(root, target, 'fix: add issue file', async () => {
       await mkdir(join(root, 'formatted'));
       await writeFile(join(root, 'formatted', 'issue.txt'), 'formatter output\n');
     }),
-    true,
-  );
+  ).toBe(true);
   const candidate = await git(root, 'rev-parse', 'HEAD');
   await writeFile(join(root, 'setup.txt'), 'setup output\n');
   await saveSetupOutput(root, candidate);
   const snapshot = await git(root, 'rev-parse', 'HEAD');
   await discardChanges(root, snapshot, '7', { discardSubmoduleEdits: true });
-  assert.equal(await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor'), '');
-  assert.equal(await git(root, 'show', 'HEAD:setup.txt'), 'setup output');
+  expect(await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor')).toBe('');
+  expect(await git(root, 'show', 'HEAD:setup.txt')).toBe('setup output');
   await discardChanges(root, candidate, '7');
-  assert.equal((await pushToBase(root, 'origin', 'main')).pushed, true);
+  expect((await pushToBase(root, 'origin', 'main')).pushed).toBe(true);
 
   await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
-  assert.equal(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'setup.txt'), '');
-  assert.equal(await git(other, 'show', 'HEAD:issue.txt'), 'issue.txt');
-  assert.equal(await git(other, 'show', 'HEAD:formatted/issue.txt'), 'formatter output');
-  if (conflict) assert.equal(await git(other, 'show', 'HEAD:shared.txt'), 'resolved edit');
-  assert.equal(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor'), '');
-  assert.equal((await readFile(join(root, 'vendor', 'old.txt'), 'utf8')).trim(), 'old.txt');
+  expect(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'setup.txt')).toBe('');
+  expect(await git(other, 'show', 'HEAD:issue.txt')).toBe('issue.txt');
+  expect(await git(other, 'show', 'HEAD:formatted/issue.txt')).toBe('formatter output');
+  if (conflict) expect(await git(other, 'show', 'HEAD:shared.txt')).toBe('resolved edit');
+  expect(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor')).toBe('');
+  expect((await readFile(join(root, 'vendor', 'old.txt'), 'utf8')).trim()).toBe('old.txt');
 }

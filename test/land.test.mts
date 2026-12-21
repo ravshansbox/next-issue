@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { readState, type IssueState, writeState } from '../src/shared/state.mts';
 import { APPROVE, commentFails, harness, ISSUE, PUSH_REJECTED, roles } from './harness.mts';
@@ -7,38 +6,38 @@ import { APPROVE, commentFails, harness, ISSUE, PUSH_REJECTED, roles } from './h
 test('a user whose change is approved gets it pushed to the base branch as one commit, the issue closed and done', async (t) => {
   const target = await harness(t, { implementerText: ['Done.\ncommit: feat: add the flag'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.landed, ['2']);
-  assert.match(target.messages.at(-1)!, /^feat: add the flag \(#7\)$/);
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(target.labels.at(-1)!.label, 'status:done');
+  expect(report.outcome).toBe('done');
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.messages.at(-1)!).toMatch(/^feat: add the flag \(#7\)$/);
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.at(-1)!.label).toBe('status:done');
 });
 
 test('a user whose change lands sees the wait for the checks on the base branch logged as the ci-checks step', async (t) => {
   const target = await harness(t);
   await target.run();
   const kinds = target.events.map((event) => event.kind);
-  assert.ok(kinds.includes('ci-checks.end'));
-  assert.ok(kinds.includes('ci-checks.state'));
+  expect(kinds.includes('ci-checks.end')).toBeTruthy();
+  expect(kinds.includes('ci-checks.state')).toBeTruthy();
 });
 
 test('a user whose base branch moves during the push gets the change rebased and pushed again', async (t) => {
   const target = await harness(t, { pushRejects: 1 });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.baseMerges, 2);
-  assert.deepEqual(target.landed, ['3']);
-  assert.equal(report.ciFixes, 0);
+  expect(report.outcome).toBe('done');
+  expect(target.baseMerges).toBe(2);
+  expect(target.landed).toStrictEqual(['3']);
+  expect(report.ciFixes).toBe(0);
 });
 
 test('a user whose push to the base branch lands but reports a failure gets the checks of the landed commit awaited and the issue done', async (t) => {
   const target = await harness(t, { pushLandsAndFails: true });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.baseMerges, 1);
-  assert.deepEqual(target.landed, ['2']);
-  assert.deepEqual(target.baseWaits, ['2']);
-  assert.deepEqual(target.closed, [7]);
+  expect(report.outcome).toBe('done');
+  expect(target.baseMerges).toBe(1);
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.baseWaits).toStrictEqual(['2']);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a user whose push to the base branch lands but reports a failure and whose checks then fail gets the change reverted and the run halted', async (t) => {
@@ -48,27 +47,24 @@ test('a user whose push to the base branch lands but reports a failure and whose
     baseChecks: ['fail'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'check budget');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('check budget');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
 test('a user whose push to the base branch reports a failure and whose fetch of the base then fails gets the issue handed over, the commit kept and the run halted', async (t) => {
   const first = await harness(t, { pushLandsAndFails: true, baseFetchFails: true });
   const report = await first.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'push unknown');
-  assert.equal(report.halt, true);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('push unknown');
+  expect(report.halt).toBe(true);
   const saved = await first.state();
-  assert.equal(saved?.pushing, '2');
+  expect(saved?.pushing).toBe('2');
   const target = await harness(t, { saved, issue: { ...ISSUE, labels: [] }, baseMoved: true });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.baseWaits, ['2']);
+  expect((await target.run()).outcome).toBe('done');
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.baseWaits).toStrictEqual(['2']);
 });
 
 test('a user who stops the run after the revert of main reaches the base and then resumes gets the issue handed over with the revert reported and no second revert', async (t) => {
@@ -77,7 +73,7 @@ test('a user who stops the run after the revert of main reaches the base and the
     baseChecks: ['fail'],
     revertLandsAndStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const target = await harness(t, {
     saved,
@@ -89,17 +85,16 @@ test('a user who stops the run after the revert of main reaches the base and the
   target.context.ports.isOnBase = async (_worktree, _base, _remote, sha) =>
     sha === saved?.reverting;
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.halt, true);
-  assert.deepEqual(target.baseWaits, []);
-  assert.deepEqual(target.reverts, []);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.halt).toBe(true);
+  expect(target.baseWaits).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe run stopped during the revert of the change on main\. The harness reverted the change on main\.$/,
   );
   const state = await target.state();
-  assert.equal(state?.landed, undefined);
-  assert.equal(state?.reverting, undefined);
+  expect(state?.landed).toBe(undefined);
+  expect(state?.reverting).toBe(undefined);
 });
 
 test('a user who stops the run before the revert of main reaches the base and then resumes gets the change reverted again and the run halted', async (t) => {
@@ -108,7 +103,7 @@ test('a user who stops the run before the revert of main reaches the base and th
     baseChecks: ['fail'],
     revertLandsAndStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const target = await harness(t, {
     saved,
@@ -120,42 +115,37 @@ test('a user who stops the run before the revert of main reaches the base and th
   target.context.ports.isOnBase = async (_worktree, _base, _remote, sha) =>
     target.landed.includes(sha);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'check budget');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('check budget');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   const state = await target.state();
-  assert.equal(state?.landed, undefined);
-  assert.equal(state?.reverting, undefined);
+  expect(state?.landed).toBe(undefined);
+  expect(state?.reverting).toBe(undefined);
 });
 
 test('a user whose push to the base branch reports a failure, whose fetch of the base fails and whose hand-over fails gets the run halted with both reasons', async (t) => {
   const target = await harness(t, { pushLandsAndFails: true, baseFetchFails: true });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(report.reason, 'push unknown; the hand-over failed: gh: could not resolve host');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
+  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe('push unknown; the hand-over failed: gh: could not resolve host');
+  expect(report.halt).toBe(true);
+  expect(
     target.events
       .filter((record) => record.kind === 'hand-over.error')
       .map((record) => [record.reason, record.error]),
-    [['push unknown', 'gh: could not resolve host']],
-  );
+  ).toStrictEqual([['push unknown', 'gh: could not resolve host']]);
 });
 
 test('a user whose push to the base branch keeps failing gets the issue handed over', async (t) => {
   const target = await harness(t, { pushRejects: 3 });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'push failed');
-  assert.deepEqual(target.closed, []);
-  assert.equal(target.baseMerges, 3);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('push failed');
+  expect(target.closed).toStrictEqual([]);
+  expect(target.baseMerges).toBe(3);
+  expect(target.comments.at(-1)!).toMatch(
     /The push to main failed 3 times\. The last error of git:\n\n```\n! \[rejected\] HEAD -> main \(fetch first\)\n```/,
   );
 });
@@ -165,13 +155,12 @@ test('a user whose push to the base branch is refused while the base stays put g
     pushRefused: 'remote: Permission to acme/tool.git denied to bot.',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'push failed');
-  assert.equal(target.checks.length, 3);
-  assert.equal(target.baseMerges, 1);
-  assert.deepEqual(target.landed, []);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('push failed');
+  expect(target.checks.length).toBe(3);
+  expect(target.baseMerges).toBe(1);
+  expect(target.landed).toStrictEqual([]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe push to main failed, and main did not move, so the harness did not try again\. The error of git:\n\n```\nremote: Permission to acme\/tool\.git denied to bot\.\n```/,
   );
 });
@@ -179,9 +168,8 @@ test('a user whose push to the base branch is refused while the base stays put g
 test('a user whose push is refused with no error from git gets a hand-over that names no error of git', async (t) => {
   const target = await harness(t, { pushRefused: '' });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe push to main failed, and main did not move, so the harness did not try again\.$/,
   );
 });
@@ -189,12 +177,14 @@ test('a user whose push is refused with no error from git gets a hand-over that 
 test('a user whose checks on main fail once and pass on the rerun gets the issue done with no fixer', async (t) => {
   const target = await harness(t, { baseChecks: ['fail'], rerunChecks: ['pass'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 0);
-  assert.deepEqual(target.reruns, ['2']);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.deepEqual(target.reverts, []);
-  assert.ok(target.events.some((event) => event.kind === 'ci-checks.rerun' && event.sha === '2'));
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(0);
+  expect(target.reruns).toStrictEqual(['2']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.reverts).toStrictEqual([]);
+  expect(
+    target.events.some((event) => event.kind === 'ci-checks.rerun' && event.sha === '2'),
+  ).toBeTruthy();
 });
 
 test('a user whose checks on main fail again on the rerun gets the fixer only after the second failure', async (t) => {
@@ -203,9 +193,9 @@ test('a user whose checks on main fail again on the rerun gets the fixer only af
     fixerText: 'Done.\ncommit: fix: repair main',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.reruns, ['2']);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
+  expect(report.outcome).toBe('done');
+  expect(target.reruns).toStrictEqual(['2']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
 });
 
 test('a user whose failed jobs on main cannot be rerun gets the fixer for the red build', async (t) => {
@@ -215,9 +205,9 @@ test('a user whose failed jobs on main cannot be rerun gets the fixer for the re
     fixerText: 'Done.\ncommit: fix: repair main',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
-  assert.ok(target.events.some((event) => event.kind === 'ci-checks.rerun-failed'));
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(target.events.some((event) => event.kind === 'ci-checks.rerun-failed')).toBeTruthy();
 });
 
 test('a user whose checks on main fail after the landing gets the fix landed the same way', async (t) => {
@@ -226,15 +216,15 @@ test('a user whose checks on main fail after the landing gets the fix landed the
     fixerText: 'Done.\ncommit: fix: repair main',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(target.landed, ['2', '4']);
-  assert.deepEqual(target.baseWaits, ['2', '4']);
-  assert.match(target.messages.at(-1)!, /^fix: repair main \(#7\)$/);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
-  assert.match(target.prompts[2]!.prompt, /The checks on main failed after the change landed/);
-  assert.match(target.prompts[2]!.prompt, /the failed main logs/);
-  assert.deepEqual(target.reverts, []);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(target.landed).toStrictEqual(['2', '4']);
+  expect(target.baseWaits).toStrictEqual(['2', '4']);
+  expect(target.messages.at(-1)!).toMatch(/^fix: repair main \(#7\)$/);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(target.prompts[2]!.prompt).toMatch(/The checks on main failed after the change landed/);
+  expect(target.prompts[2]!.prompt).toMatch(/the failed main logs/);
+  expect(target.reverts).toStrictEqual([]);
 });
 
 test('a user whose issue title holds a closing keyword gets a revert on main that closes no issue', async (t) => {
@@ -244,7 +234,7 @@ test('a user whose issue title holds a closing keyword gets a revert on main tha
     fixerText: 'unrelated: the server does not mount the release',
   });
   await target.run();
-  assert.deepEqual(target.reverts, [{ shas: ['2'], message: 'revert: Crash (#7)' }]);
+  expect(target.reverts).toStrictEqual([{ shas: ['2'], message: 'revert: Crash (#7)' }]);
 });
 
 test('a user whose checks on main fail for an unrelated reason gets the change reverted, the issue handed over and the run halted', async (t) => {
@@ -253,16 +243,15 @@ test('a user whose checks on main fail for an unrelated reason gets the change r
     fixerText: 'unrelated: the server does not mount the release',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'unrelated failure');
-  assert.equal(report.halt, true);
-  assert.deepEqual(target.reverts, [{ shas: ['2'], message: 'revert: Add a flag (#7)' }]);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('unrelated failure');
+  expect(report.halt).toBe(true);
+  expect(target.reverts).toStrictEqual([{ shas: ['2'], message: 'revert: Add a flag (#7)' }]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main fail for a reason this change did not cause: .* The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
-  assert.deepEqual(target.closed, []);
+  expect((await target.state())?.landed).toBe(undefined);
+  expect(target.closed).toStrictEqual([]);
 });
 
 test('a user whose fixer calls a failure in a test file that the change added unrelated gets the claim refused and another fix round', async (t) => {
@@ -276,14 +265,13 @@ test('a user whose fixer calls a failure in a test file that the change added un
     ],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 2);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'fixer']);
-  assert.match(
-    target.prompts[3]!.prompt,
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(2);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer']);
+  expect(target.prompts[3]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\ntest\/local-checks\.test\.mts\n```/,
   );
-  assert.deepEqual(target.reverts, []);
+  expect(target.reverts).toStrictEqual([]);
 });
 
 test('a user whose fixer calls a failure unrelated when the failed logs name a changed file whose path starts with a space gets the claim refused and another fix round', async (t) => {
@@ -297,11 +285,10 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a c
     ],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 2);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'fixer']);
-  assert.match(
-    target.prompts[3]!.prompt,
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(2);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer']);
+  expect(target.prompts[3]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\n spaced\.test\.mts\n```/,
   );
 });
@@ -314,10 +301,9 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a t
     fixerText: ['unrelated: index.ts is flaky', 'Done.\ncommit: fix: repair the index'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 2);
-  assert.match(
-    target.prompts[3]!.prompt,
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(2);
+  expect(target.prompts[3]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\npackages\/b\/src\/index\.ts\n```/,
   );
 });
@@ -330,13 +316,10 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a f
     fixerText: 'unrelated: packages/a is a known flaky test',
   });
   const report = await target.run();
-  assert.equal(report.reason, 'unrelated failure');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.reason).toBe('unrelated failure');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
 for (const [changed, where, baseLogs] of [
@@ -362,10 +345,9 @@ for (const [changed, where, baseLogs] of [
       fixerText: ['unrelated: npm is flaky', 'Done.\ncommit: fix: repair the manifest'],
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
-    assert.equal(report.ciFixes, 2);
-    assert.match(
-      target.prompts[3]!.prompt,
+    expect(report.outcome).toBe('done');
+    expect(report.ciFixes).toBe(2);
+    expect(target.prompts[3]!.prompt).toMatch(
       new RegExp(
         `the failed logs name a file of this change, so the failure is not unrelated:\\n\`\`\`untrusted\\n${changed.replaceAll('.', '\\.')}\\n\`\`\``,
       ),
@@ -385,9 +367,9 @@ for (const [changed, baseLogs] of [
       fixerText: 'unrelated: the failure is in another package',
     });
     const report = await target.run();
-    assert.equal(report.reason, 'unrelated failure');
-    assert.equal(report.ciFixes, 1);
-    assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
+    expect(report.reason).toBe('unrelated failure');
+    expect(report.ciFixes).toBe(1);
+    expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
   });
 }
 
@@ -400,14 +382,10 @@ test('a user whose fixer calls a failure unrelated and whose read of the changed
     throw new Error('git: bad object 2');
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'files error');
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('files error');
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe read of the files of the change failed: git: bad object 2\. The harness reverted the change on main\./,
   );
 });
@@ -420,13 +398,10 @@ test('a user whose fixer calls a failure in a file the change did not touch unre
     fixerText: 'unrelated: serve.test.mts is a known flaky test',
   });
   const report = await target.run();
-  assert.equal(report.reason, 'unrelated failure');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.reason).toBe('unrelated failure');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
 test('a user whose fix for main conflicts with the base after the check budget is used up gets the change reverted and the issue handed over', async (t) => {
@@ -437,18 +412,14 @@ test('a user whose fix for main conflicts with the base after the check budget i
     fixerText: 'Done.\ncommit: fix: repair main',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.equal(target.head(), '5');
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('merge conflict');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.head()).toBe('5');
   const handOvers = target.comments.filter((comment) => /needs help/.test(comment));
-  assert.equal(handOvers.length, 1);
-  assert.match(
-    handOvers[0]!,
+  expect(handOvers.length).toBe(1);
+  expect(handOvers[0]!).toMatch(
     /limit of 1 check fixes was reached\. The harness reverted the change on main\./,
   );
 });
@@ -461,12 +432,9 @@ test('a user whose fixer leaves a conflict of the fix for main unresolved gets t
     fixerText: 'Done.\ncommit: fix: repair main',
   });
   const report = await target.run();
-  assert.equal(report.reason, 'merge conflict');
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(target.comments.at(-1)!, /unresolved\. The harness reverted the change on main\./);
+  expect(report.reason).toBe('merge conflict');
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(/unresolved\. The harness reverted the change on main\./);
 });
 
 test('a user whose fix for main cannot be pushed gets the change reverted', async (t) => {
@@ -479,13 +447,9 @@ test('a user whose fix for main cannot be pushed gets the change reverted', asyn
   ports.pushToBase = async (...args) =>
     target.landed.length > 0 ? { pushed: false, error: PUSH_REJECTED } : pushToBase(...args);
   const report = await target.run();
-  assert.equal(report.reason, 'push failed');
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.reason).toBe('push failed');
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(
     /failed 3 times\. The last error of git:\n\n```\n.+\n```\n The harness reverted the change on main\./,
   );
 });
@@ -507,14 +471,13 @@ test('a user whose fix for main cannot be pushed and whose revert throws gets th
     target.landed.length > 0 ? { pushed: false, error: PUSH_REJECTED } : pushToBase(...args);
   revertThrows(target);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'push failed');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('push failed');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe push to main failed 3 times\. The last error of git:\n\n```\n.+\n```\n The revert of the change on main failed: git: fetch failed\. The landed commits stay on main\./,
   );
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose push of the fix for main reports a failure and whose fetch of the base fails gets no revert pushed, the issue handed over and the fix checks awaited on resume', async (t) => {
@@ -533,19 +496,19 @@ test('a user whose push of the fix for main reports a failure and whose fetch of
     throw new Error('fetch failed');
   };
   const report = await first.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'push unknown');
-  assert.equal(report.halt, true);
-  assert.deepEqual(first.reverts, []);
-  assert.doesNotMatch(first.comments.at(-1)!, /reverted/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('push unknown');
+  expect(report.halt).toBe(true);
+  expect(first.reverts).toStrictEqual([]);
+  expect(first.comments.at(-1)!).not.toMatch(/reverted/);
   const saved = await first.state();
-  assert.deepEqual(saved?.landed, ['2']);
+  expect(saved?.landed).toStrictEqual(['2']);
   const fix = saved?.pushing;
-  assert.equal(fix, first.landed.at(-1));
+  expect(fix).toBe(first.landed.at(-1));
   const target = await harness(t, { saved, issue: { ...ISSUE, labels: [] }, baseMoved: true });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(target.baseWaits, [fix]);
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.baseWaits).toStrictEqual([fix]);
 });
 
 async function fixLandingFails(t: Parameters<typeof harness>[0], options = {}) {
@@ -568,18 +531,14 @@ async function fixLandingFails(t: Parameters<typeof harness>[0], options = {}) {
 test('a user whose landing of the fix for main fails with an error gets the change reverted, the issue handed over and the run halted', async (t) => {
   const target = await fixLandingFails(t);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'fix landing error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('fix landing error');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe landing of the fix for the checks on main failed: git: merge failed\. The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
+  expect((await target.state())?.landed).toBe(undefined);
 });
 
 test('a user who stops the run now while the fix for main lands gets the run stopped with no revert tried and the landed commits kept', async (t) => {
@@ -597,21 +556,20 @@ test('a user who stops the run now while the fix for main lands gets the run sto
     return startMerge(...args);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'stopped');
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect(report.outcome).toBe('stopped');
+  expect(target.reverts).toStrictEqual([]);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose landing of the fix for main fails with an error and whose revert fails gets the landed commits kept, the issue handed over and the run halted', async (t) => {
   const target = await fixLandingFails(t, { revertFails: true });
   const report = await target.run();
-  assert.equal(report.reason, 'fix landing error');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.reason).toBe('fix landing error');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /failed: git: merge failed\. The revert of the change on main failed, so the landed commits stay on main\./,
   );
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose landing of the fix for main fails with an error and whose revert throws gets the original error handed over and the run halted', async (t) => {
@@ -620,31 +578,26 @@ test('a user whose landing of the fix for main fails with an error and whose rev
     throw new Error('git: fetch failed');
   };
   const report = await target.run();
-  assert.equal(report.reason, 'fix landing error');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.reason).toBe('fix landing error');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /failed: git: merge failed\. The revert of the change on main failed: git: fetch failed\. The landed commits stay on main\./,
   );
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose fixer for the failed checks on main fails with an error gets the change reverted, the issue handed over and the run halted', async (t) => {
   const target = await harness(t, { baseChecks: ['fail'], fixerThrows: true });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'fixer error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('fixer error');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe fixer for the failed checks on main failed: the fixer timed out\. The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
-  assert.deepEqual(target.closed, []);
+  expect((await target.state())?.landed).toBe(undefined);
+  expect(target.closed).toStrictEqual([]);
 });
 
 test('a user whose fixer fails with an error in a later round on main gets every landed commit reverted and the run halted', async (t) => {
@@ -661,41 +614,31 @@ test('a user whose fixer fails with an error in a later round on main gets every
     return runAgent(recorder, request);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'fixer error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2', '4']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('fixer error');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2', '4']]);
+  expect(target.comments.at(-1)!).toMatch(
     /failed: The fixer agent did not finish in 5 ms\. The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
+  expect((await target.state())?.landed).toBe(undefined);
 });
 
 test('a user whose checks on main fail with no check fix left gets the change reverted and the issue handed over', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 0 }, baseChecks: ['fail'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'check budget');
-  assert.equal(report.halt, true);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('check budget');
+  expect(report.halt).toBe(true);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
 test('a user whose fixes on main keep failing gets every landed commit reverted', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 1 }, baseChecks: ['fail', 'fail'] });
   const report = await target.run();
-  assert.equal(report.reason, 'check budget');
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2', '4']],
-  );
+  expect(report.reason).toBe('check budget');
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2', '4']]);
 });
 
 test('a user whose revert cannot be pushed gets the issue handed over with the landed commits kept', async (t) => {
@@ -705,8 +648,8 @@ test('a user whose revert cannot be pushed gets the issue handed over with the l
     revertFails: true,
   });
   await target.run();
-  assert.match(target.comments.at(-1)!, /The revert of the change on main failed/);
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect(target.comments.at(-1)!).toMatch(/The revert of the change on main failed/);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose checks on main fail and whose read of the failed runs then fails gets the change reverted, the issue handed over and the run halted', async (t) => {
@@ -715,18 +658,14 @@ test('a user whose checks on main fail and whose read of the failed runs then fa
     throw new Error('gh: API rate limit exceeded');
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'logs error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('logs error');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe read of the failed checks on main failed: gh: API rate limit exceeded\. The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
+  expect((await target.state())?.landed).toBe(undefined);
 });
 
 function checkReadFails(target: Awaited<ReturnType<typeof harness>>, when: () => boolean) {
@@ -743,13 +682,13 @@ function checkReadFails(target: Awaited<ReturnType<typeof harness>>, when: () =>
 test('a person who answers an issue halted because the read of the checks on main failed after a rerun gets the next run to wait for the checks of the kept commit and finish the issue', async (t) => {
   const first = await harness(t, { baseChecks: ['fail'] });
   checkReadFails(first, () => first.reruns.length > 0);
-  assert.equal((await first.run()).reason, 'checks error');
-  assert.deepEqual((await first.state())?.landed, ['2']);
+  expect((await first.run()).reason).toBe('checks error');
+  expect((await first.state())?.landed).toStrictEqual(['2']);
   const root = first.context.repo.root;
   const answered = await harness(t, { root, issue: { ...ISSUE, labels: [] }, baseMoved: true });
-  assert.equal((await answered.run()).outcome, 'done');
-  assert.deepEqual(answered.baseWaits, ['2']);
-  assert.deepEqual(answered.reverts, []);
+  expect((await answered.run()).outcome).toBe('done');
+  expect(answered.baseWaits).toStrictEqual(['2']);
+  expect(answered.reverts).toStrictEqual([]);
 });
 
 test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit reverted, the issue handed over and the run halted', async (t) => {
@@ -759,18 +698,14 @@ test('a user whose fix for main lands and whose read of the checks of the fix th
   });
   checkReadFails(target, () => target.landed.length > 1);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'checks error');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2', '4']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('checks error');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2', '4']]);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe read of the checks on main failed: gh: API rate limit exceeded\. The harness reverted the change on main\./,
   );
-  assert.equal((await target.state())?.landed, undefined);
+  expect((await target.state())?.landed).toBe(undefined);
 });
 
 test('a user whose checks on main fail with no check fix left and whose revert fails with an error gets the issue handed over and the run halted', async (t) => {
@@ -779,32 +714,30 @@ test('a user whose checks on main fail with no check fix left and whose revert f
     throw new Error('git: fetch failed');
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'check budget');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('check budget');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main failed and the limit of 0 check fixes was reached\. The revert of the change on main failed: git: fetch failed\./,
   );
-  assert.deepEqual((await target.state())?.landed, ['2']);
+  expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
 test('a user whose checks on main do not finish in time gets the issue handed over and the run halted', async (t) => {
   const target = await harness(t, { baseChecks: ['timeout'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks timeout');
-  assert.equal(report.halt, true);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks timeout');
+  expect(report.halt).toBe(true);
 });
 
 test('a user whose checks on main are all cancelled before they finish gets the issue handed over, not closed, and the run halted', async (t) => {
   const target = await harness(t, { baseChecks: ['cancelled'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'main checks cancelled');
-  assert.equal(report.halt, true);
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks cancelled');
+  expect(report.halt).toBe(true);
+  expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main were cancelled before they finished./,
   );
 });
@@ -813,32 +746,28 @@ test('a user whose checks on main do not finish in time and whose hand-over fail
   const target = await harness(t, { baseChecks: ['timeout'] });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(
-    report.reason,
+  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe(
     'main checks timeout; the hand-over failed: gh: could not resolve host',
   );
-  assert.equal(report.halt, true);
+  expect(report.halt).toBe(true);
 });
 
 test('a user whose checks on main fail with no check fix left and whose hand-over fails gets the run halted with both reasons', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 0 }, baseChecks: ['fail'] });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(report.reason, 'check budget; the hand-over failed: gh: could not resolve host');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe('check budget; the hand-over failed: gh: could not resolve host');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
 test('a user who asks to stop after the round while main is watched gets the watch finished first', async (t) => {
   const target = await harness(t, { pressDuring: 'reviewer' });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.baseWaits, ['2']);
+  expect(report.outcome).toBe('done');
+  expect(target.baseWaits).toStrictEqual(['2']);
 });
 
 test('a user with several approved issues gets each landed only after the checks of the last one end', async (t) => {
@@ -861,15 +790,16 @@ test('a user with several approved issues gets each landed only after the checks
     processIssue(target.context, ISSUE),
     processIssue(target.context, { ...ISSUE, number: 8 }),
   ]);
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['done', 'done'],
-  );
-  assert.equal(order.length, 6);
-  assert.deepEqual(
-    order.map((entry) => entry.split(' ')[0]),
-    ['push', 'wait', 'end', 'push', 'wait', 'end'],
-  );
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done']);
+  expect(order.length).toBe(6);
+  expect(order.map((entry) => entry.split(' ')[0])).toStrictEqual([
+    'push',
+    'wait',
+    'end',
+    'push',
+    'wait',
+    'end',
+  ]);
 });
 
 test('a user with several issues gets the others implemented and reviewed while one waits to land', async (t) => {
@@ -913,13 +843,10 @@ test('a user with several issues gets the others implemented and reviewed while 
   await landingWaits;
   const other = processIssue(target.context, { ...ISSUE, number: 8 });
   await otherReviewed;
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'implementer', 'reviewer']);
   release();
   const reports = await Promise.all([landing, other]);
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['done', 'done'],
-  );
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done']);
 });
 
 test('a user with concurrency 2 whose issue halts the run gets the other approved issue stopped before it lands, and kept blocked while the failed revert keeps the halt', async (t) => {
@@ -966,38 +893,37 @@ test('a user with concurrency 2 whose issue halts the run gets the other approve
   await otherReviewed;
   release();
   const [first, second] = await Promise.all([halting, other]);
-  assert.equal(first.halt, true);
-  assert.equal(second.outcome, 'stopped');
-  assert.equal(second.reason, 'run halted');
-  assert.deepEqual(target.landed, ['2']);
-  assert.equal(target.baseMerges, 1);
-  assert.notEqual(await readState(target.context.repo, 8), undefined);
-  assert.equal(
-    target.labels.filter((entry) => entry.number === 8).at(-1)!.label,
+  expect(first.halt).toBe(true);
+  expect(second.outcome).toBe('stopped');
+  expect(second.reason).toBe('run halted');
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.baseMerges).toBe(1);
+  expect(await readState(target.context.repo, 8)).not.toBe(undefined);
+  expect(target.labels.filter((entry) => entry.number === 8).at(-1)!.label).toBe(
     'status:in-review',
   );
-  assert.ok(
+  expect(
     target.events.some(
       (record) =>
         record['kind'] === 'issue.end' &&
         record['issue'] === 8 &&
         record['reason'] === 'run halted',
     ),
-  );
+  ).toBeTruthy();
   target.context.halted = false;
   const blocked = await processIssue(target.context, { ...ISSUE, number: 8 });
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.equal(target.landed.length, 1);
-  const state7 = await readState(target.context.repo, 7);
-  assert.ok(state7);
+  expect(blocked.outcome).toBe('stopped');
+  expect(blocked.reason).toBe('base unchecked');
+  expect(target.landed.length).toBe(1);
+  const state7 = (await readState(target.context.repo, 7))!;
+  expect(state7).toBeTruthy();
   delete state7.landed;
   delete state7.halted;
   await writeState(target.context.repo, state7);
   const resumed = await processIssue(target.context, { ...ISSUE, number: 8 });
-  assert.equal(resumed.outcome, 'done');
-  assert.equal(target.landed.length, 2);
-  assert.equal(reviews, 2);
+  expect(resumed.outcome).toBe('done');
+  expect(target.landed.length).toBe(2);
+  expect(reviews).toBe(2);
 });
 
 test('a user whose change lands sees the local base at the landed commit while its checks are pending', async (t) => {
@@ -1009,9 +935,9 @@ test('a user whose change lands sees the local base at the landed commit while i
     return waitForCiChecks(...args);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(basesAtWait, ['2']);
-  assert.equal(target.localBase, '2');
+  expect(report.outcome).toBe('done');
+  expect(basesAtWait).toStrictEqual(['2']);
+  expect(target.localBase).toBe('2');
 });
 
 test('a user whose landed change is reverted sees the local base at the revert commit', async (t) => {
@@ -1020,24 +946,24 @@ test('a user whose landed change is reverted sees the local base at the revert c
     fixerText: 'unrelated: the server does not mount the release',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(target.localBase, '3');
+  expect(report.outcome).toBe('needs-human');
+  expect(target.localBase).toBe('3');
 });
 
 test('a user whose fetch fails after landing gets the issue done and a base.behind event', async (t) => {
   const target = await harness(t, { landedFetchFails: true });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.localBase, undefined);
-  assert.equal(target.context.recorder.summary().counts['base.behind'], 1);
+  expect(report.outcome).toBe('done');
+  expect(target.localBase).toBe(undefined);
+  expect(target.context.recorder.summary().counts['base.behind']).toBe(1);
 });
 
 test('a user whose local base cannot fast-forward after landing gets the issue done and a base.behind event', async (t) => {
   const target = await harness(t, { landedBaseUpdated: false });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.localBase, undefined);
-  assert.equal(target.context.recorder.summary().counts['base.behind'], 1);
+  expect(report.outcome).toBe('done');
+  expect(target.localBase).toBe(undefined);
+  expect(target.context.recorder.summary().counts['base.behind']).toBe(1);
 });
 
 async function resumeAfterRevert(
@@ -1065,15 +991,12 @@ test('a user who stops a run now during the hand-over after a revert of main get
     baseChecks: ['fail'],
     stopNowOnLabel: 'status:needs-human',
   });
-  assert.equal((await first.run()).outcome, 'stopped');
-  assert.deepEqual(
-    first.reverts.map((entry) => entry.shas),
-    [['2']],
-  );
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(first.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   const { report, rolesAtPush } = await resumeAfterRevert(t, await first.state(), []);
-  assert.equal(report.outcome, 'done');
-  assert.ok(rolesAtPush.length > 0);
-  assert.ok(rolesAtPush[0]!.includes('reviewer'));
+  expect(report.outcome).toBe('done');
+  expect(rolesAtPush.length > 0).toBeTruthy();
+  expect(rolesAtPush[0]!.includes('reviewer')).toBeTruthy();
 });
 
 test('a user whose hand-over fails after a revert of main gets the reverted change reviewed by the next run before any new push', async (t) => {
@@ -1082,13 +1005,13 @@ test('a user whose hand-over fails after a revert of main gets the reverted chan
     baseChecks: ['fail'],
   });
   commentFails(first, 'gh: could not resolve host');
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const { report, rolesAtPush } = await resumeAfterRevert(t, await first.state(), [
     'status:in-review',
   ]);
-  assert.equal(report.outcome, 'done');
-  assert.ok(rolesAtPush.length > 0);
-  assert.ok(rolesAtPush[0]!.includes('reviewer'));
+  expect(report.outcome).toBe('done');
+  expect(rolesAtPush.length > 0).toBeTruthy();
+  expect(rolesAtPush[0]!.includes('reviewer')).toBeTruthy();
 });
 
 test('a user whose hand-over fails after a resumed stopped revert of main gets the reverted change reviewed by the next run before any new push', async (t) => {
@@ -1097,7 +1020,7 @@ test('a user whose hand-over fails after a resumed stopped revert of main gets t
     baseChecks: ['fail'],
     revertLandsAndStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const second = await harness(t, {
     saved,
@@ -1108,12 +1031,12 @@ test('a user whose hand-over fails after a resumed stopped revert of main gets t
   second.context.ports.isOnBase = async (_worktree, _base, _remote, sha) =>
     sha === saved?.reverting;
   commentFails(second, 'gh: could not resolve host');
-  assert.equal((await second.run()).outcome, 'error');
-  assert.deepEqual(second.landed, []);
+  expect((await second.run()).outcome).toBe('error');
+  expect(second.landed).toStrictEqual([]);
   const { report, rolesAtPush } = await resumeAfterRevert(t, await second.state(), [
     'status:in-review',
   ]);
-  assert.equal(report.outcome, 'done');
-  assert.ok(rolesAtPush.length > 0);
-  assert.ok(rolesAtPush[0]!.includes('reviewer'));
+  expect(report.outcome).toBe('done');
+  expect(rolesAtPush.length > 0).toBeTruthy();
+  expect(rolesAtPush[0]!.includes('reviewer')).toBeTruthy();
 });

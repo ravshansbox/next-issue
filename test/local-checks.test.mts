@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness, ISSUE, roles } from './harness.mts';
@@ -68,18 +67,18 @@ test(
       return pushToBase(worktree, remote, base);
     };
     const report = await target.run();
-    assert.equal(report.outcome, 'done');
+    expect(report.outcome).toBe('done');
     const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-    assert.equal(branch, '7');
-    assert.equal(setupState, 'setup');
-    assert.deepEqual(afterCleanup, {
+    expect(branch).toBe('7');
+    expect(setupState).toBe('setup');
+    expect(afterCleanup).toStrictEqual({
       branch: '7',
       head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
       setup: 'no-setup',
       temp: 'no-temp',
       changes: '',
     });
-    assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+    expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
   },
 );
 
@@ -110,18 +109,18 @@ test(
       runCheck: PORTS.runCheck,
     });
     const report = await target.run();
-    assert.equal(report.outcome, 'needs-human');
+    expect(report.outcome).toBe('needs-human');
     const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-    assert.equal(branch, '7');
-    assert.equal(setupState, 'setup');
-    assert.deepEqual(fixerState, {
+    expect(branch).toBe('7');
+    expect(setupState).toBe('setup');
+    expect(fixerState).toStrictEqual({
       branch: '7',
       head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
       setup: 'no-setup',
       temp: 'no-temp',
       changes: '',
     });
-    assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+    expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
   },
 );
 
@@ -135,19 +134,18 @@ test('a user with commands in the config and no package.json gets the setup run 
   };
   const target = await harness(t, { config: { commands } });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.setups, [commands.setup, commands.setup, commands.setup]);
-  assert.deepEqual(target.checks, [
+  expect(report.outcome).toBe('done');
+  expect(target.setups).toStrictEqual([commands.setup, commands.setup, commands.setup]);
+  expect(target.checks).toStrictEqual([
     { command: commands.typecheck, head: '2' },
     { command: commands.lint, head: '2' },
     { command: commands.test, head: '2' },
   ]);
-  assert.deepEqual(
+  expect(
     target.events.filter((record) => record.kind === 'check.end').map((record) => record.cmd),
-    [commands.typecheck, commands.lint, commands.test],
-  );
-  assert.deepEqual(target.landed, ['2']);
-  assert.equal(report.ciFixes, 0);
+  ).toStrictEqual([commands.typecheck, commands.lint, commands.test]);
+  expect(target.landed).toStrictEqual(['2']);
+  expect(report.ciFixes).toBe(0);
 });
 
 test('a user whose config sets commands.testChanged gets testChanged run as the test check instead of commands.test', async (t) => {
@@ -161,11 +159,12 @@ test('a user whose config sets commands.testChanged gets testChanged run as the 
   };
   const target = await harness(t, { config: { commands } });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(
-    target.checks.map((entry) => entry.command),
-    [commands.typecheck, commands.lint, commands.testChanged],
-  );
+  expect(report.outcome).toBe('done');
+  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    commands.typecheck,
+    commands.lint,
+    commands.testChanged,
+  ]);
 });
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
@@ -175,22 +174,21 @@ test('a user whose check fails gets the fixer with the command and its output, a
     fixerText: 'commit: fix: make the test pass',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
   const fix = target.prompts.at(-1)!.prompt;
-  assert.match(fix, /`npm run test` failed/);
-  assert.match(fix, /npm run test broke/);
-  assert.deepEqual(
-    target.checks.map((entry) => `${entry.command}@${entry.head}`),
+  expect(fix).toMatch(/`npm run test` failed/);
+  expect(fix).toMatch(/npm run test broke/);
+  expect(target.checks.map((entry) => `${entry.command}@${entry.head}`)).toStrictEqual(
     ['typecheck', 'lint', 'test', 'typecheck', 'lint', 'test'].map(
       (script, index) => `npm run ${script}@${index < 3 ? 2 : 4}`,
     ),
   );
-  assert.equal(target.baseMerges, 2);
-  assert.deepEqual(target.landed, ['4']);
-  assert.equal(report.ciFixes, 1);
-  assert.match(target.messages.at(-1)!, /^feat: add the flag \(#7\)$/);
-  assert.deepEqual(target.closed, [7]);
+  expect(target.baseMerges).toBe(2);
+  expect(target.landed).toStrictEqual(['4']);
+  expect(report.ciFixes).toBe(1);
+  expect(target.messages.at(-1)!).toMatch(/^feat: add the flag \(#7\)$/);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a user whose check keeps failing gets the issue handed over with the command named once the budget runs out, and nothing pushed', async (t) => {
@@ -199,14 +197,14 @@ test('a user whose check keeps failing gets the issue handed over with the comma
     checkCodes: [0, 0, 1, 0, 0, 1],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'local checks failed: npm run test');
-  assert.deepEqual(target.landed, []);
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
-  assert.match(target.comments.at(-1)!, /`npm run test` failed/);
-  assert.match(target.comments.at(-1)!, /npm run test broke/);
-  assert.equal(target.labels.at(-1)!.label, 'status:needs-human');
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('local checks failed: npm run test');
+  expect(target.landed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(target.comments.at(-1)!).toMatch(/`npm run test` failed/);
+  expect(target.comments.at(-1)!).toMatch(/npm run test broke/);
+  expect(target.labels.at(-1)!.label).toBe('status:needs-human');
 });
 
 test('a user whose check does not finish in time gets the issue handed over with the timeout named once the budget runs out, and nothing pushed', async (t) => {
@@ -215,12 +213,12 @@ test('a user whose check does not finish in time gets the issue handed over with
     checkCodes: ['timeout'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'local checks failed: npm run typecheck');
-  assert.deepEqual(target.landed, []);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.match(target.comments.at(-1)!, /`npm run typecheck` did not finish in 7 minutes/);
-  assert.match(target.comments.at(-1)!, /npm run typecheck hung/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('local checks failed: npm run typecheck');
+  expect(target.landed).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.comments.at(-1)!).toMatch(/`npm run typecheck` did not finish in 7 minutes/);
+  expect(target.comments.at(-1)!).toMatch(/npm run typecheck hung/);
 });
 
 test('a user whose fixer calls the failed check unrelated gets the issue handed over and nothing pushed', async (t) => {
@@ -229,42 +227,42 @@ test('a user whose fixer calls the failed check unrelated gets the issue handed 
     fixerText: 'unrelated: the test is broken on main',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'unrelated failure');
-  assert.deepEqual(target.landed, []);
-  assert.match(target.comments.at(-1)!, /`npm run typecheck`/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('unrelated failure');
+  expect(target.landed).toStrictEqual([]);
+  expect(target.comments.at(-1)!).toMatch(/`npm run typecheck`/);
 });
 
 test('a user who stops the run while a check runs gets nothing pushed, and the next run checks again before the push', async (t) => {
   const first = await harness(t, { stopNowDuringCheck: true });
   const report = await first.run();
-  assert.equal(report.outcome, 'stopped');
-  assert.deepEqual(first.landed, []);
+  expect(report.outcome).toBe('stopped');
+  expect(first.landed).toStrictEqual([]);
   const saved = (await first.state())!;
-  assert.equal(saved.phase, 'approved');
-  assert.equal(saved.ciFixes, 0);
+  expect(saved.phase).toBe('approved');
+  expect(saved.ciFixes).toBe(0);
   const next = await harness(t, {
     root: first.context.repo.root,
     issue: { ...ISSUE, labels: ['status:in-review'] },
     head: Number(saved.branchHead),
   });
-  assert.equal((await next.run()).outcome, 'done');
-  assert.deepEqual(roles(next), []);
-  assert.equal(next.checks.length, 3);
-  assert.deepEqual(next.landed, [next.checks[0]!.head]);
+  expect((await next.run()).outcome).toBe('done');
+  expect(roles(next)).toStrictEqual([]);
+  expect(next.checks.length).toBe(3);
+  expect(next.landed).toStrictEqual([next.checks[0]!.head]);
 });
 
 test('a user whose check command writes to stdout and stderr gets both in its output with the exit code', async () => {
   const result = await PORTS.runCheck('echo out; echo err >&2; exit 3', await tempDir(), 10_000);
-  assert.equal(result.code, 3);
-  assert.equal(result.timedOut, false);
-  assert.match(result.output, /out\nerr/);
+  expect(result.code).toBe(3);
+  expect(result.timedOut).toBe(false);
+  expect(result.output).toMatch(/out\nerr/);
 });
 
 test('a user whose check command runs past its timeout gets it killed and reported as timed out', async () => {
   const started = Date.now();
   const result = await PORTS.runCheck('echo started; sleep 60', await tempDir(), 3_000);
-  assert.equal(result.timedOut, true);
-  assert.ok(Date.now() - started < 30_000);
-  assert.match(result.output, /started/);
+  expect(result.timedOut).toBe(true);
+  expect(Date.now() - started < 30_000).toBeTruthy();
+  expect(result.output).toMatch(/started/);
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
 import {
   type Config,
@@ -29,27 +28,26 @@ async function root(content?: string): Promise<string> {
 }
 
 test('a user with no config file gets an error that names each of the five commands', async () => {
-  await assert.rejects(loadConfig(await root()), {
-    message: `${CONFIG_FILE} lacks the commands setup, format, typecheck, lint and test. Set each to a shell command, and setup to true when there is nothing to install.`,
-  });
+  await expect(loadConfig(await root())).rejects.toThrow(
+    expect.objectContaining({
+      message: `${CONFIG_FILE} lacks the commands setup, format, typecheck, lint and test. Set each to a shell command, and setup to true when there is nothing to install.`,
+    }),
+  );
 });
 
 test('a user whose config file has no commands gets an error that names each of the five commands', async () => {
-  await assert.rejects(
-    loadConfig(await root('{}')),
+  await expect(loadConfig(await root('{}'))).rejects.toThrow(
     /lacks the commands setup, format, typecheck, lint and test\./,
   );
 });
 
 test('a user whose commands lack some of the five gets an error that names each missing one', async () => {
-  await assert.rejects(
+  await expect(
     parse({ commands: { setup: 'true', typecheck: 'tsc', test: 'npm test' } }),
-    /lacks the commands format and lint\./,
-  );
-  await assert.rejects(
+  ).rejects.toThrow(/lacks the commands format and lint\./);
+  await expect(
     parse({ commands: { setup: 'true', format: 'f', typecheck: 't', test: 'x' } }),
-    /lacks the command lint\./,
-  );
+  ).rejects.toThrow(/lacks the command lint\./);
 });
 
 test('a user who sets the five commands gets each as written', async () => {
@@ -60,7 +58,7 @@ test('a user who sets the five commands gets each as written', async () => {
     lint: 'cargo clippy -- -D warnings',
     test: 'cargo test',
   };
-  assert.deepEqual((await parse({ commands })).commands, commands);
+  expect((await parse({ commands })).commands).toStrictEqual(commands);
 });
 
 test('a user who sets commands.testChanged gets it as written, and a user who does not set it gets only the required commands', async () => {
@@ -72,49 +70,46 @@ test('a user who sets commands.testChanged gets it as written, and a user who do
     test: 'vitest run',
     testChanged: 'vitest --changed',
   };
-  assert.deepEqual((await parse({ commands })).commands, commands);
+  expect((await parse({ commands })).commands).toStrictEqual(commands);
   const without = await parse({});
-  assert.equal('testChanged' in without.commands, false);
+  expect('testChanged' in without.commands).toBe(false);
 });
 
 test('a user whose commands hold an unknown key, an empty command or are not an object gets an error that names it', async () => {
-  await assert.rejects(
-    parse({ commands: { ...COMMANDS, build: 'make' } }),
+  await expect(parse({ commands: { ...COMMANDS, build: 'make' } })).rejects.toThrow(
     /unknown command: build/,
   );
-  await assert.rejects(
-    parse({ commands: { ...COMMANDS, lint: '' } }),
+  await expect(parse({ commands: { ...COMMANDS, lint: '' } })).rejects.toThrow(
     /commands\.lint must be text that is not empty/,
   );
-  await assert.rejects(
-    parse({ commands: { ...COMMANDS, testChanged: '' } }),
+  await expect(parse({ commands: { ...COMMANDS, testChanged: '' } })).rejects.toThrow(
     /commands\.testChanged must be text that is not empty/,
   );
-  await assert.rejects(parse({ commands: ['true'] }), /commands must be an object/);
+  await expect(parse({ commands: ['true'] })).rejects.toThrow(/commands must be an object/);
 });
 
 test('a user whose config file holds setupCommand gets the unknown field error', async () => {
-  await assert.rejects(parse({ setupCommand: 'npm ci' }), /unknown field: setupCommand/);
+  await expect(parse({ setupCommand: 'npm ci' })).rejects.toThrow(/unknown field: setupCommand/);
 });
 
 test('a user whose config file sets only the commands gets the defaults', async () => {
   const config = await parse({});
-  assert.equal(config.remote, 'origin');
-  assert.equal(config.maxCiFixes, 5);
-  assert.equal(config.maxCommitFixes, 10);
-  assert.equal(config.concurrency, 1);
-  assert.equal(config.huntCap, 1);
-  assert.equal(config.huntSeverity, 'medium');
-  assert.equal(config.agentTimeoutMinutes, 30);
-  assert.equal(config.setupTimeoutMinutes, 15);
-  assert.equal(config.commandTimeoutMinutes, 10);
-  assert.equal(config.diffMaxChars, 60000);
-  assert.equal(config.notesMaxChars, 10000);
-  assert.equal(config.checksTimeoutMinutes, 30);
-  assert.equal(config.formatTimeoutMinutes, 1);
-  assert.deepEqual(config.ignoredChecks, []);
-  assert.deepEqual(config.models, {});
-  assert.equal(config.labels.hunt, 'source:hunt');
+  expect(config.remote).toBe('origin');
+  expect(config.maxCiFixes).toBe(5);
+  expect(config.maxCommitFixes).toBe(10);
+  expect(config.concurrency).toBe(1);
+  expect(config.huntCap).toBe(1);
+  expect(config.huntSeverity).toBe('medium');
+  expect(config.agentTimeoutMinutes).toBe(30);
+  expect(config.setupTimeoutMinutes).toBe(15);
+  expect(config.commandTimeoutMinutes).toBe(10);
+  expect(config.diffMaxChars).toBe(60000);
+  expect(config.notesMaxChars).toBe(10000);
+  expect(config.checksTimeoutMinutes).toBe(30);
+  expect(config.formatTimeoutMinutes).toBe(1);
+  expect(config.ignoredChecks).toStrictEqual([]);
+  expect(config.models).toStrictEqual({});
+  expect(config.labels.hunt).toBe('source:hunt');
 });
 
 test('the worker loads the config file afresh each time, untouched by changes to an earlier load', async () => {
@@ -123,8 +118,8 @@ test('the worker loads the config file afresh each time, untouched by changes to
   first.labels.done = 'shipped';
   first.models.fixer = 'm';
   const second = await loadConfig(dir);
-  assert.equal(second.labels.done, 'status:done');
-  assert.deepEqual(second.models, {});
+  expect(second.labels.done).toBe('status:done');
+  expect(second.models).toStrictEqual({});
 });
 
 test('a user whose config file sets some fields gets them merged into the defaults', async () => {
@@ -133,47 +128,43 @@ test('a user whose config file sets some fields gets them merged into the defaul
     models: { fixer: 'm' },
     labels: { done: 'shipped', hunt: 'bot' },
   });
-  assert.equal(config.maxCiFixes, 1);
-  assert.equal(config.maxReviewRounds, 5);
-  assert.deepEqual(config.models, { fixer: 'm' });
-  assert.equal(config.labels.done, 'shipped');
-  assert.equal(config.labels.hunt, 'bot');
-  assert.equal(config.labels.needsHuman, 'status:needs-human');
+  expect(config.maxCiFixes).toBe(1);
+  expect(config.maxReviewRounds).toBe(5);
+  expect(config.models).toStrictEqual({ fixer: 'm' });
+  expect(config.labels.done).toBe('shipped');
+  expect(config.labels.hunt).toBe('bot');
+  expect(config.labels.needsHuman).toBe('status:needs-human');
 });
 
 test('a user whose config file is broken gets the run stopped', async () => {
-  await assert.rejects(loadConfig(await root('{ oops')), /is not valid JSON/);
+  await expect(loadConfig(await root('{ oops'))).rejects.toThrow(/is not valid JSON/);
 });
 
 test('a user whose config file cannot be read gets the run stopped', async () => {
   const dir = await root();
   await mkdir(join(dir, CONFIG_FILE));
-  await assert.rejects(loadConfig(dir), /\.next-issue\/config\.json cannot be read: .*EISDIR/);
+  await expect(loadConfig(dir)).rejects.toThrow(
+    /\.next-issue\/config\.json cannot be read: .*EISDIR/,
+  );
 });
 
 test('a user who sets a timeout above what a timer can hold gets an error that names the field and its maximum', async () => {
-  await assert.rejects(
-    parse({ agentTimeoutMinutes: 35792 }),
+  await expect(parse({ agentTimeoutMinutes: 35792 })).rejects.toThrow(
     /agentTimeoutMinutes must be a whole number from 1 to 35791/,
   );
-  await assert.rejects(
-    parse({ setupTimeoutMinutes: 35792 }),
+  await expect(parse({ setupTimeoutMinutes: 35792 })).rejects.toThrow(
     /setupTimeoutMinutes must be a whole number from 1 to 35791/,
   );
-  await assert.rejects(
-    parse({ commandTimeoutMinutes: 35792 }),
+  await expect(parse({ commandTimeoutMinutes: 35792 })).rejects.toThrow(
     /commandTimeoutMinutes must be a whole number from 1 to 35791/,
   );
-  await assert.rejects(
-    parse({ checkTimeoutMinutes: 35792 }),
+  await expect(parse({ checkTimeoutMinutes: 35792 })).rejects.toThrow(
     /checkTimeoutMinutes must be a whole number from 1 to 35791/,
   );
-  await assert.rejects(
-    parse({ formatTimeoutMinutes: 35792 }),
+  await expect(parse({ formatTimeoutMinutes: 35792 })).rejects.toThrow(
     /formatTimeoutMinutes must be a whole number from 1 to 35791/,
   );
-  await assert.rejects(
-    parse({ checkIntervalSeconds: 2147484 }),
+  await expect(parse({ checkIntervalSeconds: 2147484 })).rejects.toThrow(
     /checkIntervalSeconds must be a whole number from 1 to 2147483/,
   );
   const config = await parse({
@@ -183,135 +174,131 @@ test('a user who sets a timeout above what a timer can hold gets an error that n
     checkTimeoutMinutes: 35791,
     checkIntervalSeconds: 2147483,
   });
-  assert.equal(config.agentTimeoutMinutes, 35791);
-  assert.equal(config.checkIntervalSeconds, 2147483);
+  expect(config.agentTimeoutMinutes).toBe(35791);
+  expect(config.checkIntervalSeconds).toBe(2147483);
 });
 
 test('a user whose config file holds a field of the wrong type gets the run stopped', async () => {
-  await assert.rejects(
-    parse({ maxCiFixes: '3' }),
+  await expect(parse({ maxCiFixes: '3' })).rejects.toThrow(
     /maxCiFixes must be a whole number of 0 or more/,
   );
-  await assert.rejects(
-    parse({ checkIntervalSeconds: 0 }),
+  await expect(parse({ checkIntervalSeconds: 0 })).rejects.toThrow(
     /checkIntervalSeconds must be a whole number from 1/,
   );
-  await assert.rejects(
-    parse({ maxReviewRounds: 1.5 }),
+  await expect(parse({ maxReviewRounds: 1.5 })).rejects.toThrow(
     /maxReviewRounds must be a whole number of 1/,
   );
-  await assert.rejects(parse({ concurrency: 0 }), /concurrency must be a whole number of 1/);
-  await assert.rejects(parse({ huntCap: 0 }), /huntCap must be a whole number of 1/);
-  await assert.rejects(parse({ diffMaxChars: 0 }), /diffMaxChars must be a whole number of 1/);
-  await assert.rejects(parse({ notesMaxChars: 0 }), /notesMaxChars must be a whole number of 1/);
-  await assert.rejects(parse({ notesMaxChars: 1.5 }), /notesMaxChars must be a whole number of 1/);
-  await assert.rejects(
-    parse({ notesMaxChars: '10000' }),
+  await expect(parse({ concurrency: 0 })).rejects.toThrow(
+    /concurrency must be a whole number of 1/,
+  );
+  await expect(parse({ huntCap: 0 })).rejects.toThrow(/huntCap must be a whole number of 1/);
+  await expect(parse({ diffMaxChars: 0 })).rejects.toThrow(
+    /diffMaxChars must be a whole number of 1/,
+  );
+  await expect(parse({ notesMaxChars: 0 })).rejects.toThrow(
     /notesMaxChars must be a whole number of 1/,
   );
-  await assert.rejects(
-    parse({ setupTimeoutMinutes: 0 }),
+  await expect(parse({ notesMaxChars: 1.5 })).rejects.toThrow(
+    /notesMaxChars must be a whole number of 1/,
+  );
+  await expect(parse({ notesMaxChars: '10000' })).rejects.toThrow(
+    /notesMaxChars must be a whole number of 1/,
+  );
+  await expect(parse({ setupTimeoutMinutes: 0 })).rejects.toThrow(
     /setupTimeoutMinutes must be a whole number from 1/,
   );
-  await assert.rejects(
-    parse({ formatTimeoutMinutes: 0 }),
+  await expect(parse({ formatTimeoutMinutes: 0 })).rejects.toThrow(
     /formatTimeoutMinutes must be a whole number from 1/,
   );
-  await assert.rejects(parse({ remote: '' }), /remote must be text that is not empty/);
-  await assert.rejects(parse({ labels: 'none' }), /labels must be an object/);
-  await assert.rejects(
-    parse({ models: { fixer: '' } }),
+  await expect(parse({ remote: '' })).rejects.toThrow(/remote must be text that is not empty/);
+  await expect(parse({ labels: 'none' })).rejects.toThrow(/labels must be an object/);
+  await expect(parse({ models: { fixer: '' } })).rejects.toThrow(
     /models.fixer must be text that is not empty/,
   );
 });
 
 test('a user who sets checks gets an unknown field error', async () => {
-  await assert.rejects(parse({ checks: ['npm test'] }), /unknown field: checks/);
+  await expect(parse({ checks: ['npm test'] })).rejects.toThrow(/unknown field: checks/);
 });
 
 test('a user who sets checksTimeoutMinutes gets it, and an error that names the field when it is out of range', async () => {
-  assert.equal((await parse({ checksTimeoutMinutes: 5 })).checksTimeoutMinutes, 5);
-  await assert.rejects(
-    parse({ checksTimeoutMinutes: 0 }),
+  expect((await parse({ checksTimeoutMinutes: 5 })).checksTimeoutMinutes).toBe(5);
+  await expect(parse({ checksTimeoutMinutes: 0 })).rejects.toThrow(
     /checksTimeoutMinutes must be a whole number from 1 to 35791/,
   );
 });
 
 test('a user who sets ignoredChecks gets the check names', async () => {
   const config = await parse({ ignoredChecks: ['release', 'deploy'] });
-  assert.deepEqual(config.ignoredChecks, ['release', 'deploy']);
+  expect(config.ignoredChecks).toStrictEqual(['release', 'deploy']);
 });
 
 test('a user who sets ignoredChecks to something other than a list of names gets an error that names the field', async () => {
   for (const ignoredChecks of ['release', [''], [3], null]) {
-    await assert.rejects(
-      parse({ ignoredChecks }),
+    await expect(parse({ ignoredChecks })).rejects.toThrow(
       /ignoredChecks must be a list of check names that are not empty/,
     );
   }
 });
 
 test('a user whose config file holds an unknown field gets the run stopped', async () => {
-  await assert.rejects(parse({ maxCiFixed: 3 }), /unknown field: maxCiFixed/);
-  await assert.rejects(parse({ models: { implementor: 'm' } }), /unknown model role: implementor/);
-  await assert.rejects(parse({ labels: { blocked: 'x' } }), /unknown label name: blocked/);
+  await expect(parse({ maxCiFixed: 3 })).rejects.toThrow(/unknown field: maxCiFixed/);
+  await expect(parse({ models: { implementor: 'm' } })).rejects.toThrow(
+    /unknown model role: implementor/,
+  );
+  await expect(parse({ labels: { blocked: 'x' } })).rejects.toThrow(/unknown label name: blocked/);
 });
 
 test('a user who gives labels.needsHuman and labels.skip the same name gets an error that names both', async () => {
-  await assert.rejects(
-    parse({ labels: { needsHuman: 'status:blocked' } }),
+  await expect(parse({ labels: { needsHuman: 'status:blocked' } })).rejects.toThrow(
     /labels\.needsHuman and labels\.skip must be different labels, but both are status:blocked/,
   );
 });
 
 test('a user who gives labels.inProgress the ready name in another case gets an error', async () => {
-  await assert.rejects(
+  await expect(
     parse({ labels: { ready: 'Status:Todo', inProgress: 'status:todo' } }),
-    /labels\.ready and labels\.inProgress must be different labels/,
-  );
+  ).rejects.toThrow(/labels\.ready and labels\.inProgress must be different labels/);
 });
 
 test('a user who gives labels.hunt the name of the done label gets an error that names both', async () => {
-  await assert.rejects(
-    parse({ labels: { hunt: 'Status:Done' } }),
+  await expect(parse({ labels: { hunt: 'Status:Done' } })).rejects.toThrow(
     /labels\.done and labels\.hunt must be different labels, but both are Status:Done/,
   );
 });
 
 test('a user who gives labels.ready a name with a comma gets an error that names the field', async () => {
-  await assert.rejects(
-    parse({ labels: { ready: 'todo,urgent' } }),
+  await expect(parse({ labels: { ready: 'todo,urgent' } })).rejects.toThrow(
     /labels\.ready must not contain a comma or a double quote/,
   );
 });
 
 test('a user who gives labels.skip a name with a double quote gets an error that names the field', async () => {
-  await assert.rejects(
-    parse({ labels: { skip: 'say "no"' } }),
+  await expect(parse({ labels: { skip: 'say "no"' } })).rejects.toThrow(
     /labels\.skip must not contain a comma or a double quote/,
   );
 });
 
 test('a user who sets a budget of zero and an empty ready label gets them accepted', async () => {
   const config = await parse({ maxCiFixes: 0, checkGraceSeconds: 0, labels: { ready: '' } });
-  assert.equal(config.maxCiFixes, 0);
-  assert.equal(config.checkGraceSeconds, 0);
-  assert.equal(config.labels.ready, '');
+  expect(config.maxCiFixes).toBe(0);
+  expect(config.checkGraceSeconds).toBe(0);
+  expect(config.labels.ready).toBe('');
 });
 
 test('a user who sets a model role to null gets the default model for it', async () => {
   const config = await parse({ models: { implementer: null, reviewer: null, fixer: 'm' } });
-  assert.deepEqual(config.models, { fixer: 'm' });
+  expect(config.models).toStrictEqual({ fixer: 'm' });
 });
 
 test('a user who sets models.default and models.hunter gets both models', async () => {
   const config = await parse({ models: { default: 'a/all', hunter: 'a/hunt' } });
-  assert.deepEqual(config.models, { default: 'a/all', hunter: 'a/hunt' });
+  expect(config.models).toStrictEqual({ default: 'a/all', hunter: 'a/hunt' });
 });
 
 test('the worker manages every status label of the default config', async () => {
   const config = await parse({});
-  assert.deepEqual(managedLabels(config), [
+  expect(managedLabels(config)).toStrictEqual([
     'status:todo',
     'status:in-progress',
     'status:in-review',
@@ -323,14 +310,14 @@ test('the worker manages every status label of the default config', async () => 
 test('a user who runs init gets a config file that gives the defaults and the commands', async () => {
   const dir = await root();
   const path = await writeDefaultConfig(dir, COMMANDS);
-  assert.equal(path, join(dir, CONFIG_FILE));
-  assert.deepEqual(await loadConfig(dir), await parse({}));
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).commands, COMMANDS);
-  assert.match(await readFile(path, 'utf8'), /\n$/);
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).cli, 'pi');
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).checks, undefined);
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).notesMaxChars, 10000);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).models, {
+  expect(path).toBe(join(dir, CONFIG_FILE));
+  expect(await loadConfig(dir)).toStrictEqual(await parse({}));
+  expect(JSON.parse(await readFile(path, 'utf8')).commands).toStrictEqual(COMMANDS);
+  expect(await readFile(path, 'utf8')).toMatch(/\n$/);
+  expect(JSON.parse(await readFile(path, 'utf8')).cli).toBe('pi');
+  expect(JSON.parse(await readFile(path, 'utf8')).checks).toBe(undefined);
+  expect(JSON.parse(await readFile(path, 'utf8')).notesMaxChars).toBe(10000);
+  expect(JSON.parse(await readFile(path, 'utf8')).models).toStrictEqual({
     default: null,
     implementer: null,
     reviewer: null,
@@ -342,8 +329,8 @@ test('a user who runs init gets a config file that gives the defaults and the co
 test('a user who runs init finds the keys of the config file sorted at every level', async () => {
   const path = await writeDefaultConfig(await root(), COMMANDS);
   const written = JSON.parse(await readFile(path, 'utf8'));
-  assert.ok(keysSorted(written));
-  assert.deepEqual(Object.keys(written.labels), [
+  expect(keysSorted(written)).toBeTruthy();
+  expect(Object.keys(written.labels)).toStrictEqual([
     'done',
     'hunt',
     'inProgress',
@@ -352,7 +339,7 @@ test('a user who runs init finds the keys of the config file sorted at every lev
     'ready',
     'skip',
   ]);
-  assert.deepEqual(Object.keys(written.models), [
+  expect(Object.keys(written.models)).toStrictEqual([
     'default',
     'fixer',
     'hunter',
@@ -362,28 +349,30 @@ test('a user who runs init finds the keys of the config file sorted at every lev
 });
 
 test('a user with no cli in the config file gets the CLI pi, and one who sets pi, claude or codex gets that CLI', async () => {
-  assert.equal((await parse({})).cli, 'pi');
-  assert.equal((await parse({ cli: 'claude' })).cli, 'claude');
-  assert.equal((await parse({ cli: 'pi' })).cli, 'pi');
-  assert.equal((await parse({ cli: 'codex' })).cli, 'codex');
+  expect((await parse({})).cli).toBe('pi');
+  expect((await parse({ cli: 'claude' })).cli).toBe('claude');
+  expect((await parse({ cli: 'pi' })).cli).toBe('pi');
+  expect((await parse({ cli: 'codex' })).cli).toBe('codex');
 });
 
 test('a user who sets another cli in the config file gets an error that names the allowed values', async () => {
   for (const cli of ['gemini', 'agy', '', 1, null]) {
-    await assert.rejects(parse({ cli }), {
-      message: `${CONFIG_FILE}: cli must be pi, claude or codex.`,
-    });
+    await expect(parse({ cli })).rejects.toThrow(
+      expect.objectContaining({ message: `${CONFIG_FILE}: cli must be pi, claude or codex.` }),
+    );
   }
 });
 
 test('a user who sets huntSeverity to high, medium or low gets it, and another value gets an error that names the field and the allowed values', async () => {
-  assert.equal((await parse({ huntSeverity: 'high' })).huntSeverity, 'high');
-  assert.equal((await parse({ huntSeverity: 'medium' })).huntSeverity, 'medium');
-  assert.equal((await parse({ huntSeverity: 'low' })).huntSeverity, 'low');
+  expect((await parse({ huntSeverity: 'high' })).huntSeverity).toBe('high');
+  expect((await parse({ huntSeverity: 'medium' })).huntSeverity).toBe('medium');
+  expect((await parse({ huntSeverity: 'low' })).huntSeverity).toBe('low');
   for (const huntSeverity of ['critical', 'High', '', 1, null]) {
-    await assert.rejects(parse({ huntSeverity }), {
-      message: `${CONFIG_FILE}: huntSeverity must be high, medium or low.`,
-    });
+    await expect(parse({ huntSeverity })).rejects.toThrow(
+      expect.objectContaining({
+        message: `${CONFIG_FILE}: huntSeverity must be high, medium or low.`,
+      }),
+    );
   }
 });
 
@@ -410,32 +399,31 @@ async function refusedSet(
 ): Promise<void> {
   const dir = await setRoot();
   const before = await readFile(join(dir, CONFIG_FILE), 'utf8');
-  await assert.rejects(setConfigValue(dir, key, change), error);
-  assert.equal(await readFile(join(dir, CONFIG_FILE), 'utf8'), before);
+  await expect(setConfigValue(dir, key, change)).rejects.toThrow(error);
+  expect(await readFile(join(dir, CONFIG_FILE), 'utf8')).toBe(before);
 }
 
 test('a user who gets a key sees its value, with the default for a key not in the file', async () => {
   const dir = await setRoot();
-  assert.equal(await configValueText(dir, 'concurrency'), '3\n');
-  assert.equal(await configValueText(dir, 'maxCiFixes'), '5\n');
-  assert.equal(await configValueText(dir, 'labels.ready'), 'status:todo\n');
-  assert.equal(await configValueText(dir, 'labels.done'), 'shipped\n');
-  assert.equal(await configValueText(dir, 'models.default'), 'null\n');
-  assert.equal(await configValueText(dir, 'commands.test'), `${COMMANDS.test}\n`);
-  assert.equal(await configValueText(dir, 'ignoredChecks'), '[\n  "build"\n]\n');
+  expect(await configValueText(dir, 'concurrency')).toBe('3\n');
+  expect(await configValueText(dir, 'maxCiFixes')).toBe('5\n');
+  expect(await configValueText(dir, 'labels.ready')).toBe('status:todo\n');
+  expect(await configValueText(dir, 'labels.done')).toBe('shipped\n');
+  expect(await configValueText(dir, 'models.default')).toBe('null\n');
+  expect(await configValueText(dir, 'commands.test')).toBe(`${COMMANDS.test}\n`);
+  expect(await configValueText(dir, 'ignoredChecks')).toBe('[\n  "build"\n]\n');
 });
 
 test('a user who gets huntSeverity sees medium by default, and after setting it to high sees high', async () => {
   const dir = await setRoot();
-  assert.equal(await configValueText(dir, 'huntSeverity'), 'medium\n');
+  expect(await configValueText(dir, 'huntSeverity')).toBe('medium\n');
   await setConfigValue(dir, 'huntSeverity', { kind: 'value', value: 'high' });
-  assert.equal(await configValueText(dir, 'huntSeverity'), 'high\n');
-  assert.deepEqual(await fileOf(dir), { ...SET_FILE, huntSeverity: 'high' });
+  expect(await configValueText(dir, 'huntSeverity')).toBe('high\n');
+  expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, huntSeverity: 'high' });
 });
 
 test('a user who gets commands.testChanged when it is absent gets an error that it is not set', async () => {
-  await assert.rejects(
-    configValueText(await setRoot(), 'commands.testChanged'),
+  await expect(configValueText(await setRoot(), 'commands.testChanged')).rejects.toThrow(
     /`commands\.testChanged` is not set and has no default/,
   );
 });
@@ -444,27 +432,27 @@ test('a user who gets commands.testChanged when the file sets it sees its value'
   const dir = await root(
     JSON.stringify({ ...SET_FILE, commands: { ...COMMANDS, testChanged: 'vitest --changed' } }),
   );
-  assert.equal(await configValueText(dir, 'commands.testChanged'), 'vitest --changed\n');
+  expect(await configValueText(dir, 'commands.testChanged')).toBe('vitest --changed\n');
 });
 
 test('a user who sets commands.testChanged writes it, and getting it afterwards returns it', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'commands.testChanged', { kind: 'value', value: 'vitest --changed' });
-  assert.deepEqual(await fileOf(dir), {
+  expect(await fileOf(dir)).toStrictEqual({
     ...SET_FILE,
     commands: { ...COMMANDS, testChanged: 'vitest --changed' },
   });
-  assert.equal(await configValueText(dir, 'commands.testChanged'), 'vitest --changed\n');
+  expect(await configValueText(dir, 'commands.testChanged')).toBe('vitest --changed\n');
 });
 
 test('a user who gets no key sees the whole config with the defaults filled in', async () => {
   const whole = JSON.parse(await configValueText(await setRoot()));
-  assert.equal(whole.concurrency, 3);
-  assert.equal(whole.maxCiFixes, 5);
-  assert.deepEqual(whole.commands, COMMANDS);
-  assert.equal(whole.labels.done, 'shipped');
-  assert.equal(whole.labels.ready, 'status:todo');
-  assert.deepEqual(whole.models, {
+  expect(whole.concurrency).toBe(3);
+  expect(whole.maxCiFixes).toBe(5);
+  expect(whole.commands).toStrictEqual(COMMANDS);
+  expect(whole.labels.done).toBe('shipped');
+  expect(whole.labels.ready).toBe('status:todo');
+  expect(whole.models).toStrictEqual({
     default: null,
     fixer: 'f',
     hunter: null,
@@ -482,8 +470,7 @@ test('a user who gets or sets an unknown key gets an error that names it and the
     'toString.x',
     '',
   ]) {
-    await assert.rejects(
-      configValueText(await setRoot(), key),
+    await expect(configValueText(await setRoot(), key)).rejects.toThrow(
       new RegExp(`unknown config key: \`${key.replace('.', '\\.')}\``),
     );
     await refusedSet(
@@ -498,15 +485,17 @@ test('a user who gets or sets a key with no config file gets an error that says 
   const dir = await root();
   const error =
     /\.next-issue\/config\.json does not exist: run `npx -y next-issue@latest init` first/;
-  await assert.rejects(configValueText(dir), error);
-  await assert.rejects(configValueText(dir, 'concurrency'), error);
-  await assert.rejects(setConfigValue(dir, 'concurrency', { kind: 'value', value: '2' }), error);
+  await expect(configValueText(dir)).rejects.toThrow(error);
+  await expect(configValueText(dir, 'concurrency')).rejects.toThrow(error);
+  await expect(setConfigValue(dir, 'concurrency', { kind: 'value', value: '2' })).rejects.toThrow(
+    error,
+  );
 });
 
 test('a user who sets a number key writes the number and keeps every other key', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'concurrency', { kind: 'value', value: '2' });
-  assert.deepEqual(await fileOf(dir), { ...SET_FILE, concurrency: 2 });
+  expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, concurrency: 2 });
 });
 
 test('a user who sets a number key to text or a number out of range gets an error and the file unchanged', async () => {
@@ -527,7 +516,7 @@ test('a user who sets a number key to text or a number out of range gets an erro
 test('a user who sets a text key to null writes the text null', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'labels.ready', { kind: 'value', value: 'null' });
-  assert.deepEqual(await fileOf(dir), {
+  expect(await fileOf(dir)).toStrictEqual({
     ...SET_FILE,
     labels: { done: 'shipped', ready: 'null' },
   });
@@ -536,13 +525,13 @@ test('a user who sets a text key to null writes the text null', async () => {
 test('a user who sets a key in a group missing from the file gets the group with that key', async () => {
   const dir = await root(JSON.stringify({ commands: COMMANDS }));
   await setConfigValue(dir, 'models.implementer', { kind: 'value', value: 'm' });
-  assert.deepEqual(await fileOf(dir), { commands: COMMANDS, models: { implementer: 'm' } });
+  expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS, models: { implementer: 'm' } });
 });
 
 test('a user who sets a model role with --null writes null, and a key that does not allow null gets an error and the file unchanged', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'models.implementer', { kind: 'null' });
-  assert.deepEqual(await fileOf(dir), {
+  expect(await fileOf(dir)).toStrictEqual({
     ...SET_FILE,
     models: { fixer: 'f', implementer: null },
   });
@@ -558,7 +547,7 @@ test('a user who sets a key with --default writes its default, and a command get
   await setConfigValue(dir, 'models.default', { kind: 'default' });
   await setConfigValue(dir, 'labels.done', { kind: 'default' });
   await setConfigValue(dir, 'ignoredChecks', { kind: 'default' });
-  assert.deepEqual(await fileOf(dir), {
+  expect(await fileOf(dir)).toStrictEqual({
     commands: COMMANDS,
     concurrency: 1,
     ignoredChecks: [],
@@ -571,7 +560,7 @@ test('a user who sets a key with --default writes its default, and a command get
 test('a user who appends to ignoredChecks adds the value, and appending it again gets an error and the file unchanged', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'ignoredChecks', { kind: 'append', value: 'lint' });
-  assert.deepEqual(await fileOf(dir), { ...SET_FILE, ignoredChecks: ['build', 'lint'] });
+  expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, ignoredChecks: ['build', 'lint'] });
   await refusedSet(
     'ignoredChecks',
     { kind: 'append', value: 'build' },
@@ -582,7 +571,7 @@ test('a user who appends to ignoredChecks adds the value, and appending it again
 test('a user who removes from ignoredChecks drops the value, and removing a missing value gets an error and the file unchanged', async () => {
   const dir = await setRoot();
   await setConfigValue(dir, 'ignoredChecks', { kind: 'remove', value: 'build' });
-  assert.deepEqual(await fileOf(dir), { ...SET_FILE, ignoredChecks: [] });
+  expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, ignoredChecks: [] });
   await refusedSet(
     'ignoredChecks',
     { kind: 'remove', value: 'lint' },

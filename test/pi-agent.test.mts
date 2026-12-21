@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { passesWithTime, REVIEWING, runAgent } from '../src/worker/agents.mts';
 import { fakeClaudeForPi, PI_DEFAULT_MODEL, type Step, text, toolUse } from './fake-claude.mts';
@@ -17,7 +16,7 @@ type Body = {
 
 async function pi(t: TestContext, steps: Step[] = []) {
   const fake = await fakeClaudeForPi(steps);
-  t.after(fake.close);
+  t.onTestFinished(fake.close);
   return {
     ...fake,
     sent: () => fake.bodies.map((body) => JSON.parse(body) as Body),
@@ -45,20 +44,20 @@ test('the worker runs a pi agent with the model, the prompt and no saved pi sess
   const { recorder, request, sent, agentDir } = await pi(t, [text('done')]);
   await runAgent(recorder, { ...request, model: 'anthropic/claude-opus-4-5' });
   const [body] = sent();
-  assert.equal(body?.model, 'claude-opus-4-5');
-  assert.equal(body?.messages[0]?.content[0]?.text, 'hi');
-  assert.equal(existsSync(join(agentDir, 'sessions')), false);
+  expect(body?.model).toBe('claude-opus-4-5');
+  expect(body?.messages[0]?.content[0]?.text).toBe('hi');
+  expect(existsSync(join(agentDir, 'sessions'))).toBe(false);
 });
 
 test('a user who sets a pi model with a thinking level sees pi run with the model and that thinking level', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, { ...request, model: 'anthropic/claude-opus-4-5:low' });
   const body = sent()[0] as Body & { thinking?: { type?: string; budget_tokens?: number } };
-  assert.equal(body.model, 'claude-opus-4-5');
-  assert.deepEqual(
-    { type: body.thinking?.type, budget: body.thinking?.budget_tokens },
-    { type: 'enabled', budget: 2048 },
-  );
+  expect(body.model).toBe('claude-opus-4-5');
+  expect({ type: body.thinking?.type, budget: body.thinking?.budget_tokens }).toStrictEqual({
+    type: 'enabled',
+    budget: 2048,
+  });
 });
 
 test('a user who selects a pi model with a colon in its ID sends the full ID to the provider', async (t) => {
@@ -70,31 +69,35 @@ test('a user who selects a pi model with a colon in its ID sends the full ID to 
   await writeFile(path, JSON.stringify(models));
 
   await runAgent(recorder, { ...request, model: `anthropic/${id}` });
-  assert.equal(sent()[0]?.model, id);
+  expect(sent()[0]?.model).toBe(id);
 });
 
 test('a user who explicitly selects pi with an unsupported thinking level gets an error that names the level and pi', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
-  await assert.rejects(runAgent(recorder, { ...request, model: 'pi:claude-opus-4-5:ultra' }), {
-    message:
-      'The thinking level ultra of the model claude-opus-4-5:ultra is not supported by pi. Use one of: off, minimal, low, medium, high, xhigh, max.',
-  });
-  assert.equal(sent().length, 0);
+  await expect(
+    runAgent(recorder, { ...request, model: 'pi:claude-opus-4-5:ultra' }),
+  ).rejects.toThrow(
+    expect.objectContaining({
+      message:
+        'The thinking level ultra of the model claude-opus-4-5:ultra is not supported by pi. Use one of: off, minimal, low, medium, high, xhigh, max.',
+    }),
+  );
+  expect(sent().length).toBe(0);
 });
 
 test('the worker runs a pi agent with no model set on the default model of the pi setup', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, request);
-  assert.equal(sent()[0]?.model, PI_DEFAULT_MODEL);
+  expect(sent()[0]?.model).toBe(PI_DEFAULT_MODEL);
 });
 
 test('the worker runs a pi reviewer with the same tools as the implementer', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await runAgent(recorder, { ...request, profile: REVIEWING });
   const tools = sent()[0]?.tools.map((tool) => tool.name);
-  assert.ok(tools?.includes('bash'));
-  assert.ok(tools?.includes('write'));
-  assert.ok(tools?.includes('edit'));
+  expect(tools?.includes('bash')).toBeTruthy();
+  expect(tools?.includes('write')).toBeTruthy();
+  expect(tools?.includes('edit')).toBeTruthy();
 });
 
 test('the worker gets the text of the last assistant message, the tool calls, the turns and the model of a pi agent', async (t) => {
@@ -103,12 +106,18 @@ test('the worker gets the text of the last assistant message, the tool calls, th
     text('  commit: fix: the thing  '),
   ]);
   const result = await runAgent(recorder, request);
-  assert.equal(result.text, 'commit: fix: the thing');
-  assert.equal(result.toolCalls, 1);
-  assert.equal(result.turns, 2);
-  assert.equal(result.model, PI_DEFAULT_MODEL);
-  assert.equal(typeof result.sessionId, 'string');
-  assert.deepEqual(result.usage, { input: 14, output: 10, cacheRead: 0, cacheWrite: 0, total: 24 });
+  expect(result.text).toBe('commit: fix: the thing');
+  expect(result.toolCalls).toBe(1);
+  expect(result.turns).toBe(2);
+  expect(result.model).toBe(PI_DEFAULT_MODEL);
+  expect(typeof result.sessionId).toBe('string');
+  expect(result.usage).toStrictEqual({
+    input: 14,
+    output: 10,
+    cacheRead: 0,
+    cacheWrite: 0,
+    total: 24,
+  });
 });
 
 test('a user who runs a pi agent sees a tool event for each tool it starts and a tool.error event for each tool that fails', async (t) => {
@@ -119,17 +128,15 @@ test('a user who runs a pi agent sees a tool event for each tool it starts and a
   ]);
   await runAgent(recorder, request);
   const records = await logRecords(recorder);
-  assert.deepEqual(
+  expect(
     records.filter((record) => record.kind === 'tool').map(({ tool, command }) => [tool, command]),
-    [
-      ['bash', 'echo ok'],
-      ['read', undefined],
-    ],
-  );
-  assert.deepEqual(
+  ).toStrictEqual([
+    ['bash', 'echo ok'],
+    ['read', undefined],
+  ]);
+  expect(
     records.filter((record) => record.kind === 'tool.error').map(({ tool }) => tool),
-    ['read'],
-  );
+  ).toStrictEqual(['read']);
 });
 
 test('a user whose pi agent gets an error from its model gets the agent failed with the error message and no wait-and-retry', async (t) => {
@@ -138,8 +145,8 @@ test('a user whose pi agent gets an error from its model gets the agent failed w
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match((failure as Error).message, /^The coder agent failed: .*pi says no/);
-  assert.equal(passesWithTime(failure), false);
+  expect((failure as Error).message).toMatch(/^The coder agent failed: .*pi says no/);
+  expect(passesWithTime(failure)).toBe(false);
 });
 
 test('a user whose pi agent aborts its model reply gets the agent failed with the abort message and no wait-and-retry', async (t) => {
@@ -153,16 +160,16 @@ test('a user whose pi agent aborts its model reply gets the agent failed with th
     () => undefined,
     (error: unknown) => error,
   );
-  assert.equal((failure as Error).message, 'The coder agent failed: This operation was aborted');
-  assert.equal(passesWithTime(failure), false);
+  expect((failure as Error).message).toBe('The coder agent failed: This operation was aborted');
+  expect(passesWithTime(failure)).toBe(false);
 });
 
 test('a user whose pi agent times out gets a timeout error and the pi process killed', async (t) => {
   const { recorder, request } = await pi(t, [SAVE_PI_PID, slow()]);
-  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 4_000 }), {
-    message: 'The coder agent did not finish in 4000 ms.',
-  });
-  assert.equal(alive(await piPid(request.cwd)), false);
+  await expect(runAgent(recorder, { ...request, timeoutMs: 4_000 })).rejects.toThrow(
+    expect.objectContaining({ message: 'The coder agent did not finish in 4000 ms.' }),
+  );
+  expect(alive(await piPid(request.cwd))).toBe(false);
 });
 
 test('a user who stops a run now while a pi agent runs gets a stopped run and the pi process killed', async (t) => {
@@ -171,35 +178,40 @@ test('a user who stops a run now while a pi agent runs gets a stopped run and th
   const running = withRunChildren(children, () => runAgent(recorder, request));
   await until(() => existsSync(join(request.cwd, 'pi.pid')), 'pi to run its tool');
   stopRunChildren(children);
-  await assert.rejects(running, { message: 'The run stopped.' });
-  assert.equal(alive(await piPid(request.cwd)), false);
+  await expect(running).rejects.toThrow(expect.objectContaining({ message: 'The run stopped.' }));
+  expect(alive(await piPid(request.cwd))).toBe(false);
 });
 
 test('the worker saves the session of a pi agent under the session folder of the run', async (t) => {
   const { recorder, request } = await pi(t, [toolUse('bash', { command: 'ls' }), text('done')]);
   const result = await runAgent(recorder, request);
   const dir = join(recorder.logFile.replace(/\.jsonl$/, ''), 'sessions');
-  assert.deepEqual(await readdir(dir), [`${result.sessionId}.jsonl`]);
+  expect(await readdir(dir)).toStrictEqual([`${result.sessionId}.jsonl`]);
   const saved = await readFile(join(dir, `${result.sessionId}.jsonl`), 'utf8');
-  assert.match(saved, /"tool_execution_start"/);
-  assert.match(saved, /"message_end"/);
+  expect(saved).toMatch(/"tool_execution_start"/);
+  expect(saved).toMatch(/"message_end"/);
 });
 
 test('a user without pi on PATH gets an agent error that says pi was not found', async (t) => {
   const { recorder, request } = await pi(t);
   const runtime = { env: { ...request.runtime.env, PATH: join(request.cwd, 'empty') } };
-  await assert.rejects(runAgent(recorder, { ...request, runtime }), {
-    message: 'The coder agent could not start: pi was not found on PATH.',
-  });
+  await expect(runAgent(recorder, { ...request, runtime })).rejects.toThrow(
+    expect.objectContaining({
+      message: 'The coder agent could not start: pi was not found on PATH.',
+    }),
+  );
 });
 
 test('a user whose pi exits with an error code and a stderr message gets that message in the agent error', async (t) => {
   const { recorder, request, sent } = await pi(t);
-  await assert.rejects(runAgent(recorder, { ...request, model: 'unknown/model' }), {
-    message:
-      /^The coder agent failed: pi exited with code 1: Error: Model "unknown\/model" not found\./,
-  });
-  assert.equal(sent().length, 0);
+  await expect(runAgent(recorder, { ...request, model: 'unknown/model' })).rejects.toThrow(
+    expect.objectContaining({
+      message: expect.stringMatching(
+        /^The coder agent failed: pi exited with code 1: Error: Model "unknown\/model" not found\./,
+      ),
+    }),
+  );
+  expect(sent().length).toBe(0);
 });
 
 const SAVE_COMMAND_PID = toolUse('bash', { command: 'echo $$ > command.pid; exec sleep 600' });
@@ -207,7 +219,7 @@ const SAVE_COMMAND_PID = toolUse('bash', { command: 'echo $$ > command.pid; exec
 async function commandPid(t: TestContext, cwd: string): Promise<number> {
   await until(() => existsSync(join(cwd, 'command.pid')), 'pi to run its command');
   const pid = Number(await readFile(join(cwd, 'command.pid'), 'utf8'));
-  t.after(() => {
+  t.onTestFinished(() => {
     if (alive(pid)) {
       process.kill(pid, 'SIGKILL');
     }
@@ -217,9 +229,9 @@ async function commandPid(t: TestContext, cwd: string): Promise<number> {
 
 test('a user whose pi agent times out while its command runs gets that command killed too', async (t) => {
   const { recorder, request } = await pi(t, [SAVE_COMMAND_PID, text('done')]);
-  await assert.rejects(runAgent(recorder, { ...request, timeoutMs: 4_000 }), {
-    message: 'The coder agent did not finish in 4000 ms.',
-  });
+  await expect(runAgent(recorder, { ...request, timeoutMs: 4_000 })).rejects.toThrow(
+    expect.objectContaining({ message: 'The coder agent did not finish in 4000 ms.' }),
+  );
   const pid = await commandPid(t, request.cwd);
   await until(() => !alive(pid), 'the command of the timed-out pi agent to end');
 });
@@ -230,7 +242,7 @@ test('a user who stops a run now while a pi agent runs a command gets that comma
   const running = withRunChildren(children, () => runAgent(recorder, request));
   const pid = await commandPid(t, request.cwd);
   stopRunChildren(children);
-  await assert.rejects(running, { message: 'The run stopped.' });
+  await expect(running).rejects.toThrow(expect.objectContaining({ message: 'The run stopped.' }));
   await until(() => !alive(pid), 'the command of the stopped pi agent to end');
 });
 
@@ -240,11 +252,10 @@ test('a user whose pi agent gets a model error with the marker 429 gets the acco
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error rate_limit: .*Error/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });
 
 test('a user whose pi agent gets a model error with the marker rate limit gets the account error rate_limit and a wait-and-retry', async (t) => {
@@ -253,11 +264,10 @@ test('a user whose pi agent gets a model error with the marker rate limit gets t
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error rate_limit: .*Rate/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });
 
 test('a user whose pi agent gets a model error with the marker quota gets the account error rate_limit and a wait-and-retry', async (t) => {
@@ -266,11 +276,10 @@ test('a user whose pi agent gets a model error with the marker quota gets the ac
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error rate_limit: .*You/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });
 
 test('a user whose pi agent gets a model error with the marker usage limit gets the account error rate_limit and a wait-and-retry', async (t) => {
@@ -279,11 +288,10 @@ test('a user whose pi agent gets a model error with the marker usage limit gets 
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error rate_limit: .*The usage/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });
 
 test('a user whose pi agent gets a model error with the marker overloaded gets the account error overloaded and a wait-and-retry', async (t) => {
@@ -292,11 +300,10 @@ test('a user whose pi agent gets a model error with the marker overloaded gets t
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error overloaded: .*Overloaded,/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });
 
 test('a user whose pi agent gets a model error with the marker 529 gets the account error overloaded and a wait-and-retry', async (t) => {
@@ -305,9 +312,8 @@ test('a user whose pi agent gets a model error with the marker 529 gets the acco
     () => undefined,
     (error: unknown) => error,
   );
-  assert.match(
-    (failure as Error).message,
+  expect((failure as Error).message).toMatch(
     /^The coder agent failed with the account error overloaded: .*Error/,
   );
-  assert.equal(passesWithTime(failure), true);
+  expect(passesWithTime(failure)).toBe(true);
 });

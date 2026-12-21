@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { harness, ISSUE } from './harness.mts';
 
 test('a user whose revert of a failed change cannot be pushed gets the halt kept in the state so the next run lands no other issue', async (t) => {
@@ -9,11 +8,11 @@ test('a user whose revert of a failed change cannot be pushed gets the halt kept
     revertFails: true,
   });
   const report = await first.run();
-  assert.equal(report.halt, true);
-  assert.equal((await first.state())?.halted, true);
+  expect(report.halt).toBe(true);
+  expect((await first.state())?.halted).toBe(true);
   const other = await harness(t, { root: first.context.repo.root, issue: { ...ISSUE, number: 5 } });
   const blocked = await other.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(other.landed, []);
+  expect(blocked.outcome).toBe('stopped');
+  expect(blocked.reason).toBe('base unchecked');
+  expect(other.landed).toStrictEqual([]);
 });

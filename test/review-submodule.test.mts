@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { commitAll, saveSetupOutput } from '../src/shared/git-commit.mts';
 import { diff, remoteRef } from '../src/shared/git.mts';
 import { squashOnto } from '../src/worker/git-land.mts';
@@ -30,11 +29,10 @@ test('the worker commits a dependency bump when the implementer checks out a new
   await git(vendor, 'fetch', '-q', 'origin', 'main');
   await git(vendor, 'checkout', '-q', '--detach', updated);
 
-  assert.equal(
-    await commitAll(root, 'fix: update dependency', { format: async () => undefined }),
+  expect(await commitAll(root, 'fix: update dependency', { format: async () => undefined })).toBe(
     true,
   );
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), updated);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
 });
 
 test('the worker commits the revision the implementer staged despite a stale submodule checkout', async () => {
@@ -42,13 +40,12 @@ test('the worker commits the revision the implementer staged despite a stale sub
   const updated = await commit(dependency, 'new.txt');
   await git(vendor, 'fetch', '-q', 'origin', 'main');
   await git(root, 'update-index', '--cacheinfo', `160000,${updated},vendor`);
-  assert.equal(await git(vendor, 'rev-parse', 'HEAD'), before);
+  expect(await git(vendor, 'rev-parse', 'HEAD')).toBe(before);
 
-  assert.equal(
-    await commitAll(root, 'fix: update dependency', { format: async () => undefined }),
+  expect(await commitAll(root, 'fix: update dependency', { format: async () => undefined })).toBe(
     true,
   );
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), updated);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
 });
 
 test('the worker snapshots setup output without replacing the candidate dependency revision', async () => {
@@ -62,8 +59,8 @@ test('the worker snapshots setup output without replacing the candidate dependen
 
   await saveSetupOutput(root, candidate);
 
-  assert.equal(await git(root, 'show', 'HEAD:setup.txt'), 'Setup output');
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), updated);
+  expect(await git(root, 'show', 'HEAD:setup.txt')).toBe('Setup output');
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
 });
 
 test('the worker leaves the parent commit unchanged when the implementer only edits files inside a submodule', async () => {
@@ -72,9 +69,9 @@ test('the worker leaves the parent commit unchanged when the implementer only ed
   await writeFile(join(vendor, 'old.txt'), 'Uncommitted dependency edit\n');
   await writeFile(join(vendor, 'untracked.txt'), 'Untracked dependency file\n');
 
-  assert.match(await git(root, 'status', '--porcelain'), /^M vendor$/);
-  assert.equal(await commitAll(root, 'fix: update dependency'), false);
-  assert.equal(await git(root, 'rev-parse', 'HEAD'), head);
+  expect(await git(root, 'status', '--porcelain')).toMatch(/^M vendor$/);
+  expect(await commitAll(root, 'fix: update dependency')).toBe(false);
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('the worker shows both submodule commits in review and squashes the update despite Git ignoring it', async () => {
@@ -94,17 +91,14 @@ test('the worker shows both submodule commits in review and squashes the update 
   const patch = await diff(root, 'main', 'origin');
   const target = remoteRef('origin', 'main');
   const squashed = await squashOnto(root, target, 'fix: update dependency', async () => undefined);
-  assert.deepEqual(
-    {
-      shown: patch.includes(`-Subproject commit ${before}\n+Subproject commit ${after}`),
-      squashed,
-    },
-    { shown: true, squashed: true },
-  );
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), after);
-  assert.equal(await git(root, 'rev-parse', 'HEAD^'), await git(root, 'rev-parse', target));
+  expect({
+    shown: patch.includes(`-Subproject commit ${before}\n+Subproject commit ${after}`),
+    squashed,
+  }).toStrictEqual({ shown: true, squashed: true });
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(after);
+  expect(await git(root, 'rev-parse', 'HEAD^')).toBe(await git(root, 'rev-parse', target));
 
   const head = await git(root, 'rev-parse', 'HEAD');
-  assert.equal(await squashOnto(root, head, 'fix: nothing', async () => undefined), false);
-  assert.equal(await git(root, 'rev-parse', 'HEAD'), head);
+  expect(await squashOnto(root, head, 'fix: nothing', async () => undefined)).toBe(false);
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(head);
 });

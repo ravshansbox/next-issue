@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -44,19 +43,15 @@ esac
 
 test('a user who starts a run without commands.testChanged sees the fallback recorded in the run log', async (t) => {
   const records = await startRun(t, COMMANDS);
-  const fallback = records.find((record) => record.kind === 'test.fallback');
-  assert.ok(fallback);
-  assert.equal(
-    fallback.note,
+  const fallback = records.find((record) => record.kind === 'test.fallback')!;
+  expect(fallback).toBeTruthy();
+  expect(fallback.note).toBe(
     'commands.testChanged is not set; falling back to commands.test (the full test suite)',
   );
 });
 
 test('a user who starts a run with commands.testChanged sees no fallback recorded in the run log', async (t) => {
   const records = await startRun(t, { ...COMMANDS, testChanged: 'vitest --changed' });
-  assert.ok(records.some((record) => record.kind === 'run.start'));
-  assert.equal(
-    records.some((record) => record.kind === 'test.fallback'),
-    false,
-  );
+  expect(records.some((record) => record.kind === 'run.start')).toBeTruthy();
+  expect(records.some((record) => record.kind === 'test.fallback')).toBe(false);
 });

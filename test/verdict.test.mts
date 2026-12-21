@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import {
   blockingFindings,
   formatVerdict,
@@ -26,7 +25,7 @@ test('the worker reads the last json block of the reviewer text as the verdict',
     JSON.stringify(BLOCKING, null, 2),
     '```',
   ].join('\n');
-  assert.deepEqual(parseVerdict(text), BLOCKING);
+  expect(parseVerdict(text)).toStrictEqual(BLOCKING);
 });
 
 test('the worker reads a verdict whose strings hold three backticks', () => {
@@ -41,8 +40,8 @@ test('the worker reads a verdict whose strings hold three backticks', () => {
     '```',
     'Done.',
   ].join('\n');
-  assert.deepEqual(parseVerdict(text), verdict);
-  assert.deepEqual(parseVerdict(`\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``), verdict);
+  expect(parseVerdict(text)).toStrictEqual(verdict);
+  expect(parseVerdict(`\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``)).toStrictEqual(verdict);
 });
 
 test('the worker reads a verdict whose strings quote a fenced json block', () => {
@@ -51,94 +50,91 @@ test('the worker reads a verdict whose strings quote a fenced json block', () =>
     findings: [{ severity: 'blocking', detail: 'Add to config:\n```json\n{"a": 1}\n```' }],
   };
   const text = ['```json', JSON.stringify(verdict, null, 2), '```', 'Done.'].join('\n');
-  assert.deepEqual(parseVerdict(text), verdict);
-  assert.deepEqual(parseVerdict(`\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``), verdict);
+  expect(parseVerdict(text)).toStrictEqual(verdict);
+  expect(parseVerdict(`\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``)).toStrictEqual(verdict);
 });
 
 test('the worker finds no verdict when the last json block is invalid after a valid one', () => {
   const valid = JSON.stringify({ summary: 'ok', findings: [] });
-  assert.equal(
-    parseVerdict(`\`\`\`json\n${valid}\n\`\`\`\n\`\`\`json\n{"summary": \n\`\`\``),
+  expect(parseVerdict(`\`\`\`json\n${valid}\n\`\`\`\n\`\`\`json\n{"summary": \n\`\`\``)).toBe(
     undefined,
   );
-  assert.equal(
-    parseVerdict(`\`\`\`json\n${valid}\n\`\`\`\n\`\`\`json\n{"a": 1}\n\`\`\``),
+  expect(parseVerdict(`\`\`\`json\n${valid}\n\`\`\`\n\`\`\`json\n{"a": 1}\n\`\`\``)).toBe(
     undefined,
   );
 });
 
 test('the worker finds no verdict without a valid json block', () => {
-  assert.equal(parseVerdict('Looks good to me.'), undefined);
-  assert.equal(parseVerdict('```json\n{"summary": \n```'), undefined);
-  assert.equal(parseVerdict('```json\n{"summary": "x"}\n```'), undefined);
+  expect(parseVerdict('Looks good to me.')).toBe(undefined);
+  expect(parseVerdict('```json\n{"summary": \n```')).toBe(undefined);
+  expect(parseVerdict('```json\n{"summary": "x"}\n```')).toBe(undefined);
 });
 
 test('the worker reads a verdict in a json fence of any letter case', () => {
   const block = JSON.stringify(BLOCKING);
-  assert.deepEqual(parseVerdict(`\`\`\`JSON\n${block}\n\`\`\``), BLOCKING);
-  assert.deepEqual(parseVerdict(`\`\`\`Json\n${block}\n\`\`\``), BLOCKING);
+  expect(parseVerdict(`\`\`\`JSON\n${block}\n\`\`\``)).toStrictEqual(BLOCKING);
+  expect(parseVerdict(`\`\`\`Json\n${block}\n\`\`\``)).toStrictEqual(BLOCKING);
 });
 
 test('the worker finds no verdict in a fence of another language that starts with json', () => {
   const block = JSON.stringify(BLOCKING);
-  assert.equal(parseVerdict(`\`\`\`jsonc\n${block}\n\`\`\``), undefined);
-  assert.equal(parseVerdict(`\`\`\`json5\n${block}\n\`\`\``), undefined);
+  expect(parseVerdict(`\`\`\`jsonc\n${block}\n\`\`\``)).toBe(undefined);
+  expect(parseVerdict(`\`\`\`json5\n${block}\n\`\`\``)).toBe(undefined);
 });
 
 test('the worker refuses a verdict value of the wrong shape', () => {
-  assert.equal(readVerdict(undefined), undefined);
-  assert.equal(readVerdict('approve'), undefined);
-  assert.equal(readVerdict({ summary: 'x' }), undefined);
-  assert.equal(readVerdict({ findings: [] }), undefined);
-  assert.equal(readVerdict({ summary: 1, findings: [] }), undefined);
-  assert.deepEqual(readVerdict(BLOCKING), BLOCKING);
+  expect(readVerdict(undefined)).toBe(undefined);
+  expect(readVerdict('approve')).toBe(undefined);
+  expect(readVerdict({ summary: 'x' })).toBe(undefined);
+  expect(readVerdict({ findings: [] })).toBe(undefined);
+  expect(readVerdict({ summary: 1, findings: [] })).toBe(undefined);
+  expect(readVerdict(BLOCKING)).toStrictEqual(BLOCKING);
 });
 
 test('the worker refuses a verdict with a finding that is not complete', () => {
   const bad = (findings: unknown[]): unknown => ({ summary: 'x', findings });
-  assert.equal(readVerdict(bad([{ detail: 'no severity' }])), undefined);
-  assert.equal(readVerdict(bad([{ severity: 'bad', detail: 'wrong severity' }])), undefined);
-  assert.equal(readVerdict(bad([{ severity: 'blocking' }])), undefined);
-  assert.equal(readVerdict(bad(['text'])), undefined);
-  assert.equal(readVerdict(bad([null])), undefined);
+  expect(readVerdict(bad([{ detail: 'no severity' }]))).toBe(undefined);
+  expect(readVerdict(bad([{ severity: 'bad', detail: 'wrong severity' }]))).toBe(undefined);
+  expect(readVerdict(bad([{ severity: 'blocking' }]))).toBe(undefined);
+  expect(readVerdict(bad(['text']))).toBe(undefined);
+  expect(readVerdict(bad([null]))).toBe(undefined);
 });
 
 test('the worker drops the verdict fields that it does not know', () => {
-  assert.deepEqual(
+  expect(
     readVerdict({
       verdict: 'approve',
       summary: 'Good.',
       findings: [{ severity: 'minor', detail: 'long name', file: 'a.ts' }],
       score: 9,
     }),
-    { summary: 'Good.', findings: [{ severity: 'minor', detail: 'long name' }] },
-  );
+  ).toStrictEqual({ summary: 'Good.', findings: [{ severity: 'minor', detail: 'long name' }] });
 });
 
 test('the worker keeps every finding open while a review round is left', () => {
-  assert.equal(blockingFindings(BLOCKING).length, 1);
-  assert.deepEqual(openFindings(BLOCKING, false), BLOCKING.findings);
+  expect(blockingFindings(BLOCKING).length).toBe(1);
+  expect(openFindings(BLOCKING, false)).toStrictEqual(BLOCKING.findings);
   const taste: Verdict = {
     summary: '',
     findings: [{ severity: 'minor', detail: 'taste' }],
   };
-  assert.equal(openFindings(taste, false).length, 1);
+  expect(openFindings(taste, false).length).toBe(1);
 });
 
 test('the worker no longer keeps a minor finding open in the last round', () => {
-  assert.deepEqual(openFindings(BLOCKING, true), [
+  expect(openFindings(BLOCKING, true)).toStrictEqual([
     { severity: 'blocking', detail: 'The count is wrong.' },
   ]);
   const taste: Verdict = {
     summary: '',
     findings: [{ severity: 'minor', detail: 'taste' }],
   };
-  assert.deepEqual(openFindings(taste, true), []);
-  assert.deepEqual(openFindings({ summary: '', findings: [] }, true), []);
+  expect(openFindings(taste, true)).toStrictEqual([]);
+  expect(openFindings({ summary: '', findings: [] }, true)).toStrictEqual([]);
 });
 
 test('the worker ignores an approve or reject field that the reviewer adds', () => {
-  assert.deepEqual(readVerdict({ verdict: 'approve', summary: 'Good enough.', findings: [] }), {
+  expect(readVerdict({ verdict: 'approve', summary: 'Good enough.', findings: [] })).toStrictEqual({
     summary: 'Good enough.',
     findings: [],
   });
@@ -148,17 +144,17 @@ test('the worker ignores an approve or reject field that the reviewer adds', () 
     findings: [{ severity: 'blocking', detail: 'The migration drops the table.' }],
   })!;
   const open = openFindings(contradictory, true);
-  assert.equal(open.length, 1);
-  assert.match(formatVerdict(contradictory, open), /### next-issue · Review: changes requested/);
+  expect(open.length).toBe(1);
+  expect(formatVerdict(contradictory, open)).toMatch(/### next-issue · Review: changes requested/);
 });
 
 test('the worker shows the head, the summary and every finding of a verdict', () => {
   const text = formatVerdict(BLOCKING, BLOCKING.findings);
-  assert.match(text, /### next-issue · Review: changes requested/);
-  assert.match(text, /One problem is left\./);
-  assert.match(text, /- \*\*blocking\*\* The count is wrong\./);
-  assert.match(text, /- \*\*minor\*\* The name is long\./);
-  assert.match(formatVerdict({ summary: 'Good.', findings: [] }, []), /Review: approved/);
+  expect(text).toMatch(/### next-issue · Review: changes requested/);
+  expect(text).toMatch(/One problem is left\./);
+  expect(text).toMatch(/- \*\*blocking\*\* The count is wrong\./);
+  expect(text).toMatch(/- \*\*minor\*\* The name is long\./);
+  expect(formatVerdict({ summary: 'Good.', findings: [] }, [])).toMatch(/Review: approved/);
 });
 
 test('the worker says why an approval leaves a finding', () => {
@@ -167,8 +163,8 @@ test('the worker says why an approval leaves a finding', () => {
     findings: [{ severity: 'minor', detail: 'The name is long.' }],
   };
   const text = formatVerdict(taste, []);
-  assert.match(text, /### next-issue · Review: approved/);
-  assert.match(text, /- \*\*minor\*\* The name is long\./);
-  assert.match(text, /the review budget is spent/);
-  assert.doesNotMatch(formatVerdict(taste, taste.findings), /the review budget is spent/);
+  expect(text).toMatch(/### next-issue · Review: approved/);
+  expect(text).toMatch(/- \*\*minor\*\* The name is long\./);
+  expect(text).toMatch(/the review budget is spent/);
+  expect(formatVerdict(taste, taste.findings)).not.toMatch(/the review budget is spent/);
 });

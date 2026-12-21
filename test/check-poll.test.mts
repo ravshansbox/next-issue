@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { type CheckState, type ChecksProbe, pollChecks } from '../src/worker/check-poll.mts';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { secondsToMs } from '../src/shared/durations.mts';
@@ -23,76 +22,75 @@ function probe(list: Array<'none' | 'some'>, watch: CheckState[]): ChecksProbe &
 test('the worker waits out the grace time on a passing build before it reports pass', async () => {
   const target = probe(['some'], ['pass']);
   const time = fakeClock();
-  assert.equal(await pollChecks(target, OPTIONS, time), 'pass');
-  assert.equal(target.polls, 7);
-  assert.equal(time.time, 60_000);
+  expect(await pollChecks(target, OPTIONS, time)).toBe('pass');
+  expect(target.polls).toBe(7);
+  expect(time.time).toBe(60_000);
 });
 
 test('the worker reports fail for a check that fails after the first checks passed', async () => {
   const target = probe(['some'], ['pass', 'pass', 'fail']);
   const time = fakeClock();
-  assert.equal(await pollChecks(target, OPTIONS, time), 'fail');
-  assert.equal(time.time, 20_000);
+  expect(await pollChecks(target, OPTIONS, time)).toBe('fail');
+  expect(time.time).toBe(20_000);
 });
 
 test('the worker reports fail for a build that fails', async () => {
-  assert.equal(await pollChecks(probe(['some'], ['fail']), OPTIONS, fakeClock()), 'fail');
+  expect(await pollChecks(probe(['some'], ['fail']), OPTIONS, fakeClock())).toBe('fail');
 });
 
 test('the worker waits and asks again while a build is pending', async () => {
   const target = probe(['some'], ['pending', 'pending', 'pass']);
   const time = fakeClock();
-  assert.equal(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time), 'pass');
-  assert.equal(target.polls, 3);
-  assert.equal(time.time, 20_000);
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('pass');
+  expect(target.polls).toBe(3);
+  expect(time.time).toBe(20_000);
 });
 
 test('the worker does not read a check that starts late as no check', async () => {
   const target = probe(['none', 'none', 'some'], ['pass']);
   const time = fakeClock();
-  assert.equal(await pollChecks(target, OPTIONS, time), 'pass');
-  assert.equal(target.polls, 7);
-  assert.equal(time.time, 60_000);
+  expect(await pollChecks(target, OPTIONS, time)).toBe('pass');
+  expect(target.polls).toBe(7);
+  expect(time.time).toBe(60_000);
 });
 
 test('the worker reports none when no check shows up within the grace time', async () => {
   const target = probe(['none'], []);
   const time = fakeClock();
-  assert.equal(await pollChecks(target, OPTIONS, time), 'none');
-  assert.equal(target.polls, 7);
-  assert.equal(time.time, 60_000);
+  expect(await pollChecks(target, OPTIONS, time)).toBe('none');
+  expect(target.polls).toBe(7);
+  expect(time.time).toBe(60_000);
 });
 
 test('the worker reports pass at the deadline for a passing build with a grace time as long as the timeout', async () => {
   const time = fakeClock();
   const options = { intervalSeconds: 15, graceMs: 60_000, timeoutMs: 60_000 };
-  assert.equal(await pollChecks(probe(['some'], ['pass']), options, time), 'pass');
-  assert.equal(time.time, 60_000);
+  expect(await pollChecks(probe(['some'], ['pass']), options, time)).toBe('pass');
+  expect(time.time).toBe(60_000);
 });
 
 test('the worker reports none at the deadline when no check shows up and the grace time is longer than the timeout', async () => {
   const time = fakeClock();
   const options = { intervalSeconds: 15, graceMs: 120_000, timeoutMs: 60_000 };
-  assert.equal(await pollChecks(probe(['none'], []), options, time), 'none');
-  assert.equal(time.time, 60_000);
+  expect(await pollChecks(probe(['none'], []), options, time)).toBe('none');
+  expect(time.time).toBe(60_000);
 });
 
 test('the worker reports timeout for a build still pending at the deadline', async () => {
   const options = { intervalSeconds: 15, graceMs: 60_000, timeoutMs: 60_000 };
-  assert.equal(
+  expect(
     await pollChecks(
       probe(['some'], ['pass', 'pending', 'pending', 'pending', 'pending']),
       options,
       fakeClock(),
     ),
-    'timeout',
-  );
+  ).toBe('timeout');
 });
 
 test('the worker reports none at once when the grace time is zero', async () => {
   const target = probe(['none'], []);
-  assert.equal(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, fakeClock()), 'none');
-  assert.equal(target.polls, 1);
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, fakeClock())).toBe('none');
+  expect(target.polls).toBe(1);
 });
 
 test('the worker stops waiting for the checks at the deadline', async () => {
@@ -101,8 +99,8 @@ test('the worker stops waiting for the checks at the deadline', async () => {
     list: async () => 'some',
     watch: async () => 'pending',
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'timeout');
-  assert.equal(time.time, OPTIONS.timeoutMs);
+  expect(await pollChecks(target, OPTIONS, time)).toBe('timeout');
+  expect(time.time).toBe(OPTIONS.timeoutMs);
 });
 
 test('the worker reports a rate limit when GitHub refuses a checks read at the deadline', async () => {
@@ -114,7 +112,7 @@ test('the worker reports a rate limit when GitHub refuses a checks read at the d
     },
     watch: async () => 'pass',
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'limited');
+  expect(await pollChecks(target, OPTIONS, time)).toBe('limited');
 });
 
 test('a user whose checks read returns pass at the deadline sees the checks pass', async () => {
@@ -126,7 +124,7 @@ test('a user whose checks read returns pass at the deadline sees the checks pass
       return 'pass';
     },
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'pass');
+  expect(await pollChecks(target, OPTIONS, time)).toBe('pass');
 });
 
 test('a user whose checks read returns none at the deadline sees no checks', async () => {
@@ -138,7 +136,7 @@ test('a user whose checks read returns none at the deadline sees no checks', asy
     },
     watch: async () => 'pass',
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'none');
+  expect(await pollChecks(target, OPTIONS, time)).toBe('none');
 });
 
 test('a user whose checks read returns pending at the deadline sees a timeout', async () => {
@@ -150,7 +148,7 @@ test('a user whose checks read returns pending at the deadline sees a timeout', 
       return 'pending';
     },
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'timeout');
+  expect(await pollChecks(target, OPTIONS, time)).toBe('timeout');
 });
 
 test('a user whose checks read fails at the deadline sees a timeout', async () => {
@@ -162,7 +160,7 @@ test('a user whose checks read fails at the deadline sees a timeout', async () =
       throw new Error('network');
     },
   };
-  assert.equal(await pollChecks(target, OPTIONS, time), 'timeout');
+  expect(await pollChecks(target, OPTIONS, time)).toBe('timeout');
 });
 
 test('a run stopped now whose deadline passes during the wait gets the stop and not a timeout', async () => {
@@ -175,10 +173,9 @@ test('a run stopped now whose deadline passes during the wait gets the stop and 
     },
   };
   const options = { ...OPTIONS, timeoutMs: secondsToMs(OPTIONS.intervalSeconds) };
-  await assert.rejects(
+  await expect(
     withRunChildren(children, () => pollChecks(target, options, fakeClock())),
-    /The run stopped\./,
-  );
+  ).rejects.toThrow(/The run stopped\./);
 });
 
 test('the worker gives the check watch only the time that is left', async () => {
@@ -190,12 +187,12 @@ test('the worker gives the check watch only the time that is left', async () => 
       return 'pending';
     },
   };
-  assert.equal(await pollChecks(target, { ...OPTIONS, timeoutMs: 25_000 }, fakeClock()), 'timeout');
-  assert.deepEqual(seen, [25_000, 15_000, 5_000]);
+  expect(await pollChecks(target, { ...OPTIONS, timeoutMs: 25_000 }, fakeClock())).toBe('timeout');
+  expect(seen).toStrictEqual([25_000, 15_000, 5_000]);
 });
 
 test('the worker passes on a timeout from the check watch', async () => {
-  assert.equal(await pollChecks(probe(['some'], ['timeout']), OPTIONS, fakeClock()), 'timeout');
+  expect(await pollChecks(probe(['some'], ['timeout']), OPTIONS, fakeClock())).toBe('timeout');
 });
 
 test('the worker tries a check read again when it fails once', async () => {
@@ -211,8 +208,8 @@ test('the worker tries a check read again when it fails once', async () => {
     watch: async () => 'pass',
   };
   const time = fakeClock();
-  assert.equal(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time), 'pass');
-  assert.equal(time.time, 10_000);
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('pass');
+  expect(time.time).toBe(10_000);
 });
 
 test('the worker tries a check watch again when it fails once', async () => {
@@ -228,8 +225,8 @@ test('the worker tries a check watch again when it fails once', async () => {
     },
   };
   const time = fakeClock();
-  assert.equal(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time), 'pass');
-  assert.equal(time.time, 10_000);
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('pass');
+  expect(time.time).toBe(10_000);
 });
 
 test('the worker passes on the error of a check read that keeps failing', async () => {
@@ -240,6 +237,6 @@ test('the worker passes on the error of a check read that keeps failing', async 
     watch: async () => 'pass',
   };
   const time = fakeClock();
-  await assert.rejects(pollChecks(target, OPTIONS, time), /network/);
-  assert.equal(time.time, 20_000);
+  await expect(pollChecks(target, OPTIONS, time)).rejects.toThrow(/network/);
+  expect(time.time).toBe(20_000);
 });

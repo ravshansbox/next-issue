@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { AccountError } from '../src/worker/agents.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { watchIssues } from '../src/worker/watch.mts';
@@ -49,5 +48,5 @@ test('a user of a watching run whose hunter succeeds during the wait after a rat
         ),
     },
   });
-  assert.deepEqual(waits, [1, 1]);
+  expect(waits).toStrictEqual([1, 1]);
 });

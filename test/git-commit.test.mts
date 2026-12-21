@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { commitAll, HookError } from '../src/shared/git-commit.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
@@ -17,22 +16,19 @@ test('the worker commits a staged submodule removal without re-adding the checko
   await git(root, 'config', 'user.name', 't');
   await git(root, 'config', 'user.email', 't@t');
   await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
-  assert.equal(await commitAll(root, 'chore: add dependency'), true);
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), original);
+  expect(await commitAll(root, 'chore: add dependency')).toBe(true);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(original);
 
   const vendor = join(root, 'vendor');
   const updated = await commit(vendor, 'updated.txt');
-  assert.equal(await commitAll(root, 'chore: update dependency'), true);
-  assert.equal(await git(root, 'rev-parse', 'HEAD:vendor'), updated);
+  expect(await commitAll(root, 'chore: update dependency')).toBe(true);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
 
   await git(root, 'rm', '--cached', 'vendor');
   await git(root, 'rm', '.gitmodules');
-  assert.equal(await commitAll(root, 'chore: remove dependency', { format: async () => {} }), true);
-  assert.equal(
-    await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor', '.gitmodules'),
-    '',
-  );
-  assert.equal(await readFile(join(vendor, 'dependency.txt'), 'utf8'), 'dependency.txt\n');
+  expect(await commitAll(root, 'chore: remove dependency', { format: async () => {} })).toBe(true);
+  expect(await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor', '.gitmodules')).toBe('');
+  expect(await readFile(join(vendor, 'dependency.txt'), 'utf8')).toBe('dependency.txt\n');
 });
 
 test('the worker saves leftover edits without creating a commit or touching an untracked checkout', async () => {
@@ -46,9 +42,9 @@ test('the worker saves leftover edits without creating a commit or touching an u
   await git(root, 'init', '-q', '-b', 'main', nested);
   await commit(nested, 'nested.txt');
 
-  assert.equal(await commitAll(root, 'chore: edits left in the worktree', { hooks: false }), false);
-  assert.equal(await git(root, 'rev-parse', 'HEAD'), head);
-  assert.equal(await readFile(join(nested, 'nested.txt'), 'utf8'), 'nested.txt\n');
+  expect(await commitAll(root, 'chore: edits left in the worktree', { hooks: false })).toBe(false);
+  expect(await git(root, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await readFile(join(nested, 'nested.txt'), 'utf8')).toBe('nested.txt\n');
 });
 
 test('the worker gets a hook error with the hook output when a pre-commit hook stops its commit', async () => {
@@ -62,11 +58,13 @@ test('the worker gets a hook error with the hook output when a pre-commit hook s
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'b.txt'), 'b\n');
-  await assert.rejects(commitAll(path, 'a change'), (error) => {
-    assert.ok(error instanceof HookError);
-    assert.match(error.message, /lint fails/);
-    return true;
-  });
+  await expect(commitAll(path, 'a change')).rejects.toThrow(
+    expect.toSatisfy((error) => {
+      expect(error instanceof HookError).toBeTruthy();
+      expect(error.message).toMatch(/lint fails/);
+      return true;
+    }),
+  );
 });
 
 test('the worker gets a hook error with the hook output when a commit-msg hook stops its commit', async () => {
@@ -83,13 +81,15 @@ test('the worker gets a hook error with the hook output when a commit-msg hook s
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'b.txt'), 'b\n');
-  await assert.rejects(commitAll(path, 'a change'), (error) => {
-    assert.ok(error instanceof HookError);
-    assert.match(error.message, /bad subject/);
-    return true;
-  });
-  assert.equal(await commitAll(path, 'fix: a change'), true);
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'fix: a change');
+  await expect(commitAll(path, 'a change')).rejects.toThrow(
+    expect.toSatisfy((error) => {
+      expect(error instanceof HookError).toBeTruthy();
+      expect(error.message).toMatch(/bad subject/);
+      return true;
+    }),
+  );
+  expect(await commitAll(path, 'fix: a change')).toBe(true);
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('fix: a change');
 });
 
 test('the worker gets an error that is not a hook error when commit signing fails', async () => {
@@ -100,12 +100,14 @@ test('the worker gets an error that is not a hook error when commit signing fail
   await git(path, 'config', 'commit.gpgsign', 'true');
   await git(path, 'config', 'gpg.program', 'false');
   await writeFile(join(path, 'b.txt'), 'b\n');
-  await assert.rejects(commitAll(path, 'a change'), (error) => {
-    assert.ok(error instanceof Error);
-    assert.ok(!(error instanceof HookError));
-    assert.match(error.message, /sign/);
-    return true;
-  });
+  await expect(commitAll(path, 'a change')).rejects.toThrow(
+    expect.toSatisfy((error) => {
+      expect(error instanceof Error).toBeTruthy();
+      expect(!(error instanceof HookError)).toBeTruthy();
+      expect(error.message).toMatch(/sign/);
+      return true;
+    }),
+  );
 });
 
 test('the worker gets an error that is not a hook error when git add fails', async () => {
@@ -114,11 +116,13 @@ test('the worker gets an error that is not a hook error when git add fails', asy
   await writeFile(join(path, 'b.txt'), 'b\n');
   const index = await git(path, 'rev-parse', '--git-path', 'index.lock');
   await writeFile(resolve(path, index), '');
-  await assert.rejects(commitAll(path, 'a change'), (error) => {
-    assert.ok(error instanceof Error);
-    assert.ok(!(error instanceof HookError));
-    return true;
-  });
+  await expect(commitAll(path, 'a change')).rejects.toThrow(
+    expect.toSatisfy((error) => {
+      expect(error instanceof Error).toBeTruthy();
+      expect(!(error instanceof HookError)).toBeTruthy();
+      return true;
+    }),
+  );
 });
 
 test('the worker gets a hook error with the hook output when a prepare-commit-msg hook stops its commit', async () => {
@@ -135,11 +139,13 @@ test('the worker gets a hook error with the hook output when a prepare-commit-ms
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'b.txt'), 'b\n');
-  await assert.rejects(commitAll(path, 'a change'), (error) => {
-    assert.ok(error instanceof HookError);
-    assert.match(error.message, /prepare rejects/);
-    return true;
-  });
+  await expect(commitAll(path, 'a change')).rejects.toThrow(
+    expect.toSatisfy((error) => {
+      expect(error instanceof HookError).toBeTruthy();
+      expect(error.message).toMatch(/prepare rejects/);
+      return true;
+    }),
+  );
 });
 
 test('the worker commits with no hooks and does not run prepare-commit-msg when hooks are false', async () => {
@@ -156,7 +162,9 @@ test('the worker commits with no hooks and does not run prepare-commit-msg when 
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'b.txt'), 'b\n');
-  assert.equal(await commitAll(path, 'chore: setup output', { hooks: false }), true);
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'chore: setup output');
-  await assert.rejects(readFile(join(hooks, 'ran')), { code: 'ENOENT' });
+  expect(await commitAll(path, 'chore: setup output', { hooks: false })).toBe(true);
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('chore: setup output');
+  await expect(readFile(join(hooks, 'ran'))).rejects.toThrow(
+    expect.objectContaining({ code: 'ENOENT' }),
+  );
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 
 const HELPER = new URL('temp-dir.mts', import.meta.url).href;
 
@@ -14,12 +13,12 @@ function folderAfterExit(parent?: string): string {
 
 test('a test finds its temp folder gone after the test process exits', () => {
   const folder = folderAfterExit();
-  assert.ok(folder.length > 0);
-  assert.equal(existsSync(folder), false);
+  expect(folder.length > 0).toBeTruthy();
+  expect(existsSync(folder)).toBe(false);
 });
 
 test('a test finds its temp folder made in a given parent gone after the test process exits', () => {
   const folder = folderAfterExit('/tmp');
-  assert.ok(folder.startsWith('/tmp/'));
-  assert.equal(existsSync(folder), false);
+  expect(folder.startsWith('/tmp/')).toBeTruthy();
+  expect(existsSync(folder)).toBe(false);
 });

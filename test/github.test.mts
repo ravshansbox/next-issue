@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { setCommandObserver } from '../src/shared/exec.mts';
 import { setRetrySleep } from '../src/shared/gh.mts';
 import {
@@ -40,7 +39,9 @@ esac
 `;
   await installGh(t, dir, script);
   setRetrySleep(fakeClock().sleep);
-  t.after(() => setRetrySleep());
+  t.onTestFinished(async () => {
+    await setRetrySleep();
+  });
   return dir;
 }
 
@@ -54,40 +55,37 @@ const NETWORK_FAULT = 'Post "https://api.github.com/graphql": unexpected EOF';
 test('the worker tries a label edit again and succeeds when the network fails once', async (t) => {
   const dir = await flakyGh(t, 1, NETWORK_FAULT);
   await setLabel({ owner: 'acme', name: 'flaky', root: dir }, 1, 'status:todo', []);
-  assert.equal(await callsOf(dir, 'issue edit'), 2);
+  expect(await callsOf(dir, 'issue edit')).toBe(2);
 });
 
 test('the worker tries a label edit again and succeeds when GitHub fails its GraphQL query once', async (t) => {
   const dir = await flakyGh(t, 1, 'GraphQL: Something went wrong while executing your query');
   await setLabel({ owner: 'acme', name: 'graphql', root: dir }, 1, 'status:todo', []);
-  assert.equal(await callsOf(dir, 'issue edit'), 2);
+  expect(await callsOf(dir, 'issue edit')).toBe(2);
 });
 
 test('the worker gives up a label edit after three tries when the network keeps failing', async (t) => {
   const dir = await flakyGh(t, 3, NETWORK_FAULT);
-  await assert.rejects(
+  await expect(
     setLabel({ owner: 'acme', name: 'down', root: dir }, 1, 'status:todo', []),
-    /unexpected EOF/,
-  );
-  assert.equal(await callsOf(dir, 'issue edit'), 3);
+  ).rejects.toThrow(/unexpected EOF/);
+  expect(await callsOf(dir, 'issue edit')).toBe(3);
 });
 
 test('the worker fails a label edit at once when gh fails for a reason other than the network', async (t) => {
   const dir = await flakyGh(t, 1, 'HTTP 404: Not Found');
-  await assert.rejects(
+  await expect(
     setLabel({ owner: 'acme', name: 'missing', root: dir }, 1, 'status:todo', []),
-    /Not Found/,
-  );
-  assert.equal(await callsOf(dir, 'issue edit'), 1);
+  ).rejects.toThrow(/Not Found/);
+  expect(await callsOf(dir, 'issue edit')).toBe(1);
 });
 
 test('the worker posts a comment once and fails when the network fails, so no comment is doubled', async (t) => {
   const dir = await flakyGh(t, 1, NETWORK_FAULT);
-  await assert.rejects(
+  await expect(
     commentOnIssue({ owner: 'acme', name: 'comment', root: dir }, 2, 'hi'),
-    /unexpected EOF/,
-  );
-  assert.equal(await callsOf(dir, 'issue comment'), 1);
+  ).rejects.toThrow(/unexpected EOF/);
+  expect(await callsOf(dir, 'issue comment')).toBe(1);
 });
 
 test('a user whose remote is on a GitHub Enterprise host sees every gh call name that host', async (t) => {
@@ -105,11 +103,11 @@ esac
 `;
   await installGh(t, dir, script);
   const repo = { host: 'github.example.com', owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await defaultBranch(repo), 'trunk');
-  assert.equal(await repositorySlug(repo), 'acme/tool');
+  expect(await defaultBranch(repo)).toBe('trunk');
+  expect(await repositorySlug(repo)).toBe('acme/tool');
   await closeIssue(repo, 4);
   await setIssueStatus(repo, 4, 'In progress');
-  assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'), [
+  expect((await readFile(calls, 'utf8')).trim().split('\n')).toStrictEqual([
     'repo view github.example.com/acme/tool --json defaultBranchRef',
     'api --hostname github.example.com repos/acme/tool --jq .full_name',
     'issue close 4 --reason completed --repo github.example.com/acme/tool',
@@ -138,7 +136,7 @@ esac
   );
   const previousHost = process.env.GH_HOST;
   process.env.GH_HOST = 'github.example.com';
-  t.after(() => {
+  t.onTestFinished(() => {
     if (previousHost === undefined) {
       delete process.env.GH_HOST;
     } else {
@@ -147,10 +145,9 @@ esac
   });
   const repo = { host: 'github.com', owner: 'acme', name: 'tool', root: dir };
   const results = await Promise.allSettled([defaultBranch(repo), openBlockers(repo, 4)]);
-  assert.deepEqual(
+  expect(
     results.map((result) => (result.status === 'fulfilled' ? result.value : result.reason.message)),
-    ['main', ['#8']],
-  );
+  ).toStrictEqual(['main', ['#8']]);
 });
 
 test('the worker lists the open blockers of an issue and names those of another repository', async (t) => {
@@ -173,7 +170,7 @@ case "$*" in
 esac
 `;
   await installGh(t, dir, script);
-  assert.deepEqual(await openBlockers({ owner: 'acme', name: 'tool', root: dir }, 7), [
+  expect(await openBlockers({ owner: 'acme', name: 'tool', root: dir }, 7)).toStrictEqual([
     '#3',
     'acme/other#9',
   ]);
@@ -198,7 +195,7 @@ case "$*" in
 esac
 `;
   await installGh(t, dir, script);
-  assert.deepEqual(await openBlockers({ owner: 'Acme', name: 'Tool', root: dir }, 7), [
+  expect(await openBlockers({ owner: 'Acme', name: 'Tool', root: dir }, 7)).toStrictEqual([
     '#12',
     'acme/other#9',
   ]);
@@ -223,7 +220,7 @@ case "$*" in
 esac
 `;
   await installGh(t, dir, script);
-  assert.deepEqual(await openBlockers({ owner: 'old', name: 'name', root: dir }, 7), [
+  expect(await openBlockers({ owner: 'old', name: 'name', root: dir }, 7)).toStrictEqual([
     '#12',
     'acme/other#9',
   ]);
@@ -241,10 +238,7 @@ esac
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'many', root: dir };
   const issues = await openIssues(repo, 1, ['status:todo', 'status:in-progress']);
-  assert.deepEqual(
-    issues.map((issue) => issue.number),
-    [150],
-  );
+  expect(issues.map((issue) => issue.number)).toStrictEqual([150]);
 });
 
 test('a user who leaves labels out of the issue list gets only the issues without them', async (t) => {
@@ -264,10 +258,7 @@ esac
     ['status:todo'],
     ['status:needs-human', 'status:blocked'],
   );
-  assert.deepEqual(
-    issues.map((issue) => issue.number),
-    [150],
-  );
+  expect(issues.map((issue) => issue.number)).toStrictEqual([150]);
 });
 
 test('a user who asks for issues with every one of some labels gets only the issues with all of them', async (t) => {
@@ -288,10 +279,7 @@ esac
     ['status:blocked'],
     ['status:todo'],
   );
-  assert.deepEqual(
-    issues.map((issue) => issue.number),
-    [150],
-  );
+  expect(issues.map((issue) => issue.number)).toStrictEqual([150]);
 });
 
 test('a user who asks for blocked or unblocked issues gets only those issues listed', async (t) => {
@@ -309,10 +297,10 @@ esac
   const repo = { owner: 'acme', name: 'blocked', root: dir };
   const numbers = async (blocked: boolean) =>
     (await openIssues(repo, 1, ['status:todo'], [], [], blocked)).map((issue) => issue.number);
-  assert.deepEqual(
-    { unblocked: await numbers(false), blocked: await numbers(true) },
-    { unblocked: [150], blocked: [2] },
-  );
+  expect({ unblocked: await numbers(false), blocked: await numbers(true) }).toStrictEqual({
+    unblocked: [150],
+    blocked: [2],
+  });
 });
 
 test('a user whose ready label holds a double quote gets its issues listed', async (t) => {
@@ -327,10 +315,7 @@ esac
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'quoted', root: dir };
   const issues = await openIssues(repo, 10, ['say "hi"']);
-  assert.deepEqual(
-    issues.map((issue) => issue.number),
-    [4],
-  );
+  expect(issues.map((issue) => issue.number)).toStrictEqual([4]);
 });
 
 async function fakeAnyGh(t: TestContext): Promise<string> {
@@ -350,11 +335,13 @@ test('the worker passes gh the repository and the issue number it acts on', asyn
   const dir = await fakeAnyGh(t);
   const seen: string[][] = [];
   setCommandObserver((record) => seen.push(record.args));
-  t.after(() => setCommandObserver(() => undefined));
+  t.onTestFinished(async () => {
+    await setCommandObserver(() => undefined);
+  });
   const repo = { owner: 'acme', name: 'tool', root: dir };
   await defaultBranch(repo);
   await viewIssue(repo, 7);
-  assert.deepEqual(seen, [
+  expect(seen).toStrictEqual([
     ['repo', 'view', 'github.com/acme/tool', '--json', 'defaultBranchRef'],
     [
       'issue',
@@ -401,7 +388,7 @@ test('the worker reads the author, the body, the url and the time of each commen
     `#!/bin/sh\n[ "$5" = "repos/acme/tool/issues/42/comments" ] || exit 1\ncat "${join(dir, 'comments.json')}"\n`,
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.deepEqual(await threadComments(repo, 42), [
+  expect(await threadComments(repo, 42)).toStrictEqual([
     {
       author: 'owner',
       body: 'line one\nline two',
@@ -428,10 +415,10 @@ test('the worker grants write access only to an admin or a writer', async (t) =>
 esac`,
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await canWrite(repo, 'admin'), true);
-  assert.equal(await canWrite(repo, 'writer'), true);
-  assert.equal(await canWrite(repo, 'reader'), false);
-  assert.equal(await canWrite(repo, 'ghost'), false);
+  expect(await canWrite(repo, 'admin')).toBe(true);
+  expect(await canWrite(repo, 'writer')).toBe(true);
+  expect(await canWrite(repo, 'reader')).toBe(false);
+  expect(await canWrite(repo, 'ghost')).toBe(false);
 });
 
 test('the worker reads the title and body and names the author for a title and body never changed, the last editor and renamer otherwise, and ghost for a deleted account', async (t) => {
@@ -445,17 +432,17 @@ test('the worker reads the title and body and names the author for a title and b
 esac`,
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.deepEqual(await issueEditors(repo, 1), {
+  expect(await issueEditors(repo, 1)).toStrictEqual({
     title: 'T',
     body: 'B',
     editors: { body: 'stranger', title: 'stranger' },
   });
-  assert.deepEqual(await issueEditors(repo, 2), {
+  expect(await issueEditors(repo, 2)).toStrictEqual({
     title: 'T',
     body: 'B',
     editors: { body: 'owner', title: 'admin' },
   });
-  assert.deepEqual(await issueEditors(repo, 3), {
+  expect(await issueEditors(repo, 3)).toStrictEqual({
     title: 'T',
     body: 'B',
     editors: { body: 'ghost', title: 'ghost' },
@@ -468,9 +455,11 @@ test('the worker fails the editors check with a reason that names the issue when
     `echo 'gh: Could not resolve to an Issue with the number of 4.' >&2; exit 1`,
   );
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  await assert.rejects(issueEditors(repo, 4), {
-    message: 'Issue #4 was not found: it was deleted or moved to another repository.',
-  });
+  await expect(issueEditors(repo, 4)).rejects.toThrow(
+    expect.objectContaining({
+      message: 'Issue #4 was not found: it was deleted or moved to another repository.',
+    }),
+  );
 });
 
 test('the worker names the person who last added a label, ghost for a deleted account and nobody when it was never added', async (t) => {
@@ -491,9 +480,9 @@ esac
 `;
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await labeler(repo, 7, 'status:blocked'), 'triager');
-  assert.equal(await labeler(repo, 7, 'gone'), 'ghost');
-  assert.equal(await labeler(repo, 7, 'status:todo'), undefined);
+  expect(await labeler(repo, 7, 'status:blocked')).toBe('triager');
+  expect(await labeler(repo, 7, 'gone')).toBe('ghost');
+  expect(await labeler(repo, 7, 'status:todo')).toBe(undefined);
 });
 
 test('the worker names the person who added a label whose repository name differs in case from the config', async (t) => {
@@ -510,5 +499,5 @@ esac
 `;
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'tool', root: dir };
-  assert.equal(await labeler(repo, 7, 'status:blocked'), 'triager');
+  expect(await labeler(repo, 7, 'status:blocked')).toBe('triager');
 });

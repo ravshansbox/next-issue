@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import { pruneRuns } from '../src/worker/prune-runs.mts';
@@ -29,8 +28,8 @@ async function withRuns(ages: Record<string, number>): Promise<string> {
 
 test('the worker drops a run log that is older than the limit', async () => {
   const root = await withRuns({ 'old.jsonl': 8, 'old.summary.json': 8, 'new.jsonl': 6 });
-  assert.equal(await pruneRuns(root, 7), 2);
-  assert.deepEqual((await readdir(runsDir(root))).sort(), ['new.jsonl']);
+  expect(await pruneRuns(root, 7)).toBe(2);
+  expect((await readdir(runsDir(root))).sort()).toStrictEqual(['new.jsonl']);
 });
 
 test('the worker drops the session folder of a run that is older than the limit', async () => {
@@ -42,8 +41,8 @@ test('the worker drops the session folder of a run that is older than the limit'
   await utimes(join(dir, 'old', 'sessions', 'a.jsonl'), when, when);
   await utimes(join(dir, 'old', 'sessions'), when, when);
   await utimes(join(dir, 'old'), when, when);
-  assert.equal(await pruneRuns(root, 7), 1);
-  assert.deepEqual(await readdir(dir), ['new.jsonl']);
+  expect(await pruneRuns(root, 7)).toBe(1);
+  expect(await readdir(dir)).toStrictEqual(['new.jsonl']);
 });
 
 test('the worker keeps the session folder of a run whose sessions are newer than the limit', async () => {
@@ -54,18 +53,18 @@ test('the worker keeps the session folder of a run whose sessions are newer than
   const when = new Date(Date.now() - 10 * DAY);
   await utimes(join(dir, 'long', 'sessions'), when, when);
   await utimes(join(dir, 'long'), when, when);
-  assert.equal(await pruneRuns(root, 7), 0);
-  assert.deepEqual(await readdir(join(dir, 'long', 'sessions')), ['a.jsonl']);
+  expect(await pruneRuns(root, 7)).toBe(0);
+  expect(await readdir(join(dir, 'long', 'sessions'))).toStrictEqual(['a.jsonl']);
 });
 
 test('the worker keeps every run when the limit is zero', async () => {
   const root = await withRuns({ 'old.jsonl': 400 });
-  assert.equal(await pruneRuns(root, 0), 0);
-  assert.deepEqual(await readdir(runsDir(root)), ['old.jsonl']);
+  expect(await pruneRuns(root, 0)).toBe(0);
+  expect(await readdir(runsDir(root))).toStrictEqual(['old.jsonl']);
 });
 
 test('the worker says nothing about a run directory that is not there', async () => {
-  assert.equal(await pruneRuns(await tempDir(), 7), 0);
+  expect(await pruneRuns(await tempDir(), 7)).toBe(0);
 });
 
 test('a user whose event listener fails on the pruned runs event is left with no open run log', async (t) => {
@@ -78,7 +77,7 @@ test('a user whose event listener fails on the pruned runs event is left with no
   await serveBase(root);
   await idleGh(t);
   const openBefore = (await readdir('/dev/fd')).length;
-  await assert.rejects(
+  await expect(
     runRepo(root, parseArgs(['start', '--watch', 'off']), {
       interrupts: { afterIssue: () => false, afterRound: () => false, sleep: async () => false },
       watching: onOff(false),
@@ -88,8 +87,7 @@ test('a user whose event listener fails on the pruned runs event is left with no
         }
       },
     }),
-    /listener failed/,
-  );
+  ).rejects.toThrow(/listener failed/);
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal((await readdir('/dev/fd')).length, openBefore);
+  expect((await readdir('/dev/fd')).length).toBe(openBefore);
 });

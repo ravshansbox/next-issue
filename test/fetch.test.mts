@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { must } from '../src/shared/exec.mts';
 import { pushToBase } from '../src/worker/git-land.mts';
@@ -26,12 +25,12 @@ test('the worker picks up a backed-up issue in a shallow clone and merges both c
   await git(root, 'config', 'user.email', 't@t');
   const refspec = await git(root, 'config', '--get-all', 'remote.origin.fetch');
   const { path } = await addWorktree({ ...repo, root }, 3, '3', 'main', 'origin', true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), backedUp);
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(backedUp);
 
   await startMerge(path, 'main', 'origin');
-  assert.equal(await readFile(join(path, 'issue.txt'), 'utf8'), 'issue.txt\n');
-  assert.equal(await readFile(join(path, 'base.txt'), 'utf8'), 'base.txt\n');
-  assert.equal(await git(root, 'config', '--get-all', 'remote.origin.fetch'), refspec);
+  expect(await readFile(join(path, 'issue.txt'), 'utf8')).toBe('issue.txt\n');
+  expect(await readFile(join(path, 'base.txt'), 'utf8')).toBe('base.txt\n');
+  expect(await git(root, 'config', '--get-all', 'remote.origin.fetch')).toBe(refspec);
 });
 
 async function refuseOverlappingFetches(t: TestContext): Promise<void> {
@@ -55,7 +54,7 @@ exec "${real}" "$@"
   );
   const path = process.env.PATH;
   process.env.PATH = `${dir}:${path}`;
-  t.after(() => {
+  t.onTestFinished(() => {
     process.env.PATH = path;
   });
 }
@@ -73,8 +72,8 @@ test('the worker lands issue 3 while it sets up the worktree of issue 4, and bot
     startMerge(path, 'main', 'origin'),
     addWorktree(repo, 4, '4', 'main', 'origin', false),
   ]);
-  assert.deepEqual(merged.files, []);
-  assert.equal(await git(added.path, 'log', '-1', '--format=%s'), 'c.txt');
+  expect(merged.files).toStrictEqual([]);
+  expect(await git(added.path, 'log', '-1', '--format=%s')).toBe('c.txt');
 });
 
 test('the worker pushes issue 3 to main while it sets up the worktree of issue 4, and the push and the fetch both succeed', async (t) => {
@@ -86,6 +85,6 @@ test('the worker pushes issue 3 to main while it sets up the worktree of issue 4
     pushToBase(path, 'origin', 'main'),
     addWorktree(repo, 4, '4', 'main', 'origin', false),
   ]);
-  assert.equal(landed.pushed, true);
-  assert.ok(added.path);
+  expect(landed.pushed).toBe(true);
+  expect(added.path).toBeTruthy();
 });

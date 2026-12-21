@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { must, run } from '../src/shared/exec.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
@@ -63,13 +62,12 @@ test('a worker rejects a stale lockfile even when setup commits a repair and lea
   const report = await target.run();
   await git(other, 'pull', '-q', '--ff-only');
   const cleanInstall = await run('npm', ['ci', ...FLAGS], { cwd: other });
-  assert.equal(
+  expect(
     cleanInstall.code,
-    0,
     `Worker reported ${report.outcome}; npm ci on main failed:\n${cleanInstall.stderr.split('\n').slice(0, 7).join('\n')}`,
-  );
-  assert.equal(await git(other, 'rev-parse', 'HEAD'), base);
-  assert.equal(report.outcome, 'needs-human');
+  ).toBe(0);
+  expect(await git(other, 'rev-parse', 'HEAD')).toBe(base);
+  expect(report.outcome).toBe('needs-human');
   const handOver = target.comments.at(-1)!;
-  assert.ok(handOver.includes(`The local check \`${command}\` failed with code 1.`));
+  expect(handOver.includes(`The local check \`${command}\` failed with code 1.`)).toBeTruthy();
 });

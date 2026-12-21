@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -44,7 +43,7 @@ test('a user who stops a run during the landing setup after it commits a fixture
   await until(() => existsSync(started), 'the landing setup to commit its fixture');
   first.stopNow();
   const report = await running;
-  assert.equal(report.outcome, 'stopped');
+  expect(report.outcome).toBe('stopped');
 
   const next = await harness(t, {
     root: repo.root,
@@ -55,7 +54,7 @@ test('a user who stops a run during the landing setup after it commits a fixture
   useGit(next, async () => undefined);
   Object.assign(next.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const second = await next.run();
-  assert.equal(second.outcome, 'done', second.reason);
+  expect(second.outcome, second.reason).toBe('done');
   const names = await landedNames(other);
-  assert.equal(names.includes('fixture.txt'), false, `landed: ${names.join(',')}`);
+  expect(names.includes('fixture.txt'), `landed: ${names.join(',')}`).toBe(false);
 });

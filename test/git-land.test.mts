@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { HookError } from '../src/shared/git-commit.mts';
 import {
@@ -36,15 +35,15 @@ test('the worker squashes the change into one commit on top of the base and land
   await commit(other, 'd.txt');
   await git(other, 'push', '-q', 'origin', 'main');
   const before = await git(path, 'rev-parse', 'HEAD');
-  assert.deepEqual((await startMerge(path, 'main', 'origin')).files, []);
+  expect((await startMerge(path, 'main', 'origin')).files).toStrictEqual([]);
   const merge = { before, target: 'origin/main', files: [], branch: '3' };
-  assert.equal(await commitMerge(path, merge, 'chore: merge'), true);
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(path, 'rev-parse', 'origin/main'));
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'feat: add b and c');
-  assert.equal((await pushToBase(path, 'origin', 'main')).pushed, true);
+  expect(await commitMerge(path, merge, 'chore: merge')).toBe(true);
+  expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(path, 'rev-parse', 'origin/main'));
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('feat: add b and c');
+  expect((await pushToBase(path, 'origin', 'main')).pushed).toBe(true);
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.equal(await git(other, 'rev-parse', 'HEAD'), await git(path, 'rev-parse', 'HEAD'));
+  expect(await git(other, 'rev-parse', 'HEAD')).toBe(await git(path, 'rev-parse', 'HEAD'));
 });
 
 test('a user with push.followTags enabled lands a change without publishing a local release tag', async () => {
@@ -52,31 +51,30 @@ test('a user with push.followTags enabled lands a change without publishing a lo
   await git(path, 'config', 'push.followTags', 'true');
   await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', 'origin/main');
 
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.deepEqual(await pushToBase(path, 'origin', 'main'), { pushed: true });
+  expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
+  expect(await pushToBase(path, 'origin', 'main')).toStrictEqual({ pushed: true });
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/main'), await git(path, 'rev-parse', 'HEAD'));
-  assert.equal(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0'), '');
-  assert.equal(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0'), 'tag');
-  assert.equal(await git(path, 'config', '--get', 'push.followTags'), 'true');
+  expect(await git(other, 'rev-parse', 'origin/main')).toBe(await git(path, 'rev-parse', 'HEAD'));
+  expect(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0')).toBe('');
+  expect(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0')).toBe('tag');
+  expect(await git(path, 'config', '--get', 'push.followTags')).toBe('true');
 });
 
 test('the worker pushes the issue branch, pushes it again after a squash rewrote it, and deletes it from the remote', async () => {
   const { path, other, repo } = await branch();
-  assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
   const first = await git(path, 'rev-parse', 'HEAD');
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/3'), first);
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.equal((await pushBranch(path, 'origin', '3', first)).pushed, true);
+  expect(await git(other, 'rev-parse', 'origin/3')).toBe(first);
+  expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
+  expect((await pushBranch(path, 'origin', '3', first)).pushed).toBe(true);
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/3'), await git(path, 'rev-parse', 'HEAD'));
-  assert.equal(
-    await deleteRemoteBranch(repo, 'origin', '3', await git(path, 'rev-parse', 'HEAD')),
+  expect(await git(other, 'rev-parse', 'origin/3')).toBe(await git(path, 'rev-parse', 'HEAD'));
+  expect(await deleteRemoteBranch(repo, 'origin', '3', await git(path, 'rev-parse', 'HEAD'))).toBe(
     true,
   );
   await git(other, 'fetch', '-q', '--prune', 'origin');
-  await assert.rejects(git(other, 'rev-parse', '--verify', 'origin/3'));
+  await expect(git(other, 'rev-parse', '--verify', 'origin/3')).rejects.toThrow();
 });
 
 test('a user with push.followTags enabled gets an issue branch backup without publishing a local release tag', async () => {
@@ -84,14 +82,13 @@ test('a user with push.followTags enabled gets an issue branch backup without pu
   await git(path, 'config', 'push.followTags', 'true');
   await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', 'origin/main');
 
-  assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
-  assert.match(
-    await git(other, 'ls-remote', '--heads', 'origin', 'refs/heads/3'),
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
+  expect(await git(other, 'ls-remote', '--heads', 'origin', 'refs/heads/3')).toMatch(
     /refs\/heads\/3$/,
   );
-  assert.equal(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0'), '');
-  assert.equal(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0'), 'tag');
-  assert.equal(await git(path, 'config', '--get', 'push.followTags'), 'true');
+  expect(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0')).toBe('');
+  expect(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0')).toBe('tag');
+  expect(await git(path, 'config', '--get', 'push.followTags')).toBe('true');
 });
 
 test('the worker pushes the issue branch even when a pre-push hook of the project would refuse it', async () => {
@@ -101,42 +98,41 @@ test('the worker pushes the issue branch even when a pre-push hook of the projec
   await writeFile(join(hooks, 'pre-push'), '#!/bin/sh\necho work in progress >&2\nexit 1\n');
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
-  assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/3'), await git(path, 'rev-parse', 'HEAD'));
+  expect(await git(other, 'rev-parse', 'origin/3')).toBe(await git(path, 'rev-parse', 'HEAD'));
 });
 
 test('the worker deletes the issue branch from the remote even when a pre-push hook of the project would refuse it', async () => {
   const { path, other, repo } = await branch();
-  assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
   const hooks = join(path, '..', 'hooks');
   await mkdir(hooks, { recursive: true });
   await writeFile(join(hooks, 'pre-push'), '#!/bin/sh\necho work in progress >&2\nexit 1\n');
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(repo.root, 'config', 'core.hooksPath', hooks);
-  assert.equal(
-    await deleteRemoteBranch(repo, 'origin', '3', await git(path, 'rev-parse', 'HEAD')),
+  expect(await deleteRemoteBranch(repo, 'origin', '3', await git(path, 'rev-parse', 'HEAD'))).toBe(
     true,
   );
   await git(other, 'fetch', '-q', '--prune', 'origin');
-  await assert.rejects(git(other, 'rev-parse', '--verify', 'origin/3'));
+  await expect(git(other, 'rev-parse', '--verify', 'origin/3')).rejects.toThrow();
 });
 
 test('the worker makes no squash commit for a change that the base already holds', async () => {
   const { path } = await branch();
   await git(path, 'reset', '-q', '--hard', 'origin/main');
   const head = await git(path, 'rev-parse', 'HEAD');
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: nothing'), false);
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), head);
+  expect(await squashOnto(path, 'origin/main', 'feat: nothing')).toBe(false);
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('the worker squashes a change made only of new untracked files', async () => {
   const { path } = await branch();
   await git(path, 'reset', '-q', '--hard', 'origin/main');
   await writeFile(join(path, 'new.txt'), 'new\n');
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add new'), true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(path, 'rev-parse', 'origin/main'));
-  assert.equal(await git(path, 'show', '--format=', '--name-only', 'HEAD'), 'new.txt');
+  expect(await squashOnto(path, 'origin/main', 'feat: add new')).toBe(true);
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(path, 'rev-parse', 'origin/main'));
+  expect(await git(path, 'show', '--format=', '--name-only', 'HEAD')).toBe('new.txt');
 });
 
 test('the worker keeps the branch head when a pre-commit hook stops the squash, and a retry still squashes onto the base', async () => {
@@ -147,13 +143,13 @@ test('the worker keeps the branch head when a pre-commit hook stops the squash, 
   await writeFile(join(hooks, 'pre-commit'), '#!/bin/sh\necho lint fails >&2\nexit 1\n');
   await chmod(join(hooks, 'pre-commit'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
-  await assert.rejects(squashOnto(path, 'origin/main', 'feat: add b and c'), HookError);
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), head);
-  assert.equal(await isLanded(path, 'main', 'origin'), false);
+  await expect(squashOnto(path, 'origin/main', 'feat: add b and c')).rejects.toThrow(HookError);
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await isLanded(path, 'main', 'origin')).toBe(false);
   await rm(join(hooks, 'pre-commit'));
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(path, 'rev-parse', 'origin/main'));
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'feat: add b and c');
+  expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(path, 'rev-parse', 'origin/main'));
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('feat: add b and c');
 });
 
 test('the worker refuses to push a change that is behind the base', async () => {
@@ -161,10 +157,10 @@ test('the worker refuses to push a change that is behind the base', async () => 
   await commit(other, 'd.txt');
   await git(other, 'push', '-q', 'origin', 'main');
   const push = await pushToBase(path, 'origin', 'main');
-  assert.equal(push.pushed, false);
-  assert.match(push.error, /rejected/);
+  expect(push.pushed).toBe(false);
+  expect(push.pushed ? '' : push.error).toMatch(/rejected/);
   await git(path, 'fetch', '-q', 'origin');
-  assert.equal(await baseMoved(path, 'main', 'origin'), true);
+  expect(await baseMoved(path, 'main', 'origin')).toBe(true);
 });
 
 test('the worker gets the error of git when the remote refuses a push on an unchanged base, and sees the base did not move', async () => {
@@ -175,10 +171,10 @@ test('the worker gets the error of git when the remote refuses a push on an unch
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
   const push = await pushToBase(path, 'origin', 'main');
-  assert.equal(push.pushed, false);
-  assert.match(push.error, /permission denied/);
+  expect(push.pushed).toBe(false);
+  expect(push.pushed ? '' : push.error).toMatch(/permission denied/);
   await git(path, 'fetch', '-q', 'origin');
-  assert.equal(await baseMoved(path, 'main', 'origin'), false);
+  expect(await baseMoved(path, 'main', 'origin')).toBe(false);
 });
 
 test('the worker pushes a revert to the base and leaves the change on the branch on top of it', async () => {
@@ -202,15 +198,15 @@ test('the worker pushes a revert to the base and leaves the change on the branch
       confirmed.push(sha);
     },
   });
-  assert.equal(pushed, 'pushed');
+  expect(pushed).toBe('pushed');
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.equal(await git(other, 'log', '-1', '--format=%s'), 'revert: issue #3');
-  assert.deepEqual(saved, [await git(other, 'rev-parse', 'HEAD')]);
-  assert.deepEqual(confirmed, saved);
-  await assert.rejects(readFile(join(other, 'b.txt')));
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(other, 'rev-parse', 'HEAD'));
-  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+  expect(await git(other, 'log', '-1', '--format=%s')).toBe('revert: issue #3');
+  expect(saved).toStrictEqual([await git(other, 'rev-parse', 'HEAD')]);
+  expect(confirmed).toStrictEqual(saved);
+  await expect(readFile(join(other, 'b.txt'))).rejects.toThrow();
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(other, 'rev-parse', 'HEAD'));
+  expect(await readFile(join(path, 'b.txt'), 'utf8')).toBe('b.txt\n');
 });
 
 test('the worker puts the reverted change back on a branch that the base reset, and leaves a branch that already holds it', async () => {
@@ -229,13 +225,13 @@ test('the worker puts the reverted change back on a branch that the base reset, 
     reverted,
     reapply: 'feat: add b and c',
   };
-  assert.equal(await reapplyRevert(path, reapply), true);
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), reverted);
-  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+  expect(await reapplyRevert(path, reapply)).toBe(true);
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(reverted);
+  expect(await readFile(join(path, 'b.txt'), 'utf8')).toBe('b.txt\n');
   const head = await git(path, 'rev-parse', 'HEAD');
-  assert.equal(await reapplyRevert(path, reapply), false);
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), head);
+  expect(await reapplyRevert(path, reapply)).toBe(false);
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('the worker puts the branch back as it was when it cannot push a revert', async () => {
@@ -258,9 +254,9 @@ test('the worker puts the branch back as it was when it cannot push a revert', a
     pushing: async () => {},
     confirmed: async () => {},
   });
-  assert.equal(pushed, 'failed');
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), landed);
+  expect(pushed).toBe('failed');
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(landed);
 });
 
 async function landed(): Promise<{ path: string; other: string; sha: string }> {
@@ -298,18 +294,20 @@ test('the worker rolls back a landed change and reapplies it when a commit hook 
     mode: 0o755,
   });
   await git(path, 'config', 'core.hooksPath', hooks);
-  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.equal(await git(path, 'log', '-1', '--format=%B'), 'feat: add b and c');
-  assert.deepEqual(await pushToBase(path, 'origin', 'main'), { pushed: true });
+  expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
+  expect(await git(path, 'log', '-1', '--format=%B')).toBe('feat: add b and c');
+  expect(await pushToBase(path, 'origin', 'main')).toStrictEqual({ pushed: true });
   const sha = await git(path, 'rev-parse', 'HEAD');
 
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'pushed');
+  expect(await revertOnBase(path, revertOf(sha))).toBe('pushed');
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.equal(await git(other, 'log', '-1', '--format=%B'), 'revert: issue #3');
-  assert.equal(await git(path, 'log', '-1', '--format=%B', '3'), 'feat: add b and c');
-  assert.equal(await git(path, 'rev-parse', '3^'), await git(other, 'rev-parse', 'HEAD'));
-  await assert.rejects(readFile(join(other, 'b.txt')), { code: 'ENOENT' });
-  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+  expect(await git(other, 'log', '-1', '--format=%B')).toBe('revert: issue #3');
+  expect(await git(path, 'log', '-1', '--format=%B', '3')).toBe('feat: add b and c');
+  expect(await git(path, 'rev-parse', '3^')).toBe(await git(other, 'rev-parse', 'HEAD'));
+  await expect(readFile(join(other, 'b.txt'))).rejects.toThrow(
+    expect.objectContaining({ code: 'ENOENT' }),
+  );
+  expect(await readFile(join(path, 'b.txt'), 'utf8')).toBe('b.txt\n');
 });
 
 test('the worker rolls back an ignored submodule update after failed CI and keeps the update on the issue branch', async () => {
@@ -331,13 +329,12 @@ test('the worker rolls back an ignored submodule update after failed CI and keep
   const sha = await git(root, 'rev-parse', 'HEAD');
   await git(root, 'push', '-q', 'origin', 'HEAD:main');
 
-  assert.equal(
-    await revertOnBase(root, { ...revertOf(sha), reapply: 'fix: update dependency' }),
+  expect(await revertOnBase(root, { ...revertOf(sha), reapply: 'fix: update dependency' })).toBe(
     'pushed',
   );
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/main:vendor'), before);
-  assert.equal(await git(root, 'rev-parse', '3:vendor'), after);
+  expect(await git(other, 'rev-parse', 'origin/main:vendor')).toBe(before);
+  expect(await git(root, 'rev-parse', '3:vendor')).toBe(after);
 });
 
 test('the worker aborts a revert that conflicts with the base and puts the branch back', async () => {
@@ -345,11 +342,11 @@ test('the worker aborts a revert that conflicts with the base and puts the branc
   await writeFile(join(other, 'b.txt'), 'changed\n');
   await git(other, 'commit', '-q', '-am', 'change b');
   await git(other, 'push', '-q', 'origin', 'main');
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'failed');
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
-  assert.equal(await git(path, 'status', '--porcelain'), '');
-  await assert.rejects(git(path, 'rev-parse', '-q', '--verify', 'REVERT_HEAD'));
+  expect(await revertOnBase(path, revertOf(sha))).toBe('failed');
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
+  expect(await git(path, 'status', '--porcelain')).toBe('');
+  await expect(git(path, 'rev-parse', '-q', '--verify', 'REVERT_HEAD')).rejects.toThrow();
 });
 
 test('the worker pushes nothing for a change that the base already reverted and puts the change back on the branch on top of the base', async () => {
@@ -357,14 +354,14 @@ test('the worker pushes nothing for a change that the base already reverted and 
   await git(other, 'revert', '--no-edit', sha);
   await git(other, 'push', '-q', 'origin', 'main');
   const base = await git(other, 'rev-parse', 'HEAD');
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'already reverted');
+  expect(await revertOnBase(path, revertOf(sha))).toBe('already reverted');
   await git(other, 'fetch', '-q', 'origin');
-  assert.equal(await git(other, 'rev-parse', 'origin/main'), base);
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), base);
-  assert.equal(await git(path, 'log', '-1', '--format=%s'), 'feat: add b and c');
-  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
-  assert.equal(await git(path, 'status', '--porcelain'), '');
+  expect(await git(other, 'rev-parse', 'origin/main')).toBe(base);
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(base);
+  expect(await git(path, 'log', '-1', '--format=%s')).toBe('feat: add b and c');
+  expect(await readFile(join(path, 'b.txt'), 'utf8')).toBe('b.txt\n');
+  expect(await git(path, 'status', '--porcelain')).toBe('');
 });
 
 async function failCommits(path: string): Promise<void> {
@@ -375,21 +372,20 @@ async function failCommits(path: string): Promise<void> {
 test('the worker puts the branch back when the revert commit fails', async () => {
   const { path, sha } = await landed();
   await failCommits(path);
-  await assert.rejects(revertOnBase(path, revertOf(sha)));
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
+  await expect(revertOnBase(path, revertOf(sha))).rejects.toThrow();
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
 });
 
 test('the worker reports the commit error when the revert commit fails and the branch cannot be checked out again', async () => {
   const { path, sha } = await landed();
   await failCommits(path);
-  await assert.rejects(
-    revertOnBase(path, { ...revertOf(sha), branch: 'missing' }),
-    (error: Error) => {
-      assert.doesNotMatch(error.message, /missing/);
-      assert.match(error.message, /commit/);
+  await expect(revertOnBase(path, { ...revertOf(sha), branch: 'missing' })).rejects.toThrow(
+    expect.toSatisfy((error: Error) => {
+      expect(error.message).not.toMatch(/missing/);
+      expect(error.message).toMatch(/commit/);
       return true;
-    },
+    }),
   );
 });
 
@@ -397,12 +393,11 @@ test('the worker reports the stop and puts the branch back when the run stops be
   const { path, sha } = await landed();
   const children = runChildren();
   const pushing = async () => stopRunChildren(children);
-  await assert.rejects(
+  await expect(
     withRunChildren(children, () => revertOnBase(path, { ...revertOf(sha), pushing })),
-    /The run stopped\./,
-  );
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
+  ).rejects.toThrow(/The run stopped\./);
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
 });
 
 test('the worker retries a revert push that loses a race on the new base tip', async () => {
@@ -424,11 +419,11 @@ test('the worker retries a revert push that loses a race on the new base tip', a
   );
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'pushed');
+  expect(await revertOnBase(path, revertOf(sha))).toBe('pushed');
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.equal(await git(other, 'log', '-2', '--format=%s'), 'revert: issue #3\nrace');
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(other, 'rev-parse', 'HEAD'));
+  expect(await git(other, 'log', '-2', '--format=%s')).toBe('revert: issue #3\nrace');
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(other, 'rev-parse', 'HEAD'));
 });
 
 test('the worker runs a refusing pre-push hook once when a revert push fails on a base that did not move', async () => {
@@ -442,10 +437,10 @@ test('the worker runs a refusing pre-push hook once when a revert push fails on 
   );
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'failed');
-  assert.equal(await readFile(runs, 'utf8'), 'run\n');
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
+  expect(await revertOnBase(path, revertOf(sha))).toBe('failed');
+  expect(await readFile(runs, 'utf8')).toBe('run\n');
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
 });
 
 async function pushLandsAndFails(path: string, after = ''): Promise<void> {
@@ -468,20 +463,20 @@ async function pushLandsAndFails(path: string, after = ''): Promise<void> {
 test('the worker treats a revert as landed when its push lands although git push reports a failure', async () => {
   const { path, other, sha } = await landed();
   await pushLandsAndFails(path);
-  assert.equal(await revertOnBase(path, revertOf(sha)), 'pushed');
+  expect(await revertOnBase(path, revertOf(sha))).toBe('pushed');
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.equal(await git(other, 'log', '-2', '--format=%s'), 'revert: issue #3\nfeat: add b and c');
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD^'), await git(other, 'rev-parse', 'HEAD'));
-  assert.equal(await readFile(join(path, 'b.txt'), 'utf8'), 'b.txt\n');
+  expect(await git(other, 'log', '-2', '--format=%s')).toBe('revert: issue #3\nfeat: add b and c');
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(other, 'rev-parse', 'HEAD'));
+  expect(await readFile(join(path, 'b.txt'), 'utf8')).toBe('b.txt\n');
 });
 
 test('the worker does not report a revert as landed when its push reports a failure and the fetch of the base fails', async () => {
   const { path, sha } = await landed();
   await pushLandsAndFails(path, `git config remote.origin.url '${join(path, 'missing.git')}'`);
-  await assert.rejects(revertOnBase(path, revertOf(sha)));
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), sha);
+  await expect(revertOnBase(path, revertOf(sha))).rejects.toThrow();
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
 });
 
 test('the worker leaves one revert on the base and the unlanded work on the branch when the branch conflicts with the reapply', async () => {
@@ -492,22 +487,21 @@ test('the worker leaves one revert on the base and the unlanded work on the bran
   await git(other, 'commit', '-q', '-am', 'edit on the main');
   await git(other, 'push', '-q', 'origin', 'main');
   const confirmed: string[] = [];
-  await assert.rejects(
+  await expect(
     revertOnBase(path, {
       ...revertOf(sha),
       confirmed: async (reverted) => {
         confirmed.push(reverted);
       },
     }),
-    BranchConflict,
-  );
+  ).rejects.toThrow(BranchConflict);
   await git(other, 'pull', '-q', 'origin', 'main');
-  assert.deepEqual(await revertSubjects(other), ['revert: issue #3']);
-  assert.deepEqual(confirmed, [await git(other, 'rev-parse', 'HEAD')]);
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'status', '--porcelain'), '');
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'fix\n');
-  await assert.rejects(
+  expect(await revertSubjects(other)).toStrictEqual(['revert: issue #3']);
+  expect(confirmed).toStrictEqual([await git(other, 'rev-parse', 'HEAD')]);
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'status', '--porcelain')).toBe('');
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('fix\n');
+  await expect(
     reapplyRevert(path, {
       base: 'main',
       remote: 'origin',
@@ -515,12 +509,11 @@ test('the worker leaves one revert on the base and the unlanded work on the bran
       reverted: await git(other, 'rev-parse', 'HEAD'),
       reapply: 'feat: add b and c',
     }),
-    BranchConflict,
-  );
-  assert.deepEqual(await revertSubjects(other), ['revert: issue #3']);
-  assert.equal(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD'), '3');
-  assert.equal(await git(path, 'status', '--porcelain'), '');
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'fix\n');
+  ).rejects.toThrow(BranchConflict);
+  expect(await revertSubjects(other)).toStrictEqual(['revert: issue #3']);
+  expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
+  expect(await git(path, 'status', '--porcelain')).toBe('');
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('fix\n');
 });
 
 async function revertSubjects(other: string): Promise<string[]> {
@@ -531,23 +524,23 @@ async function revertSubjects(other: string): Promise<string[]> {
 
 test('the worker tells a branch whose head the base already holds from one with a commit the base lacks', async () => {
   const { path, other } = await branch();
-  assert.equal(await isLanded(path, 'main', 'origin'), false);
-  assert.equal((await pushToBase(path, 'origin', 'main')).pushed, true);
+  expect(await isLanded(path, 'main', 'origin')).toBe(false);
+  expect((await pushToBase(path, 'origin', 'main')).pushed).toBe(true);
   await commit(other, 'd.txt');
   await git(other, 'pull', '-q', '--rebase', 'origin', 'main');
   await git(other, 'push', '-q', 'origin', 'main');
   await git(path, 'fetch', '-q', 'origin');
   await git(path, 'reset', '-q', '--hard', 'origin/main');
-  assert.equal(await isLanded(path, 'main', 'origin'), true);
+  expect(await isLanded(path, 'main', 'origin')).toBe(true);
   await commit(path, 'e.txt');
-  assert.equal(await isLanded(path, 'main', 'origin'), false);
+  expect(await isLanded(path, 'main', 'origin')).toBe(false);
 });
 
 test('the worker fetches the base and tells a commit pushed from elsewhere from one the base lacks', async () => {
   const { path, other } = await branch();
   const sha = await git(path, 'rev-parse', 'HEAD');
-  assert.equal(await isOnBase(path, 'main', 'origin', sha), false);
+  expect(await isOnBase(path, 'main', 'origin', sha)).toBe(false);
   await git(path, 'push', '-q', other, 'HEAD:refs/heads/landed');
   await git(other, 'push', '-q', 'origin', 'landed:main');
-  assert.equal(await isOnBase(path, 'main', 'origin', sha), true);
+  expect(await isOnBase(path, 'main', 'origin', sha)).toBe(true);
 });

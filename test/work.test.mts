@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { clones, git } from './clones.mts';
 import { changes, harness, ISSUE, roles } from './harness.mts';
@@ -10,17 +9,17 @@ import { useGit, writeFiles } from './real-git.mts';
 test('the worker implements, reviews and finishes a clean issue', async (t) => {
   const target = await harness(t);
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.reason, undefined);
-  assert.equal(report.reviewRounds, 1);
-  assert.equal(report.ciFixes, 0);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.ok(target.pushed.some(({ head }) => head === '1'));
-  assert.deepEqual(target.landed, ['2']);
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(await target.state(), undefined);
-  assert.deepEqual(target.deleted, ['7']);
-  assert.match(target.comments[1]!, /Review: approved/);
+  expect(report.outcome).toBe('done');
+  expect(report.reason).toBe(undefined);
+  expect(report.reviewRounds).toBe(1);
+  expect(report.ciFixes).toBe(0);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.pushed.some(({ head }) => head === '1')).toBeTruthy();
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.closed).toStrictEqual([7]);
+  expect(await target.state()).toBe(undefined);
+  expect(target.deleted).toStrictEqual(['7']);
+  expect(target.comments[1]!).toMatch(/Review: approved/);
 });
 
 test('a user with several issues at once gets their worktrees made one at a time', async (t) => {
@@ -40,26 +39,26 @@ test('a user with several issues at once gets their worktrees made one at a time
     processIssue(target.context, ISSUE),
     processIssue(target.context, { ...ISSUE, number: 8 }),
   ]);
-  assert.deepEqual(target.branches.toSorted(), ['7', '8']);
-  assert.equal(most, 1);
+  expect(target.branches.toSorted()).toStrictEqual(['7', '8']);
+  expect(most).toBe(1);
 });
 
 test('the worker logs a base that stays behind', async (t) => {
   const target = await harness(t, { baseUpdated: false });
   await target.run();
-  assert.equal(target.context.recorder.summary().counts['base.behind'], 1);
+  expect(target.context.recorder.summary().counts['base.behind']).toBe(1);
 });
 
 test('the worker logs no base.behind event when it fast-forwards the base', async (t) => {
   const target = await harness(t);
   await target.run();
-  assert.equal(target.context.recorder.summary().counts['base.behind'], undefined);
+  expect(target.context.recorder.summary().counts['base.behind']).toBe(undefined);
 });
 
 test('the worker puts the status labels on the issue alone', async (t) => {
   const target = await harness(t);
   await target.run();
-  assert.deepEqual(target.labels, [
+  expect(target.labels).toStrictEqual([
     { number: 7, label: 'status:in-progress' },
     { number: 7, label: 'status:in-review' },
     { number: 7, label: 'status:done' },
@@ -69,23 +68,23 @@ test('the worker puts the status labels on the issue alone', async (t) => {
 test('the worker reports an error and hands the issue over when a step throws', async (t) => {
   const target = await harness(t, { fail: 'pushToBase' });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /the port broke/);
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.equal((await target.state())?.phase, 'approved');
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/the port broke/);
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect((await target.state())?.phase).toBe('approved');
 });
 
 test('the worker starts the worktree of a new issue from the base branch', async (t) => {
   const target = await harness(t);
   await target.run();
-  assert.deepEqual(target.starts, [true]);
+  expect(target.starts).toStrictEqual([true]);
 });
 
 test('an implementer that leaves only its own commit gets a hand-over without a push', async (t) => {
   const target = await harness(t, { commits: [false], selfCommit: 'implementer' });
-  assert.equal((await target.run()).outcome, 'needs-human');
-  assert.deepEqual(target.pushed, []);
-  assert.deepEqual(target.landed, []);
+  expect((await target.run()).outcome).toBe('needs-human');
+  expect(target.pushed).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
 });
 
 for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
@@ -118,15 +117,15 @@ for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
       status = await git(worktree, 'status', '--porcelain');
       return result;
     };
-    assert.equal((await target.run()).outcome, 'needs-human');
-    assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-    assert.ok(target.comments.at(-1)?.includes(`The ${role} changed HEAD`));
-    assert.equal(target.pushed.length, pushes);
-    assert.deepEqual(target.landed, []);
-    assert.equal(await git(worktree, 'rev-parse', 'HEAD'), head);
-    assert.equal(await git(worktree, 'status', '--porcelain'), status);
-    assert.equal(await git(worktree, 'show', ':agent.txt'), 'staged');
-    assert.equal(await readFile(join(worktree, 'agent.txt'), 'utf8'), 'unstaged\n');
-    assert.equal(await readFile(join(worktree, 'untracked.txt'), 'utf8'), 'untracked\n');
+    expect((await target.run()).outcome).toBe('needs-human');
+    expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+    expect(target.comments.at(-1)?.includes(`The ${role} changed HEAD`)).toBeTruthy();
+    expect(target.pushed.length).toBe(pushes);
+    expect(target.landed).toStrictEqual([]);
+    expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(head);
+    expect(await git(worktree, 'status', '--porcelain')).toBe(status);
+    expect(await git(worktree, 'show', ':agent.txt')).toBe('staged');
+    expect(await readFile(join(worktree, 'agent.txt'), 'utf8')).toBe('unstaged\n');
+    expect(await readFile(join(worktree, 'untracked.txt'), 'utf8')).toBe('untracked\n');
   });
 }

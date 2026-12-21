@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -40,7 +39,7 @@ test('a user who resumes an issue in review after setup commits a fixture gets o
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const firstReport = await first.run();
-  assert.equal(firstReport.outcome, 'stopped');
+  expect(firstReport.outcome).toBe('stopped');
   const second = await harness(t, {
     root: repo.root,
     saved: (await first.state())!,
@@ -50,9 +49,9 @@ test('a user who resumes an issue in review after setup commits a fixture gets o
   useGit(second, async () => undefined);
   Object.assign(second.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const secondReport = await second.run();
-  assert.equal(secondReport.outcome, 'done', secondReport.reason);
+  expect(secondReport.outcome, secondReport.reason).toBe('done');
   const names = await landedNames(other);
-  assert.equal(names.includes('fixture.txt'), false, `landed: ${names.join(',')}`);
+  expect(names.includes('fixture.txt'), `landed: ${names.join(',')}`).toBe(false);
 });
 
 test('a worker whose first setup commits a fixture on a fresh issue lands the fixture with the issue change', async (t) => {
@@ -76,7 +75,7 @@ test('a worker whose first setup commits a fixture on a fresh issue lands the fi
   useGit(target, async () => undefined);
   Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const report = await target.run();
-  assert.equal(report.outcome, 'done', report.reason);
+  expect(report.outcome, report.reason).toBe('done');
   const names = await landedNames(other);
-  assert.equal(names.includes('fixture.txt'), true, `landed: ${names.join(',')}`);
+  expect(names.includes('fixture.txt'), `landed: ${names.join(',')}`).toBe(true);
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { HARNESS_COMMANDS, harness } from './harness.mts';
@@ -42,9 +41,9 @@ test('the worker lands an approved change with commit hooks using the merged bas
     return runAgent(recorder, request);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'done', report.reason);
-  assert.ok((await landedNames(other)).includes('implementer.txt'));
-  assert.equal(await readFile(join(hooks, 'version-seen'), 'utf8'), '2\n');
+  expect(report.outcome, report.reason).toBe('done');
+  expect((await landedNames(other)).includes('implementer.txt')).toBeTruthy();
+  expect(await readFile(join(hooks, 'version-seen'), 'utf8')).toBe('2\n');
 });
 
 test('the worker lands a resolved conflict when the base upgrades a dependency used by its commit hook', async (t) => {
@@ -77,7 +76,7 @@ test('the worker lands a resolved conflict when the base upgrades a dependency u
   };
 
   const report = await target.run();
-  assert.equal(report.outcome, 'done', report.reason);
+  expect(report.outcome, report.reason).toBe('done');
   await landedNames(other);
-  assert.equal(await git(other, 'show', 'origin/main:a.txt'), 'base and issue');
+  expect(await git(other, 'show', 'origin/main:a.txt')).toBe('base and issue');
 });

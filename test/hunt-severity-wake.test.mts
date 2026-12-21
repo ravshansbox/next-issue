@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { syncBuiltinESMExports } from 'node:module';
-import { test } from 'node:test';
+import { expect, test, vi } from 'vitest';
 import timers from 'node:timers/promises';
 import { givenStartFlags, parseArgs } from '../src/shared/args.mts';
 import { minutesToMs } from '../src/shared/durations.mts';
@@ -23,24 +22,22 @@ for (const [command, lowerSeverity] of [
   test(`a user who runs ${command} during hunter back-off sees a new hunt at low and a one-minute wait`, async (t) => {
     const target = await harness(t);
     const realDelay = timers.setTimeout;
-    const delay = t.mock.method(
-      timers,
-      'setTimeout',
-      (...parameters: Parameters<typeof realDelay>) => {
-        const [milliseconds, value] = parameters;
-        if (milliseconds !== minutesToMs(1)) {
-          return realDelay(...parameters);
-        }
-        restoreDelay();
-        return Promise.resolve(value);
-      },
-    );
+    const delay = vi.spyOn(timers, 'setTimeout').mockImplementation(((
+      ...parameters: Parameters<typeof realDelay>
+    ) => {
+      const [milliseconds, value] = parameters;
+      if (milliseconds !== minutesToMs(1)) {
+        return realDelay(...parameters);
+      }
+      restoreDelay();
+      return Promise.resolve(value);
+    }) as never);
     const restoreDelay = () => {
-      delay.mock.restore();
+      delay.mockRestore();
       syncBuiltinESMExports();
     };
     syncBuiltinESMExports();
-    t.after(restoreDelay);
+    t.onTestFinished(restoreDelay);
     const run = newRun({ ...startProgress(true), watching: true, huntSeverity: 'medium' });
     const controls = runControls(run, (next) => {
       run.progress = next;
@@ -53,7 +50,7 @@ for (const [command, lowerSeverity] of [
       controls,
       async () => undefined,
     );
-    t.after(async () => {
+    t.onTestFinished(async () => {
       requestStop(run, 'issue');
       await result;
     });
@@ -61,12 +58,12 @@ for (const [command, lowerSeverity] of [
     const waits = () =>
       target.events.filter((record) => record.kind === 'hunt.wait').map((record) => record.minutes);
     await until(() => waits().length === 2, 'the second hunter wait');
-    assert.deepEqual(waits(), [1, 2]);
-    assert.equal(target.prompts.length, 1);
+    expect(waits()).toStrictEqual([1, 2]);
+    expect(target.prompts.length).toBe(1);
     lowerSeverity(run);
     await until(() => waits().length === 3, 'the hunt at the new severity');
-    assert.equal(target.prompts.length, 2);
-    assert.match(target.prompts[1]!.prompt, /File high, medium and low findings\./);
-    assert.deepEqual(waits(), [1, 2, 1]);
+    expect(target.prompts.length).toBe(2);
+    expect(target.prompts[1]!.prompt).toMatch(/File high, medium and low findings\./);
+    expect(waits()).toStrictEqual([1, 2, 1]);
   });
 }

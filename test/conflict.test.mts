@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Config } from '../src/shared/config.mts';
 import { commitAll, HookError } from '../src/shared/git-commit.mts';
@@ -24,62 +23,59 @@ import { type Harness, harness, ISSUE, roles } from './harness.mts';
 test('a user whose base branch moved without a conflict gets the base merged with no agent and no check fix spent', async (t) => {
   const target = await harness(t, { merges: [[]] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 0);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.match(target.messages.at(-1)!, /^fix: work on #7 \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(0);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.messages.at(-1)!).toMatch(/^fix: work on #7 \(#7\)$/);
 });
 
 test('a user whose base branch moved without a conflict gets no conflicts logged', async (t) => {
   const target = await harness(t, { merges: [[]] });
   await target.run();
-  assert.equal(
-    target.events.some((record) => record.kind === 'rebase.conflicts'),
-    false,
-  );
+  expect(target.events.some((record) => record.kind === 'rebase.conflicts')).toBe(false);
 });
 
 test('a user whose change conflicts with the base branch gets the fixer to resolve it from the check budget, and the change landed', async (t) => {
   const target = await harness(t, { merges: [['src/a.ts', 'README.md']] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer']);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /src\/a\.ts\nREADME\.md/);
-  assert.match(fixer, /conflict markers/);
-  assert.equal(target.landed.length, 1);
+  expect(fixer).toMatch(/src\/a\.ts\nREADME\.md/);
+  expect(fixer).toMatch(/conflict markers/);
+  expect(target.landed.length).toBe(1);
 });
 
 test('a user whose change conflicts with the base branch after the check budget is used up gets the issue handed over with nothing landed', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 0 }, merges: [['src/a.ts']] });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-  assert.deepEqual(target.mergeAborts, ['1']);
-  assert.deepEqual(target.landed, []);
-  assert.match(target.comments.at(-1)!, /conflicts with main, and the limit of 0 check fixes/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('merge conflict');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.mergeAborts).toStrictEqual(['1']);
+  expect(target.landed).toStrictEqual([]);
+  expect(target.comments.at(-1)!).toMatch(/conflicts with main, and the limit of 0 check fixes/);
 });
 
 test('a user whose fixer leaves the conflict unresolved gets the issue handed over and the merge undone', async (t) => {
   const target = await harness(t, { merges: [['src/a.ts']], mergeResolved: false });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(target.mergeAborts, ['1']);
-  assert.deepEqual(target.landed, []);
-  assert.match(target.comments.at(-1)!, /left the conflict with main unresolved/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('merge conflict');
+  expect(report.ciFixes).toBe(1);
+  expect(target.mergeAborts).toStrictEqual(['1']);
+  expect(target.landed).toStrictEqual([]);
+  expect(target.comments.at(-1)!).toMatch(/left the conflict with main unresolved/);
 });
 
 test('a user whose fixer fails while it resolves a conflict gets the merge undone and the check fix counted', async (t) => {
   const target = await harness(t, { merges: [['src/a.ts']], fixerThrows: true });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /the fixer timed out/);
-  assert.deepEqual(target.mergeAborts, ['1']);
-  assert.equal((await target.state())?.ciFixes, 1);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/the fixer timed out/);
+  expect(target.mergeAborts).toStrictEqual(['1']);
+  expect((await target.state())?.ciFixes).toBe(1);
 });
 
 test('a user whose resolved merge fails a commit hook gets the hook output to the fixer and the change landed with its own subject', async (t) => {
@@ -89,11 +85,11 @@ test('a user whose resolved merge fails a commit hook gets the hook output to th
     fixerText: ['', 'commit: chore: merge the base'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages[1]!, /^chore: merge origin\/main \(#7\)$/);
-  assert.match(target.messages[2]!, /^chore: merge the base \(#7\)$/);
-  assert.match(target.messages.at(-1)!, /^fix: work on #7 \(#7\)$/);
-  assert.match(target.prompts.at(-1)!.prompt, /commitlint: subject may not be empty/);
+  expect(report.outcome).toBe('done');
+  expect(target.messages[1]!).toMatch(/^chore: merge origin\/main \(#7\)$/);
+  expect(target.messages[2]!).toMatch(/^chore: merge the base \(#7\)$/);
+  expect(target.messages.at(-1)!).toMatch(/^fix: work on #7 \(#7\)$/);
+  expect(target.prompts.at(-1)!.prompt).toMatch(/commitlint: subject may not be empty/);
 });
 
 test('a user who resumes an issue whose squash failed after a merge of the base gets the change landed with its own subject', async (t) => {
@@ -102,9 +98,9 @@ test('a user who resumes an issue whose squash failed after a merge of the base 
     throw new HookError('commitlint: subject may not be empty');
   };
   const report = await failed.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(failed.messages.at(-1)!, /^chore: merge origin\/main \(#7\)$/);
-  assert.equal((await failed.state())?.title, 'fix: work on #7');
+  expect(report.outcome).toBe('error');
+  expect(failed.messages.at(-1)!).toMatch(/^chore: merge origin\/main \(#7\)$/);
+  expect((await failed.state())?.title).toBe('fix: work on #7');
   const body = failed.issueNotes.at(-1)!.body;
   const answered = await harness(t, {
     issue: { ...ISSUE, labels: ['status:needs-human'] },
@@ -116,8 +112,8 @@ test('a user who resumes an issue whose squash failed after a merge of the base 
     writers: ['owner', 'bot'],
   });
   const resumed = await answered.run();
-  assert.equal(resumed.outcome, 'done');
-  assert.match(answered.messages.at(-1)!, /^fix: work on #7 \(#7\)$/);
+  expect(resumed.outcome).toBe('done');
+  expect(answered.messages.at(-1)!).toMatch(/^fix: work on #7 \(#7\)$/);
 });
 
 type Fixer = (worktree: string) => Promise<unknown>;
@@ -206,11 +202,11 @@ test('a conflict fixer that commits the merge gets a hand-over with the merge co
   });
   const report = await target.run();
   const before = await git(base, 'rev-parse', 'HEAD');
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'agent changed HEAD');
-  assert.equal(await revision(worktree), head);
-  assert.equal(target.pushed.length, 1);
-  assert.equal(await remoteMain(base), before);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('agent changed HEAD');
+  expect(await revision(worktree)).toBe(head);
+  expect(target.pushed.length).toBe(1);
+  expect(await remoteMain(base)).toBe(before);
 });
 
 test('a user whose base branch moves while the fixer resolves a conflict gets the change landed on top of the moved base with its changes kept', async (t) => {
@@ -223,12 +219,12 @@ test('a user whose base branch moves while the fixer resolves a conflict gets th
   });
   const report = await target.run();
   const moved = await git(base, 'rev-parse', 'HEAD');
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
   const landed = await remoteMain(base);
-  assert.equal(await git(base, 'rev-parse', `${landed}^`), moved);
-  assert.equal(await git(base, 'show', `${landed}:d.txt`), 'd.txt');
-  assert.equal(await git(base, 'show', `${landed}:a.txt`), 'branch and base');
+  expect(await git(base, 'rev-parse', `${landed}^`)).toBe(moved);
+  expect(await git(base, 'show', `${landed}:d.txt`)).toBe('d.txt');
+  expect(await git(base, 'show', `${landed}:a.txt`)).toBe('branch and base');
 });
 
 test('a user who stops now while the fixer resolves a conflict of an approved change gets it landed by the next run with no new review', async (t) => {
@@ -240,7 +236,7 @@ test('a user who stops now while the fixer resolves a conflict of an approved ch
     throw new Error('The run stopped.');
   });
   stopped = target;
-  assert.equal((await target.run()).outcome, 'stopped');
+  expect((await target.run()).outcome).toBe('stopped');
   const resumed = await harness(t, { root: target.context.repo.root });
   const { ports } = resumed.context;
   const fake = ports.runAgent;
@@ -252,10 +248,10 @@ test('a user who stops now while the fixer resolves a conflict of an approved ch
     },
   });
   const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(resumed), ['fixer']);
-  assert.equal(await git(base, 'show', `${await remoteMain(base)}:a.txt`), 'branch and base');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
+  expect(roles(resumed)).toStrictEqual(['fixer']);
+  expect(await git(base, 'show', `${await remoteMain(base)}:a.txt`)).toBe('branch and base');
 });
 
 test('a user who stops now while the fixer resolves a conflict with the last check fix gets the check fix back, and the next run resolves the conflict and lands the change', async (t) => {
@@ -271,8 +267,8 @@ test('a user who stops now while the fixer resolves a conflict with the last che
     config,
   );
   stopped = target;
-  assert.equal((await target.run()).outcome, 'stopped');
-  assert.equal((await target.state())?.ciFixes, 0);
+  expect((await target.run()).outcome).toBe('stopped');
+  expect((await target.state())?.ciFixes).toBe(0);
   const resumed = await harness(t, { root: target.context.repo.root, config });
   const { ports } = resumed.context;
   const fake = ports.runAgent;
@@ -285,11 +281,11 @@ test('a user who stops now while the fixer resolves a conflict with the last che
     },
   });
   const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(roles(resumed), ['fixer']);
-  assert.equal(await git(base, 'show', `${await remoteMain(base)}:a.txt`), 'branch and base');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(resumed)).toStrictEqual(['fixer']);
+  expect(await git(base, 'show', `${await remoteMain(base)}:a.txt`)).toBe('branch and base');
 });
 
 const MARKERLESS: Array<[string, Conflict, string]> = [
@@ -333,22 +329,20 @@ for (const [who, conflict, file] of MARKERLESS) {
     );
     const report = await target.run();
     const before = await git(base, 'rev-parse', 'HEAD');
-    assert.equal(report.outcome, 'needs-human');
-    assert.equal(report.reason, 'merge conflict');
-    assert.deepEqual(roles(target), ['implementer', 'reviewer']);
-    assert.equal(await remoteMain(base), before);
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe('merge conflict');
+    expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+    expect(await remoteMain(base)).toBe(before);
     const root = target.context.repo.root;
-    assert.equal(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH), undefined);
-    assert.equal(
-      (await git(root, 'rev-list', '--parents', '-1', ISSUE_BRANCH)).split(' ').length,
+    expect(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH)).toBe(undefined);
+    expect((await git(root, 'rev-list', '--parents', '-1', ISSUE_BRANCH)).split(' ').length).toBe(
       2,
     );
-    assert.equal(
+    expect(
       await git(root, 'merge-base', '--is-ancestor', before, ISSUE_BRANCH).catch(() => 'not held'),
-      'not held',
-    );
-    assert.match(target.comments.at(-1)!, /no conflict marker/);
-    assert.ok(target.comments.at(-1)?.includes(file));
+    ).toBe('not held');
+    expect(target.comments.at(-1)!).toMatch(/no conflict marker/);
+    expect(target.comments.at(-1)?.includes(file)).toBeTruthy();
   });
 }
 
@@ -370,15 +364,15 @@ test('a user whose change conflicts with the base in a text file with a non-ASCI
     },
   );
   const report = await target.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
   const fix = target.events.find((record) => record.kind === 'fix.start');
-  assert.equal(fix?.cause, 'conflict');
+  expect(fix?.cause).toBe('conflict');
   const conflicts = target.events.find((record) => record.kind === 'rebase.conflicts');
-  assert.deepEqual(conflicts?.files, [file]);
+  expect(conflicts?.files).toStrictEqual([file]);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.ok(fixer.includes(file));
-  assert.equal(await git(base, 'show', `${await remoteMain(base)}:${file}`), 'branch and base');
+  expect(fixer.includes(file)).toBeTruthy();
+  expect(await git(base, 'show', `${await remoteMain(base)}:${file}`)).toBe('branch and base');
 });
 
 test('a user whose base deletes a file with a non-ASCII name that the branch changes gets the issue handed over with the file named by its real name', async (t) => {
@@ -389,12 +383,12 @@ test('a user whose base deletes a file with a non-ASCII name that the branch cha
     base: (other) => rm(join(other, file)),
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'merge conflict');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('merge conflict');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
   const comment = target.comments.at(-1)!;
-  assert.match(comment, /no conflict marker.*café\.txt/s);
-  assert.doesNotMatch(comment, /\\303/);
+  expect(comment).toMatch(/no conflict marker.*café\.txt/s);
+  expect(comment).not.toMatch(/\\303/);
 });
 
 test('a user whose fixer checks out another branch and then fails gets the merge undone on the issue branch and the other branch untouched', async (t) => {
@@ -421,9 +415,9 @@ test('a user whose fixer checks out another branch and then fails gets the merge
     return removeWorktree(repo, path);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(await git(target.context.repo.root, 'rev-parse', 'other'), otherHead);
-  assert.equal(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH), before);
-  assert.equal(removedOn, ISSUE_BRANCH);
-  assert.equal(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH), undefined);
+  expect(report.outcome).toBe('error');
+  expect(await git(target.context.repo.root, 'rev-parse', 'other')).toBe(otherHead);
+  expect(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH)).toBe(before);
+  expect(removedOn).toBe(ISSUE_BRANCH);
+  expect(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH)).toBe(undefined);
 });

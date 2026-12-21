@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { BranchConflict } from '../src/worker/git-land.mts';
 import { harness } from './harness.mts';
@@ -29,14 +28,13 @@ test('a user who reverts a landed change on the base by hand before its checks f
     return waitForCiChecks(...args);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(await remoteMain(other), revertedByHand);
+  expect(report.outcome).toBe('needs-human');
+  expect(await remoteMain(other)).toBe(revertedByHand);
   const comment = target.comments.at(-1) ?? '';
-  assert.match(
-    comment,
+  expect(comment).toMatch(
     /The change is already reverted on main, so the harness pushed no revert\./,
   );
-  assert.doesNotMatch(comment, /revert of the change on main failed/);
+  expect(comment).not.toMatch(/revert of the change on main failed/);
 });
 
 test('a user whose landed change is already reverted on the base and whose branch conflicts with the reapply gets the conflict named in the hand-over, with the change restored and no halt saved', async (t) => {
@@ -48,18 +46,17 @@ test('a user whose landed change is already reverted on the base and whose branc
     throw new BranchConflict(['a.txt']);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
+  expect(report.outcome).toBe('needs-human');
   const comment = target.comments.at(-1) ?? '';
-  assert.match(
-    comment,
+  expect(comment).toMatch(
     /The change is already reverted on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\. The unlanded work stays on branch 7 for a person to recover\./,
   );
-  assert.doesNotMatch(comment, /landed commits stay on main/);
-  assert.doesNotMatch(comment, /The run halts/);
+  expect(comment).not.toMatch(/landed commits stay on main/);
+  expect(comment).not.toMatch(/The run halts/);
   const saved = await target.state();
-  assert.equal(saved?.halted, undefined);
-  assert.equal(saved?.reverting, undefined);
-  assert.equal(saved?.reverted, undefined);
-  assert.equal(saved?.landed, undefined);
-  assert.equal(saved?.phase, 'review');
+  expect(saved?.halted).toBe(undefined);
+  expect(saved?.reverting).toBe(undefined);
+  expect(saved?.reverted).toBe(undefined);
+  expect(saved?.landed).toBe(undefined);
+  expect(saved?.phase).toBe('review');
 });

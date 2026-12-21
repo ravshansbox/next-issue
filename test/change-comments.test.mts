@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { changes, type Harness, harness, ISSUE, APPROVE } from './harness.mts';
 
 function link(sha: string): string {
@@ -14,8 +13,8 @@ test('a user whose implementer commits gets a comment on the issue with the link
   const target = await harness(t, {
     implementerText: ['Done.\nsummary: Adds the --quiet flag.\ncommit: feat: add the flag'],
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(notesHeaded(target, 'Implementer: committed'), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(notesHeaded(target, 'Implementer: committed')).toStrictEqual([
     `### next-issue · Implementer: committed\n\n${link('1')}\n\nAdds the --quiet flag.`,
   ]);
 });
@@ -23,7 +22,7 @@ test('a user whose implementer commits gets a comment on the issue with the link
 test('a user whose implementer gives no summary still gets a comment on the issue with the linked commit only', async (t) => {
   const target = await harness(t);
   await target.run();
-  assert.deepEqual(notesHeaded(target, 'Implementer: committed'), [
+  expect(notesHeaded(target, 'Implementer: committed')).toStrictEqual([
     `### next-issue · Implementer: committed\n\n${link('1')}`,
   ]);
 });
@@ -34,8 +33,7 @@ test('a user whose implementer writes a long summary gets the summary cut in the
   });
   await target.run();
   const [note] = notesHeaded(target, 'Implementer: committed');
-  assert.equal(
-    note,
+  expect(note).toBe(
     `### next-issue · Implementer: committed\n\n${link('1')}\n\n${'a'.repeat(299)}…`,
   );
 });
@@ -45,12 +43,12 @@ test('a user whose fixer commits a fix for review findings gets a comment on the
     verdicts: [changes('Rename it.'), APPROVE],
     fixerText: 'summary: Renames the flag.\ncommit: fix: rename the flag',
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(notesHeaded(target, 'Fixer: fixed review'), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(notesHeaded(target, 'Fixer: fixed review')).toStrictEqual([
     `### next-issue · Fixer: fixed review\n\n${link('2')}\n\nRenames the flag.`,
   ]);
   const order = target.comments.map((body) => body.split('\n')[0]);
-  assert.deepEqual(order.slice(0, 4), [
+  expect(order.slice(0, 4)).toStrictEqual([
     '### next-issue · Implementer: committed',
     '### next-issue · Review: changes requested',
     '### next-issue · Fixer: fixed review',
@@ -63,8 +61,8 @@ test('a user whose fixer commits a fix for failed checks on the base gets a comm
     baseChecks: ['fail'],
     fixerText: 'summary: Fixes the broken test.\ncommit: fix: the test',
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(notesHeaded(target, 'Fixer: fixed checks'), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(notesHeaded(target, 'Fixer: fixed checks')).toStrictEqual([
     `### next-issue · Fixer: fixed checks\n\n${link('3')}\n\nFixes the broken test.`,
   ]);
 });
@@ -74,8 +72,8 @@ test('a user whose fixer commits a fix for failed local checks gets a comment on
     checkCodes: [0, 0, 1],
     fixerText: 'summary: Makes the test pass.\ncommit: fix: make the test pass',
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(notesHeaded(target, 'Fixer: fixed local checks'), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(notesHeaded(target, 'Fixer: fixed local checks')).toStrictEqual([
     `### next-issue · Fixer: fixed local checks\n\n${link('3')}\n\nMakes the test pass.`,
   ]);
 });
@@ -86,8 +84,8 @@ test('a user whose hook fixer commits gets a comment on the issue with the linke
     implementerText: ['summary: Adds the flag.\ncommit: feat: add the flag'],
     fixerText: 'summary: Drops the unused x.\ncommit: feat: add the flag',
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.comments.slice(0, 2), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.comments.slice(0, 2)).toStrictEqual([
     `### next-issue · Implementer: committed\n\n${link('1')}\n\nAdds the flag.`,
     `### next-issue · Fixer: fixed commit hook\n\n${link('1')}\n\nDrops the unused x.`,
   ]);
@@ -98,8 +96,8 @@ test('a user whose conflict fixer commits gets a comment on the issue with the l
     merges: [['src/a.ts']],
     fixerText: 'summary: Keeps both changes.\ncommit: chore: merge main',
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(notesHeaded(target, 'Fixer: resolved conflict'), [
+  expect((await target.run()).outcome).toBe('done');
+  expect(notesHeaded(target, 'Fixer: resolved conflict')).toStrictEqual([
     `### next-issue · Fixer: resolved conflict\n\n${link('2')}\n\nKeeps both changes.`,
   ]);
 });
@@ -117,14 +115,13 @@ test('a user whose change lands with passing checks gets a comment on the issue 
     }
     return commentOnIssue(repo, issue, body);
   };
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.landed, ['2', '4']);
-  assert.equal(
-    target.comments.at(-1),
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.landed).toStrictEqual(['2', '4']);
+  expect(target.comments.at(-1)).toBe(
     `### next-issue · Worker: landed\n\n- ${link('2')}\n- ${link('4')}`,
   );
-  assert.deepEqual(closedBefore, []);
-  assert.deepEqual(target.closed, [7]);
+  expect(closedBefore).toStrictEqual([]);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a user whose run stops before the landed comment is posted gets it posted once by the next run before the issue is closed', async (t) => {
@@ -137,12 +134,12 @@ test('a user whose run stops before the landed comment is posted gets it posted 
     }
     return commentOnIssue(repo, issue, body);
   };
-  assert.equal((await first.run()).outcome, 'stopped');
-  assert.deepEqual(notesHeaded(first, 'Worker: landed'), []);
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(notesHeaded(first, 'Worker: landed')).toStrictEqual([]);
   const target = await harness(t, { saved: await first.state(), issue: ISSUE });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.comments, [`### next-issue · Worker: landed\n\n- ${link('2')}`]);
-  assert.deepEqual(target.closed, [7]);
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.comments).toStrictEqual([`### next-issue · Worker: landed\n\n- ${link('2')}`]);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a user whose comment on a commit fails gets a logged event and the run goes on to land the change', async (t) => {
@@ -154,8 +151,8 @@ test('a user whose comment on a commit fails gets a logged event and the run goe
     }
     return commentOnIssue(repo, issue, body);
   };
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const failed = target.events.find((record) => record.kind === 'comment.fail');
-  assert.equal(failed?.error, 'gh: HTTP 502');
-  assert.deepEqual(target.landed, ['2']);
+  expect(failed?.error).toBe('gh: HTTP 502');
+  expect(target.landed).toStrictEqual(['2']);
 });

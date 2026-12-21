@@ -1,9 +1,8 @@
-import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type RunChildren,
@@ -83,22 +82,22 @@ test('a command that the worker runs gives its code, its output and its error ou
     NODE,
     script("process.stdout.write('out'); process.stderr.write('err'); process.exit(3)"),
   );
-  assert.equal(result.code, 3);
-  assert.equal(result.stdout, 'out');
-  assert.equal(result.stderr, 'err');
-  assert.equal(result.timedOut, false);
+  expect(result.code).toBe(3);
+  expect(result.stdout).toBe('out');
+  expect(result.stderr).toBe('err');
+  expect(result.timedOut).toBe(false);
 });
 
 test('a command that the worker runs gets the input the worker sends', async () => {
   const result = await run(NODE, script('process.stdin.pipe(process.stdout)'), { input: 'hello' });
-  assert.equal(result.stdout, 'hello');
-  assert.equal(result.code, 0);
+  expect(result.stdout).toBe('hello');
+  expect(result.code).toBe(0);
 });
 
 test('the worker kills a command that passes the time limit', async () => {
   const result = await run(NODE, script('setTimeout(() => {}, 10000)'), { timeoutMs: 100 });
-  assert.equal(result.timedOut, true);
-  assert.notEqual(result.code, 0);
+  expect(result.timedOut).toBe(true);
+  expect(result.code).not.toBe(0);
 });
 
 test('the worker settles a command that times out when the child never exits', async () => {
@@ -122,10 +121,10 @@ test('the worker settles a command that times out when the child never exits', a
     `process.stdout.write(JSON.stringify(result));`,
   ].join('\n');
   const outer = await run(NODE, ['--input-type=module', '-e', inner], { timeoutMs: 3000 });
-  assert.equal(outer.timedOut, false, outer.stderr);
+  expect(outer.timedOut, outer.stderr).toBe(false);
   const result = JSON.parse(outer.stdout);
-  assert.equal(result.timedOut, true);
-  assert.equal(result.code, 1);
+  expect(result.timedOut).toBe(true);
+  expect(result.code).toBe(1);
 });
 
 test('the worker keeps the default time limit of each of two commands that start together', async () => {
@@ -140,16 +139,16 @@ test('the worker keeps the default time limit of each of two commands that start
       return run(NODE, sleeper);
     }),
   ]);
-  assert.equal(short.timedOut, true);
-  assert.equal(long.timedOut, false);
-  assert.equal(long.code, 0);
+  expect(short.timedOut).toBe(true);
+  expect(long.timedOut).toBe(false);
+  expect(long.code).toBe(0);
 });
 
 test('the worker stops a command on the time limit even when a grandchild holds the output open', async () => {
   const started = Date.now();
   const result = await run('bash', ['-lc', 'sleep 30 & sleep 30'], { timeoutMs: 300 });
-  assert.equal(result.timedOut, true);
-  assert.ok(Date.now() - started < 10_000);
+  expect(result.timedOut).toBe(true);
+  expect(Date.now() - started < 10_000).toBeTruthy();
 });
 
 test('the worker settles a command that exits at once, leaving a background job on its output, with its own code and output', async () => {
@@ -157,11 +156,11 @@ test('the worker settles a command that exits at once, leaving a background job 
   const result = await run('bash', ['-c', 'echo out; echo err >&2; sleep 5 & exit 4'], {
     timeoutMs: 3000,
   });
-  assert.equal(result.timedOut, false);
-  assert.equal(result.code, 4);
-  assert.equal(result.stdout, 'out\n');
-  assert.equal(result.stderr, 'err\n');
-  assert.ok(Date.now() - started < 1500);
+  expect(result.timedOut).toBe(false);
+  expect(result.code).toBe(4);
+  expect(result.stdout).toBe('out\n');
+  expect(result.stderr).toBe('err\n');
+  expect(Date.now() - started < 1500).toBeTruthy();
 });
 
 test('the worker settles a command that exits at once, leaving a setsid process on its output, before the time limit', async () => {
@@ -169,10 +168,10 @@ test('the worker settles a command that exits at once, leaving a setsid process 
   const result = await run('bash', ['-c', 'echo out; setsid sleep 5 & exit 0'], {
     timeoutMs: 3000,
   });
-  assert.equal(result.timedOut, false);
-  assert.equal(result.code, 0);
-  assert.equal(result.stdout, 'out\n');
-  assert.ok(Date.now() - started < 1500);
+  expect(result.timedOut).toBe(false);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toBe('out\n');
+  expect(Date.now() - started < 1500).toBeTruthy();
 });
 
 test('a user who stops a run now after its command exits, leaving a setsid process on its output, sees the step end before the time limit', async () => {
@@ -184,10 +183,10 @@ test('a user who stops a run now after its command exits, leaving a setsid proce
   await sleep(50);
   stopRunChildren(children);
   const result = await running;
-  assert.equal(result.code, 0);
-  assert.equal(result.timedOut, false);
-  assert.equal(result.stdout, 'out\n');
-  assert.ok(Date.now() - started < 1500);
+  expect(result.code).toBe(0);
+  expect(result.timedOut).toBe(false);
+  expect(result.stdout).toBe('out\n');
+  expect(Date.now() - started < 1500).toBeTruthy();
 });
 
 const STOP_GRACE_MS = 1_000;
@@ -217,9 +216,9 @@ test(
       stopRunChildren(children, STOP_GRACE_MS);
       const result = await running;
       const elapsed = Date.now() - started;
-      assert.equal(result.stdout, 'INT\nTERM\n');
-      assert.equal(result.timedOut, false);
-      assert.ok(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`);
+      expect(result.stdout).toBe('INT\nTERM\n');
+      expect(result.timedOut).toBe(false);
+      expect(elapsed > 1_900 && elapsed < 3_000, `took ${elapsed} ms`).toBeTruthy();
     } finally {
       await rm(dir, { force: true, recursive: true });
     }
@@ -249,7 +248,7 @@ test(
       stopRunChildren(children, STOP_GRACE_MS);
       await running;
       await sleep(1_500);
-      assert.equal(await readFile(file, 'utf8').catch(() => 'none'), 'none');
+      expect(await readFile(file, 'utf8').catch(() => 'none')).toBe('none');
     } finally {
       await rm(dir, { force: true, recursive: true });
     }
@@ -263,10 +262,10 @@ test('the worker kills a grandchild that outlives its parent on the time limit',
     const result = await run('bash', ['-c', `sleep 30 & echo $! > ${file}; sleep 30`], {
       timeoutMs: 1000,
     });
-    assert.equal(result.timedOut, true);
+    expect(result.timedOut).toBe(true);
     const pid = Number((await readFile(file, 'utf8')).trim());
-    assert.ok(pid > 0);
-    assert.equal(await gone(pid), true);
+    expect(pid > 0).toBeTruthy();
+    expect(await gone(pid)).toBe(true);
   } finally {
     await rm(dir, { force: true, recursive: true });
   }
@@ -280,10 +279,10 @@ test('the worker kills a background process that a command leaves behind when it
       '-c',
       `sleep 30 >/dev/null 2>&1 & echo $! > ${file}; exit 0`,
     ]);
-    assert.equal(result.code, 0);
+    expect(result.code).toBe(0);
     const pid = Number((await readFile(file, 'utf8')).trim());
-    assert.ok(pid > 0);
-    assert.equal(await gone(pid), true);
+    expect(pid > 0).toBeTruthy();
+    expect(await gone(pid)).toBe(true);
   } finally {
     await rm(dir, { force: true, recursive: true });
   }
@@ -308,7 +307,7 @@ async function interrupted(t: TestContext): Promise<{
     `await run("bash", ["-lc", "echo $$ > ${file}; sleep 30"]);`,
   ].join('\n');
   const worker = spawn(NODE, ['--input-type=module', '-e', inner], { stdio: 'ignore' });
-  t.after(async () => {
+  t.onTestFinished(async () => {
     worker.kill('SIGKILL');
     await rm(dir, { force: true, recursive: true });
   });
@@ -321,27 +320,27 @@ async function interrupted(t: TestContext): Promise<{
 test('a user who interrupts the worker while a command runs kills the command, stops every agent and ends the worker', async (t) => {
   const { worker, pid, stopped } = await interrupted(t);
   worker.kill('SIGINT');
-  assert.deepEqual(await once(worker, 'exit'), [null, 'SIGINT']);
-  assert.equal(await gone(pid), true);
-  assert.equal(await stopped(), true);
+  expect(await once(worker, 'exit')).toStrictEqual([null, 'SIGINT']);
+  expect(await gone(pid)).toBe(true);
+  expect(await stopped()).toBe(true);
 });
 
 test('the worker keeps only the tail of a long command output', async () => {
   const result = await run(NODE, script("process.stdout.write('a'.repeat(100))"), {
     tailChars: 10,
   });
-  assert.equal(result.stdout, 'a'.repeat(10));
+  expect(result.stdout).toBe('a'.repeat(10));
 });
 
 test('the worker keeps only the tail of a long command error output', async () => {
   const result = await run(NODE, script("process.stderr.write('b'.repeat(100))"), {
     tailChars: 10,
   });
-  assert.equal(result.stderr, 'b'.repeat(10));
+  expect(result.stderr).toBe('b'.repeat(10));
 });
 
 test('the worker reports a command that does not exist', async () => {
-  await assert.rejects(run('next-issue-no-such-command', []), /ENOENT/);
+  await expect(run('next-issue-no-such-command', [])).rejects.toThrow(/ENOENT/);
 });
 
 test('the worker shows every command it runs to the observer', async () => {
@@ -353,36 +352,34 @@ test('the worker shows every command it runs to the observer', async () => {
   } finally {
     setCommandObserver(() => undefined);
   }
-  assert.equal(seen.length, 2);
-  assert.equal(seen[0]!.code, 0);
-  assert.equal(seen[0]!.stderr, '');
-  assert.equal(seen[0]!.timedOut, false);
-  assert.equal(seen[0]!.cwd, process.cwd());
-  assert.ok(seen[0]!.ms >= 0);
-  assert.equal(seen[1]!.code, 2);
-  assert.equal(seen[1]!.stderr, 'bad');
+  expect(seen.length).toBe(2);
+  expect(seen[0]!.code).toBe(0);
+  expect(seen[0]!.stderr).toBe('');
+  expect(seen[0]!.timedOut).toBe(false);
+  expect(seen[0]!.cwd).toBe(process.cwd());
+  expect(seen[0]!.ms >= 0).toBeTruthy();
+  expect(seen[1]!.code).toBe(2);
+  expect(seen[1]!.stderr).toBe('bad');
 });
 
 test('the worker gets the trimmed output of a command that must pass, and throws on a code that is not zero', async () => {
-  assert.equal(await must(NODE, script("process.stdout.write(' text \\n')")), 'text');
-  await assert.rejects(
-    must(NODE, script("process.stderr.write('why'); process.exit(4)")),
+  expect(await must(NODE, script("process.stdout.write(' text \\n')"))).toBe('text');
+  await expect(must(NODE, script("process.stderr.write('why'); process.exit(4)"))).rejects.toThrow(
     /failed with code 4: why/,
   );
 });
 
 test('the worker reports a command that must pass and passes the time limit', async () => {
-  await assert.rejects(
+  await expect(
     must(NODE, script('setTimeout(() => {}, 10000)'), { timeoutMs: 100 }),
-    /did not finish in time/,
-  );
+  ).rejects.toThrow(/did not finish in time/);
 });
 
 test('the worker shows the output of a command on the error stream when asked', async () => {
   const exec = new URL('../src/shared/exec.mts', import.meta.url).href;
   const inner = `import { run } from ${JSON.stringify(exec)}; await run(process.execPath, ["-e", "process.stdout.write('shown')"], { show: true });`;
   const result = await run(NODE, ['--input-type=module', '-e', inner]);
-  assert.equal(result.code, 0);
-  assert.equal(result.stdout, '');
-  assert.equal(result.stderr, 'shown');
+  expect(result.code).toBe(0);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toBe('shown');
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -47,18 +46,17 @@ case "$1 $2" in
 esac
 `,
   );
-  await assert.rejects(
+  await expect(
     runRepo(root, parseArgs(['start', '--watch', 'off']), {
       interrupts: { afterIssue: () => false, afterRound: () => false, sleep: async () => false },
       watching: onOff(false),
       output: () => undefined,
       onEvent,
     }),
-    failure,
-  );
+  ).rejects.toThrow(failure);
   const runs = join(root, '.next-issue', 'runs');
-  const log = (await readdir(runs)).find((name) => name.endsWith('.jsonl'));
-  assert.ok(log);
+  const log = (await readdir(runs)).find((name) => name.endsWith('.jsonl'))!;
+  expect(log).toBeTruthy();
   return (await readFile(join(runs, log), 'utf8'))
     .split('\n')
     .filter((line) => line !== '')
@@ -72,9 +70,9 @@ test('a user whose run fails before it reads any issue sees the run fail with it
     () => undefined,
     /not logged in/,
   );
-  const failure = records.find((record) => record.kind === 'run.fail');
-  assert.ok(failure);
-  assert.match(String(failure.error), /not logged in/);
+  const failure = records.find((record) => record.kind === 'run.fail')!;
+  expect(failure).toBeTruthy();
+  expect(String(failure.error)).toMatch(/not logged in/);
 });
 
 test('a user whose run an issue crashes sees the run fail with the crash error after the run end in the run log', async (t) => {
@@ -89,7 +87,7 @@ test('a user whose run an issue crashes sees the run fail with the crash error a
     /issue 2 crashed/,
   );
   const kinds = records.map((record) => record.kind);
-  assert.ok(kinds.indexOf('run.end') >= 0);
-  assert.ok(kinds.indexOf('run.fail') > kinds.indexOf('run.end'));
-  assert.equal(records.find((record) => record.kind === 'run.fail')?.error, 'issue 2 crashed');
+  expect(kinds.indexOf('run.end') >= 0).toBeTruthy();
+  expect(kinds.indexOf('run.fail') > kinds.indexOf('run.end')).toBeTruthy();
+  expect(records.find((record) => record.kind === 'run.fail')?.error).toBe('issue 2 crashed');
 });

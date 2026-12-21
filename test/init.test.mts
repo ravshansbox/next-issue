@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
@@ -58,38 +57,36 @@ async function assertInstalled(folder: string): Promise<void> {
     'create-issue/template.md',
     'answer-hand-over/SKILL.md',
   ]) {
-    assert.equal(
-      await readFile(join(folder, file), 'utf8'),
+    expect(await readFile(join(folder, file), 'utf8'), file).toBe(
       await readFile(join(SKILLS, file), 'utf8'),
-      file,
     );
   }
 }
 
 async function untouched(root: string, home: string): Promise<void> {
-  assert.deepEqual(await readdir(home), []);
-  assert.deepEqual((await readdir(root)).sort(), ['.claude', '.git', '.next-issue']);
-  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')), {
+  expect(await readdir(home)).toStrictEqual([]);
+  expect((await readdir(root)).sort()).toStrictEqual(['.claude', '.git', '.next-issue']);
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
     commands: COMMANDS,
   });
-  assert.doesNotMatch(await readFile(join(root, '.git/info/exclude'), 'utf8'), /\.next-issue\//);
+  expect(await readFile(join(root, '.git/info/exclude'), 'utf8')).not.toMatch(/\.next-issue\//);
 }
 
 test('a user who runs init gets the config file, the exclude lines and the skills in .claude/skills and .agents/skills of the main worktree, with output that names each, no scope question and nothing in their home', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  assert.doesNotMatch(stdout, /user\/project/);
-  assert.deepEqual(await readdir(home), []);
-  assert.match(stdout, /wrote .*\.next-issue\/config\.json\n/);
-  assert.match(stdout, /added \.next-issue\/ to .*info\/exclude/);
+  expect(stdout).not.toMatch(/user\/project/);
+  expect(await readdir(home)).toStrictEqual([]);
+  expect(stdout).toMatch(/wrote .*\.next-issue\/config\.json\n/);
+  expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
   for (const name of ['create-issue', 'answer-hand-over']) {
-    assert.match(stdout, new RegExp(`added \\.agents/skills/${name}/ to .*info/exclude`));
+    expect(stdout).toMatch(new RegExp(`added \\.agents/skills/${name}/ to .*info/exclude`));
   }
   for (const folder of [join(root, '.claude', 'skills'), join(root, '.agents', 'skills')]) {
     await assertInstalled(folder);
-    assert.match(stdout, new RegExp(`wrote ${join(folder, 'create-issue')}\n`));
-    assert.match(stdout, new RegExp(`wrote ${join(folder, 'answer-hand-over')}\n`));
+    expect(stdout).toMatch(new RegExp(`wrote ${join(folder, 'create-issue')}\n`));
+    expect(stdout).toMatch(new RegExp(`wrote ${join(folder, 'answer-hand-over')}\n`));
   }
 });
 
@@ -100,25 +97,25 @@ test('a user who runs init in a terminal is asked for setup, format, typecheck, 
   const asked = ['setup', 'format', 'typecheck', 'lint', 'test'].map((name) =>
     stdout.indexOf(`(${name})`),
   );
-  assert.ok(asked[0]! >= 0, stdout);
-  assert.deepEqual(
-    asked,
-    [...asked].sort((left, right) => left - right),
+  expect(asked[0]! >= 0, stdout).toBeTruthy();
+  expect(asked).toStrictEqual([...asked].sort((left, right) => left - right));
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands).toStrictEqual(
+    ANSWERED,
   );
-  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands, ANSWERED);
 });
 
 test('a user who gives an empty answer to a command question in init gets exit code 1, an error that names the command and the config file and info/exclude unchanged', async () => {
   const home = await tempDir();
   const root = await repository();
   await linkedWorktree(root);
-  await assert.rejects(
+  await expect(
     init(root, home, [], 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n'),
-    (error: { code: number; stderr: string }) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /typecheck/);
+  ).rejects.toThrow(
+    expect.toSatisfy((error: { code: number; stderr: string }) => {
+      expect(error.code).toBe(1);
+      expect(error.stderr).toMatch(/typecheck/);
       return true;
-    },
+    }),
   );
   await untouched(root, home);
 });
@@ -127,13 +124,12 @@ test('a user who runs init with no terminal gets exit code 1, an error that says
   const home = await tempDir();
   const root = await repository();
   await linkedWorktree(root);
-  await assert.rejects(
-    initWithoutTerminal(root, home, []),
-    (error: { code: number; stderr: string }) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /`init` needs a terminal to ask for the commands/);
+  await expect(initWithoutTerminal(root, home, [])).rejects.toThrow(
+    expect.toSatisfy((error: { code: number; stderr: string }) => {
+      expect(error.code).toBe(1);
+      expect(error.stderr).toMatch(/`init` needs a terminal to ask for the commands/);
       return true;
-    },
+    }),
   );
   await untouched(root, home);
 });
@@ -143,11 +139,10 @@ test('a user whose config file is not valid JSON runs init and gets the defaults
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": ');
   const { stdout } = await init(root, home, []);
-  assert.equal(
-    JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes,
+  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes).toBe(
     5,
   );
-  assert.match(stdout, new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
+  expect(stdout).toMatch(new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
   await assertInstalled(join(root, '.claude', 'skills'));
 });
 
@@ -158,7 +153,7 @@ test('a user who runs init in a linked worktree gets the skills in .claude/skill
   await init(linked, home, []);
   await assertInstalled(join(root, '.claude', 'skills'));
   await assertInstalled(join(root, '.agents', 'skills'));
-  assert.deepEqual(await readdir(home), []);
+  expect(await readdir(home)).toStrictEqual([]);
 });
 
 test('a user who runs init with a config file there already gets the defaults in it, sees wrote with its path and never kept, gets the skills and the exclude lines, and exit code 0', async () => {
@@ -166,25 +161,26 @@ test('a user who runs init with a config file there already gets the defaults in
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": 9 }\n');
   const { stdout } = await init(root, home, []);
-  assert.equal(
-    JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes,
+  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes).toBe(
     5,
   );
-  assert.match(stdout, new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
-  assert.doesNotMatch(stdout, /^kept .*config\.json/m);
-  assert.match(stdout, /added \.next-issue\/ to .*info\/exclude/);
+  expect(stdout).toMatch(new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
+  expect(stdout).not.toMatch(/^kept .*config\.json/m);
+  expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
   await assertInstalled(join(root, '.claude', 'skills'));
 });
 
 test('a user who runs init --force gets the unknown argument error, exit code 1 and the config file unchanged', async () => {
   const home = await tempDir();
   const root = await repository();
-  await assert.rejects(init(root, home, ['--force']), (error: { code: number; stderr: string }) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /Unknown argument: `--force`/);
-    return true;
-  });
-  assert.deepEqual(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')), {
+  await expect(init(root, home, ['--force'])).rejects.toThrow(
+    expect.toSatisfy((error: { code: number; stderr: string }) => {
+      expect(error.code).toBe(1);
+      expect(error.stderr).toMatch(/Unknown argument: `--force`/);
+      return true;
+    }),
+  );
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
     commands: COMMANDS,
   });
 });
@@ -202,19 +198,23 @@ test('a user who runs init over unmodified shipped copies from before the owners
   await writeFile(join(folder, 'mine', 'SKILL.md'), 'mine');
   const { stdout } = await init(root, home, []);
   await assertInstalled(folder);
-  assert.deepEqual((await readdir(join(folder, 'create-issue'))).sort(), [
+  expect((await readdir(join(folder, 'create-issue'))).sort()).toStrictEqual([
     OWNERSHIP_MARKER,
     'SKILL.md',
     'template.md',
   ]);
-  assert.deepEqual((await readdir(join(folder, 'answer-hand-over'))).sort(), [
+  expect((await readdir(join(folder, 'answer-hand-over'))).sort()).toStrictEqual([
     OWNERSHIP_MARKER,
     'SKILL.md',
   ]);
-  assert.match(stdout, new RegExp(`^wrote ${join(folder, 'create-issue')}$`, 'm'));
-  assert.match(stdout, new RegExp(`^wrote ${join(folder, 'answer-hand-over')}$`, 'm'));
-  assert.equal(await readFile(join(folder, 'mine', 'SKILL.md'), 'utf8'), 'mine');
-  assert.deepEqual((await readdir(folder)).sort(), ['answer-hand-over', 'create-issue', 'mine']);
+  expect(stdout).toMatch(new RegExp(`^wrote ${join(folder, 'create-issue')}$`, 'm'));
+  expect(stdout).toMatch(new RegExp(`^wrote ${join(folder, 'answer-hand-over')}$`, 'm'));
+  expect(await readFile(join(folder, 'mine', 'SKILL.md'), 'utf8')).toBe('mine');
+  expect((await readdir(folder)).sort()).toStrictEqual([
+    'answer-hand-over',
+    'create-issue',
+    'mine',
+  ]);
 });
 
 test('a user with custom create-issue and answer-hand-over skills whose descriptions mention next-issue who runs init keeps both folders unchanged in both folders of the user and project scopes, sees kept for each and exit code 0', async () => {
@@ -235,13 +235,13 @@ test('a user with custom create-issue and answer-hand-over skills whose descript
     }
     const { stdout } = await init(root, home, []);
     for (const [folder, skill] of skills) {
-      assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'notes.md']);
-      assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
-      assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'mine');
+      expect((await readdir(folder)).sort()).toStrictEqual(['SKILL.md', 'notes.md']);
+      expect(await readFile(join(folder, 'SKILL.md'), 'utf8')).toBe(skill);
+      expect(await readFile(join(folder, 'notes.md'), 'utf8')).toBe('mine');
       const reason =
         scope === 'user' ? 'edited or not a known next-issue copy' : 'not a next-issue skill';
-      assert.match(stdout, new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
-      assert.doesNotMatch(stdout, new RegExp(`wrote ${folder}`));
+      expect(stdout).toMatch(new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
+      expect(stdout).not.toMatch(new RegExp(`wrote ${folder}`));
     }
   }
 });
@@ -262,10 +262,10 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   await writeFile(join(home, '.claude', 'skills', 'mine', 'SKILL.md'), 'mine');
   const { stdout } = await init(root, home, []);
   for (const folder of removed) {
-    assert.match(stdout, new RegExp(`^removed ${folder}$`, 'm'));
+    expect(stdout).toMatch(new RegExp(`^removed ${folder}$`, 'm'));
   }
-  assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['mine']);
-  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), []);
+  expect(await readdir(join(home, '.claude', 'skills'))).toStrictEqual(['mine']);
+  expect(await readdir(join(home, '.agents', 'skills'))).toStrictEqual([]);
   await assertInstalled(join(root, '.claude', 'skills'));
   await assertInstalled(join(root, '.agents', 'skills'));
 });
@@ -280,7 +280,7 @@ test('a user who runs init keeps their customised user-wide skill', async () => 
   await writeFile(skill, customised);
 
   await init(root, home, []);
-  assert.equal(await readFile(skill, 'utf8'), customised);
+  expect(await readFile(skill, 'utf8')).toBe(customised);
 });
 
 test('a user who runs init when the skill copy fails part way keeps the skill installed before, has no half-written copy left and gets an error and exit code 1', async () => {
@@ -290,18 +290,16 @@ test('a user who runs init when the skill copy fails part way keeps the skill in
   const createIssue = join(folder, 'create-issue');
   await cp(join(SKILLS, 'create-issue'), createIssue, { recursive: true });
   await rm(join(createIssue, OWNERSHIP_MARKER), { force: true });
-  await assert.rejects(
-    initOnFullDisk(root, home, []),
-    (error: { code: number; stderr: string }) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /^ENOSPC/m);
+  await expect(initOnFullDisk(root, home, [])).rejects.toThrow(
+    expect.toSatisfy((error: { code: number; stderr: string }) => {
+      expect(error.code).toBe(1);
+      expect(error.stderr).toMatch(/^ENOSPC/m);
       return true;
-    },
+    }),
   );
-  assert.deepEqual(await readdir(folder), ['create-issue']);
-  assert.deepEqual((await readdir(createIssue)).sort(), ['SKILL.md', 'template.md']);
-  assert.equal(
-    await readFile(join(createIssue, 'SKILL.md'), 'utf8'),
+  expect(await readdir(folder)).toStrictEqual(['create-issue']);
+  expect((await readdir(createIssue)).sort()).toStrictEqual(['SKILL.md', 'template.md']);
+  expect(await readFile(join(createIssue, 'SKILL.md'), 'utf8')).toBe(
     await readFile(join(SKILLS, 'create-issue', 'SKILL.md'), 'utf8'),
   );
 });
@@ -310,11 +308,13 @@ test('a user who runs init in a terminal and closes stdin at the first command q
   const home = await tempDir();
   const root = await repository();
   await linkedWorktree(root);
-  await assert.rejects(init(root, home, [], ''), (error: { code: number; stderr: string }) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /stdin closed before an answer/);
-    return true;
-  });
+  await expect(init(root, home, [], '')).rejects.toThrow(
+    expect.toSatisfy((error: { code: number; stderr: string }) => {
+      expect(error.code).toBe(1);
+      expect(error.stderr).toMatch(/stdin closed before an answer/);
+      return true;
+    }),
+  );
   await untouched(root, home);
 });
 
@@ -324,8 +324,8 @@ test('a user who runs init with their own worktree .worktrees/42 keeps it on bra
   const { path, assertKept } = await personWorktree(root);
   const { stdout } = await init(root, home, []);
   await assertKept();
-  assert.doesNotMatch(stdout, /removed old worktree|could not remove/);
-  assert.ok(!stdout.includes(path));
+  expect(stdout).not.toMatch(/removed old worktree|could not remove/);
+  expect(!stdout.includes(path)).toBeTruthy();
 });
 
 async function packageRepository(fields: object, lockfiles: string[] = []): Promise<string> {
@@ -349,13 +349,15 @@ async function assertFailsUnwritten(
   input: string,
   error: RegExp,
 ): Promise<void> {
-  await assert.rejects(init(root, home, [], input), (failure: { code: number; stderr: string }) => {
-    assert.equal(failure.code, 1);
-    assert.match(failure.stderr, error);
-    return true;
-  });
-  assert.deepEqual(await writtenCommands(root), COMMANDS);
-  assert.deepEqual(await readdir(home), []);
+  await expect(init(root, home, [], input)).rejects.toThrow(
+    expect.toSatisfy((failure: { code: number; stderr: string }) => {
+      expect(failure.code).toBe(1);
+      expect(failure.stderr).toMatch(error);
+      return true;
+    }),
+  );
+  expect(await writtenCommands(root)).toStrictEqual(COMMANDS);
+  expect(await readdir(home)).toStrictEqual([]);
 }
 
 test('a user whose package.json names pnpm in packageManager and has the four scripts runs init, accepts every prefill with Enter and gets the pnpm commands in the config file', async () => {
@@ -364,10 +366,10 @@ test('a user whose package.json names pnpm in packageManager and has the four sc
     'package-lock.json',
   ]);
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
-  assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[pnpm\]/);
-  assert.match(stdout, /\(format\) \[pnpm run format\]/);
-  assert.match(stdout, /\(lint\) \[pnpm run lint\]/);
-  assert.deepEqual(await writtenCommands(root), {
+  expect(stdout).toMatch(/\(npm\/pnpm\/yarn\/bun\) \[pnpm\]/);
+  expect(stdout).toMatch(/\(format\) \[pnpm run format\]/);
+  expect(stdout).toMatch(/\(lint\) \[pnpm run lint\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
     setup: 'pnpm install',
     format: 'pnpm run format',
     typecheck: 'pnpm run typecheck',
@@ -387,8 +389,8 @@ test('a user with a single lockfile and no packageManager field runs init and se
     const home = await tempDir();
     const root = await packageRepository({ scripts: ALL_SCRIPTS }, [lockfile]);
     const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
-    assert.match(stdout, new RegExp(`\\(npm/pnpm/yarn/bun\\) \\[${manager}\\]`));
-    assert.deepEqual(await writtenCommands(root), {
+    expect(stdout).toMatch(new RegExp(`\\(npm/pnpm/yarn/bun\\) \\[${manager}\\]`));
+    expect(await writtenCommands(root)).toStrictEqual({
       setup: `${manager} install`,
       format: `${manager} run format`,
       typecheck: `${manager} run typecheck`,
@@ -402,8 +404,8 @@ test('a user with a package.json, no lockfile and no packageManager field runs i
   const home = await tempDir();
   const root = await packageRepository({ scripts: ALL_SCRIPTS });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
-  assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[npm\]/);
-  assert.equal(((await writtenCommands(root)) as { setup: string }).setup, 'npm install');
+  expect(stdout).toMatch(/\(npm\/pnpm\/yarn\/bun\) \[npm\]/);
+  expect(((await writtenCommands(root)) as { setup: string }).setup).toBe('npm install');
 });
 
 test('a user with package-lock.json and yarn.lock and no packageManager field runs init, sees both lockfiles named, gets no prefill and on an empty answer exit code 1 and nothing written', async () => {
@@ -412,18 +414,17 @@ test('a user with package-lock.json and yarn.lock and no packageManager field ru
     'package-lock.json',
     'yarn.lock',
   ]);
-  await assert.rejects(
-    init(root, home, [], '\n\n\n\n\n\n\n'),
-    (failure: { code: number; stdout: string; stderr: string }) => {
-      assert.equal(failure.code, 1);
-      assert.match(failure.stdout, /several lockfiles: package-lock\.json, yarn\.lock/);
-      assert.doesNotMatch(failure.stdout, /\(npm\/pnpm\/yarn\/bun\) \[/);
-      assert.match(failure.stderr, /answer npm, pnpm, yarn or bun/);
+  await expect(init(root, home, [], '\n\n\n\n\n\n\n')).rejects.toThrow(
+    expect.toSatisfy((failure: { code: number; stdout: string; stderr: string }) => {
+      expect(failure.code).toBe(1);
+      expect(failure.stdout).toMatch(/several lockfiles: package-lock\.json, yarn\.lock/);
+      expect(failure.stdout).not.toMatch(/\(npm\/pnpm\/yarn\/bun\) \[/);
+      expect(failure.stderr).toMatch(/answer npm, pnpm, yarn or bun/);
       return true;
-    },
+    }),
   );
-  assert.deepEqual(await writtenCommands(root), COMMANDS);
-  assert.deepEqual(await readdir(home), []);
+  expect(await writtenCommands(root)).toStrictEqual(COMMANDS);
+  expect(await readdir(home)).toStrictEqual([]);
 });
 
 test('a user who answers the package manager question with another name than npm, pnpm, yarn or bun gets exit code 1 and nothing written', async () => {
@@ -439,10 +440,10 @@ test('a user whose package.json has no typecheck script runs init and gets no ty
   });
   await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /typecheck/);
   const { stdout } = await init(root, home, [], '\n\n\ntsc --noEmit\n\n\n\n');
-  assert.match(stdout, /\(typecheck\): /);
-  assert.match(stdout, /\(format\) \[npm run format\]/);
-  assert.match(stdout, /\(lint\) \[npm run lint\]/);
-  assert.deepEqual(await writtenCommands(root), {
+  expect(stdout).toMatch(/\(typecheck\): /);
+  expect(stdout).toMatch(/\(format\) \[npm run format\]/);
+  expect(stdout).toMatch(/\(lint\) \[npm run lint\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
     setup: 'npm install',
     format: 'npm run format',
     typecheck: 'tsc --noEmit',
@@ -458,9 +459,9 @@ test('a user whose package.json has no format script runs init and gets no forma
   });
   await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /for format/);
   const { stdout } = await init(root, home, [], '\n\nprettier --write .\n\n\n\n\n');
-  assert.match(stdout, /\(format\): /);
-  assert.match(stdout, /\(typecheck\) \[npm run typecheck\]/);
-  assert.deepEqual(await writtenCommands(root), {
+  expect(stdout).toMatch(/\(format\): /);
+  expect(stdout).toMatch(/\(typecheck\) \[npm run typecheck\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
     setup: 'npm install',
     format: 'prettier --write .',
     typecheck: 'npm run typecheck',
@@ -481,7 +482,7 @@ test('a user who types an answer to a prefilled command question in init gets th
     [],
     '\nyarn install --immutable\nyarn prettier --write .\n\n\nyarn vitest\n\n',
   );
-  assert.deepEqual(await writtenCommands(root), {
+  expect(await writtenCommands(root)).toStrictEqual({
     setup: 'yarn install --immutable',
     format: 'yarn prettier --write .',
     typecheck: 'yarn run typecheck',
@@ -497,8 +498,8 @@ test('a user who accepts the testChanged prompt with Enter after overriding the 
     scripts: ALL_SCRIPTS,
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\nvitest run\n\n');
-  assert.match(stdout, /\(testChanged\) \[vitest run\]/);
-  assert.deepEqual(await writtenCommands(root), {
+  expect(stdout).toMatch(/\(testChanged\) \[vitest run\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
     setup: 'yarn install',
     format: 'yarn run format',
     typecheck: 'yarn run typecheck',
@@ -516,8 +517,8 @@ test('a user who enters a testChanged command in init gets it in commands withou
     [],
     `${Object.values(ANSWERED).join('\n')}\ncargo test --changed\n`,
   );
-  assert.match(stdout, /\(testChanged\) \[cargo test\]/);
-  assert.deepEqual(await writtenCommands(root), {
+  expect(stdout).toMatch(/\(testChanged\) \[cargo test\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
     ...ANSWERED,
     testChanged: 'cargo test --changed',
   });
@@ -527,7 +528,7 @@ test('a user with no root package.json runs init and is asked no package manager
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  assert.doesNotMatch(stdout, /npm\/pnpm\/yarn\/bun/);
-  assert.match(stdout, /\(testChanged\) \[cargo test\]/);
-  assert.deepEqual(await writtenCommands(root), ANSWERED);
+  expect(stdout).not.toMatch(/npm\/pnpm\/yarn\/bun/);
+  expect(stdout).toMatch(/\(testChanged\) \[cargo test\]/);
+  expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
 });

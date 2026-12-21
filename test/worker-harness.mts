@@ -1,9 +1,8 @@
-import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { type AddressInfo, createConnection } from 'node:net';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { expect, type TestContext } from 'vitest';
 import { WebSocket } from 'ws';
 import type { Args } from '../src/shared/args.mts';
 import type { ClientMessage, Launch, WorkerMessage } from '../src/shared/protocol.mts';
@@ -49,7 +48,9 @@ export async function connect(t: TestContext, socketPath: string): Promise<Clien
     socket.once('open', () => resolve());
     socket.once('error', reject);
   });
-  t.after(() => socket.terminate());
+  t.onTestFinished(async () => {
+    await socket.terminate();
+  });
   return {
     send: (value) => socket.send(JSON.stringify(value)),
     next: async (match) => {
@@ -126,16 +127,18 @@ export async function worker(
     socketPath: join(dir, 'w.sock'),
     lockPath: join(dir, 'w.lock'),
   };
-  const started = await startWorker({
+  const started = (await startWorker({
     ...paths,
     version,
     runRepo: fake.runRepo,
     versionCheck: versionCheck(0),
     ...(registry === undefined ? {} : { registry }),
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
   });
-  assert.ok(started);
-  t.after(() => started.close());
-  return { ...paths, dir, worker: started };
+  return { ...paths, dir, worker: started! };
 }
 
 export const runsOf = (value: WorkerMessage) => value.type === 'runs';
@@ -187,7 +190,7 @@ export async function fakeRegistry(
     }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => {
+  t.onTestFinished(() => {
     server.closeAllConnections();
     return new Promise<void>((resolve) => server.close(() => resolve()));
   });

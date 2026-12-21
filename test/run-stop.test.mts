@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import type { Interrupts } from '../src/worker/interrupt.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -65,8 +64,8 @@ esac
     ...(onEvent === undefined ? {} : { onEvent }),
   });
   const runs = join(root, '.next-issue', 'runs');
-  const log = (await readdir(runs)).find((name) => name.endsWith('.jsonl'));
-  assert.ok(log);
+  const log = (await readdir(runs)).find((name) => name.endsWith('.jsonl'))!;
+  expect(log).toBeTruthy();
   return (await readFile(join(runs, log), 'utf8'))
     .split('\n')
     .filter((line) => line !== '')
@@ -87,9 +86,9 @@ function stopDuringWait(): Interrupts {
 
 test('a person who stops a watch run while it waits between passes sees a run stop in its run log', async (t) => {
   const kinds = await runLogKinds(t, ['start', '--watch', 'on'], stopDuringWait());
-  assert.ok(kinds.includes('watch.wait'));
-  assert.ok(kinds.includes('run.stop'));
-  assert.ok(kinds.includes('run.end'));
+  expect(kinds.includes('watch.wait')).toBeTruthy();
+  expect(kinds.includes('run.stop')).toBeTruthy();
+  expect(kinds.includes('run.end')).toBeTruthy();
 });
 
 test('a person who stops a run before it fetches issues sees a run stop in its run log', async (t) => {
@@ -98,7 +97,7 @@ test('a person who stops a run before it fetches issues sees a run stop in its r
     afterRound: () => false,
     sleep: async () => false,
   });
-  assert.ok(kinds.includes('run.stop'));
+  expect(kinds.includes('run.stop')).toBeTruthy();
 });
 
 test('a worker client who turns watching off during a wait sees no run stop in the run log', async (t) => {
@@ -116,8 +115,8 @@ test('a worker client who turns watching off during a wait sees no run stop in t
     },
     watching,
   );
-  assert.ok(kinds.includes('run.end'));
-  assert.ok(!kinds.includes('run.stop'));
+  expect(kinds.includes('run.end')).toBeTruthy();
+  expect(!kinds.includes('run.stop')).toBeTruthy();
 });
 
 test('a user whose run ends on its own sees no run stop in its run log', async (t) => {
@@ -126,8 +125,8 @@ test('a user whose run ends on its own sees no run stop in its run log', async (
     afterRound: () => false,
     sleep: async () => false,
   });
-  assert.ok(kinds.includes('run.end'));
-  assert.ok(!kinds.includes('run.stop'));
+  expect(kinds.includes('run.end')).toBeTruthy();
+  expect(!kinds.includes('run.stop')).toBeTruthy();
 });
 
 function skippedIssues(lines: Fields[]): unknown[] {
@@ -165,9 +164,9 @@ test('a person who turns watching off on a run that stopped for an upgrade after
       },
     },
   );
-  assert.deepEqual(skippedIssues(lines).toSorted(), [1, 2, 3]);
-  assert.ok(lines.some((line) => line.kind === 'run.end'));
-  assert.ok(!lines.some((line) => line.kind === 'run.stop'));
+  expect(skippedIssues(lines).toSorted()).toStrictEqual([1, 2, 3]);
+  expect(lines.some((line) => line.kind === 'run.end')).toBeTruthy();
+  expect(!lines.some((line) => line.kind === 'run.stop')).toBeTruthy();
 });
 
 test('a person who stops a run that stopped for an upgrade after one of its issues ended and then turns watching off sees no more issues claimed and a run stop in its run log', async (t) => {
@@ -195,6 +194,6 @@ test('a person who stops a run that stopped for an upgrade after one of its issu
       },
     },
   );
-  assert.ok(!skippedIssues(lines).includes(3));
-  assert.ok(lines.some((line) => line.kind === 'run.stop'));
+  expect(!skippedIssues(lines).includes(3)).toBeTruthy();
+  expect(lines.some((line) => line.kind === 'run.stop')).toBeTruthy();
 });

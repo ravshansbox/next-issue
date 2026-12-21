@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { recordCommands } from '../src/worker/command-records.mts';
 import { run, withDefaultTimeout } from '../src/shared/exec.mts';
 import { git, succeeds } from '../src/shared/git.mts';
@@ -51,11 +50,11 @@ test('two runs of nested repositories each log only the commands they ran', asyn
       await run(NODE, ['-e', '"inner-none"']);
     }),
   ]);
-  assert.deepEqual(await commands(outerRecorder), [
+  expect(await commands(outerRecorder)).toStrictEqual([
     `${NODE} -e "outer-cwd"`,
     `${NODE} -e "outer-none"`,
   ]);
-  assert.deepEqual(await commands(innerRecorder), [
+  expect(await commands(innerRecorder)).toStrictEqual([
     `${NODE} -e "inner-cwd"`,
     `${NODE} -e "inner-none"`,
   ]);
@@ -63,46 +62,46 @@ test('two runs of nested repositories each log only the commands they ran', asyn
 
 test('the worker records a git probe that answers no as a command and shows no failed command', async () => {
   const { commands, console } = await recorded(async (root) => {
-    assert.equal(await succeeds(root, ['branch', '-D', 'missing']), false);
+    expect(await succeeds(root, ['branch', '-D', 'missing'])).toBe(false);
   });
-  assert.equal(commands.length, 1);
+  expect(commands.length).toBe(1);
   const [command] = commands;
-  assert.equal(command!.kind, 'command');
-  assert.equal(command!.cmd, 'git branch -D missing');
-  assert.equal(command!.code, 1);
-  assert.equal(typeof command!.ms, 'number');
-  assert.match(String(command!.stderr), /missing/);
-  assert.equal(console, '');
+  expect(command!.kind).toBe('command');
+  expect(command!.cmd).toBe('git branch -D missing');
+  expect(command!.code).toBe(1);
+  expect(typeof command!.ms).toBe('number');
+  expect(String(command!.stderr)).toMatch(/missing/);
+  expect(console).toBe('');
 });
 
 test('the worker records a git probe that times out as a failed command and shows it', async () => {
   const { commands, console } = await recorded(async (root) => {
     const probe = (): Promise<boolean> => succeeds(root, ['-c', 'alias.wait=!sleep 30', 'wait']);
-    assert.equal(await withDefaultTimeout(100, probe), false);
+    expect(await withDefaultTimeout(100, probe)).toBe(false);
   });
-  assert.equal(commands.length, 1);
-  assert.equal(commands[0]!.kind, 'command.fail');
-  assert.equal(commands[0]!.timedOut, true);
-  assert.match(console, /command\.fail cmd=git -c alias\.wait=!sleep 30 wait/);
+  expect(commands.length).toBe(1);
+  expect(commands[0]!.kind).toBe('command.fail');
+  expect(commands[0]!.timedOut).toBe(true);
+  expect(console).toMatch(/command\.fail cmd=git -c alias\.wait=!sleep 30 wait/);
 });
 
 test('the worker records a git probe that a signal kills as a failed command and shows it', async () => {
   const { commands, console } = await recorded(async (root) => {
-    assert.equal(await succeeds(root, ['-c', 'alias.die=!kill -9 $PPID', 'die']), false);
+    expect(await succeeds(root, ['-c', 'alias.die=!kill -9 $PPID', 'die'])).toBe(false);
   });
-  assert.equal(commands.length, 1);
-  assert.equal(commands[0]!.kind, 'command.fail');
-  assert.equal(commands[0]!.timedOut, undefined);
-  assert.match(console, /command\.fail cmd=git -c alias\.die=!kill -9 \$PPID die/);
+  expect(commands.length).toBe(1);
+  expect(commands[0]!.kind).toBe('command.fail');
+  expect(commands[0]!.timedOut).toBe(undefined);
+  expect(console).toMatch(/command\.fail cmd=git -c alias\.die=!kill -9 \$PPID die/);
 });
 
 test('the worker records a git command that fails outside a probe as a failed command and shows it', async () => {
   const { commands, console } = await recorded(async (root) => {
-    await assert.rejects(git(root, ['branch', '-D', 'missing']));
+    await expect(git(root, ['branch', '-D', 'missing'])).rejects.toThrow();
   });
-  assert.equal(commands.length, 1);
-  assert.equal(commands[0]!.kind, 'command.fail');
-  assert.equal(commands[0]!.code, 1);
-  assert.match(String(commands[0]!.stderr), /missing/);
-  assert.match(console, /command\.fail cmd=git branch -D missing code=1/);
+  expect(commands.length).toBe(1);
+  expect(commands[0]!.kind).toBe('command.fail');
+  expect(commands[0]!.code).toBe(1);
+  expect(String(commands[0]!.stderr)).toMatch(/missing/);
+  expect(console).toMatch(/command\.fail cmd=git branch -D missing code=1/);
 });

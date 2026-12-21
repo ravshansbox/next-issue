@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { APPROVE, changes, harness, ISSUE, type Plan } from './harness.mts';
 import { landedFiles, useGit, writeFiles } from './real-git.mts';
@@ -15,17 +14,16 @@ test('a user whose implementer finds the issue already done on the base and whos
     verdicts: [APPROVE],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(target.labels.at(-1)!.label, 'status:done');
-  assert.deepEqual(target.landed, []);
-  assert.equal(
-    target.issueNotes.at(-1)!.body,
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.at(-1)!.label).toBe('status:done');
+  expect(target.landed).toStrictEqual([]);
+  expect(target.issueNotes.at(-1)!.body).toBe(
     '### next-issue · Worker: already done\n\nsrc/flag.mts already reads the flag at line 12.\n\nReview: Good.',
   );
   const review = target.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  assert.match(review, /already done on the base/);
-  assert.match(review, /src\/flag\.mts already reads the flag at line 12\./);
+  expect(review).toMatch(/already done on the base/);
+  expect(review).toMatch(/src\/flag\.mts already reads the flag at line 12\./);
 });
 
 test('a user whose implementer finds the issue already done but whose reviewer disagrees gets the issue handed over with the findings of the reviewer', async (t) => {
@@ -35,12 +33,11 @@ test('a user whose implementer finds the issue already done but whose reviewer d
     verdicts: [changes('The flag is never read.')],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'already done disputed');
-  assert.deepEqual(target.closed, []);
-  assert.equal(target.labels.at(-1)!.label, 'status:needs-human');
-  assert.equal(
-    target.issueNotes.at(-1)!.body,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('already done disputed');
+  expect(target.closed).toStrictEqual([]);
+  expect(target.labels.at(-1)!.label).toBe('status:needs-human');
+  expect(target.issueNotes.at(-1)!.body).toBe(
     '### next-issue · Hand-over: needs help\n\nThe implementer produced no change and said the issue is already done: src/flag.mts already reads the flag at line 12.\n\nThe reviewer disagreed:\n\n- The flag is never read.',
   );
 });
@@ -48,10 +45,10 @@ test('a user whose implementer finds the issue already done but whose reviewer d
 test('a user whose implementer finds the issue already done but whose reviewer gives no verdict gets the issue handed over', async (t) => {
   const target = await harness(t, { commits: [false], implementerText: [DONE], verdicts: [] });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'already done disputed');
-  assert.deepEqual(target.closed, []);
-  assert.match(target.issueNotes.at(-1)!.body, /The reviewer gave no verdict\.$/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('already done disputed');
+  expect(target.closed).toStrictEqual([]);
+  expect(target.issueNotes.at(-1)!.body).toMatch(/The reviewer gave no verdict\.$/);
 });
 
 test('an implementer that asks questions and also says the issue is done gets its questions handed over and no review', async (t) => {
@@ -59,9 +56,9 @@ test('an implementer that asks questions and also says the issue is done gets it
     implementerText: [`question: 1. Which flag? a) x b) y. I recommend a.\n${DONE}`],
   });
   const report = await target.run();
-  assert.equal(report.reason, 'questions');
-  assert.deepEqual(target.closed, []);
-  assert.ok(target.prompts.every((entry) => entry.role !== 'reviewer'));
+  expect(report.reason).toBe('questions');
+  expect(target.closed).toStrictEqual([]);
+  expect(target.prompts.every((entry) => entry.role !== 'reviewer')).toBeTruthy();
 });
 
 test('a user whose ready parent issue is blocked by its sub-issues gets it skipped while one is open and closed as done once they have all landed', async (t) => {
@@ -71,13 +68,13 @@ test('a user whose ready parent issue is blocked by its sub-issues gets it skipp
     implementerText: ['done: every sub-issue has landed on the base.'],
   };
   const target = await harness(t, plan);
-  assert.equal((await target.run()).outcome, 'skipped');
-  assert.deepEqual(target.closed, []);
+  expect((await target.run()).outcome).toBe('skipped');
+  expect(target.closed).toStrictEqual([]);
   plan.blockers = [];
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(target.labels.at(-1)!.label, 'status:done');
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.at(-1)!.label).toBe('status:done');
 });
 
 test('a user whose worker is killed while it posts the already done comment gets the next run to post the comment and close the issue as done with no second review', async (t) => {
@@ -98,10 +95,10 @@ test('a user whose worker is killed while it posts the already done comment gets
   await posting;
   const resumed = await harness(t, { root: first.context.repo.root });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(resumed.closed, [7]);
-  assert.deepEqual(resumed.prompts, []);
-  assert.deepEqual(resumed.issueNotes, [{ number: 7, body: DONE_NOTE }]);
+  expect(report.outcome).toBe('done');
+  expect(resumed.closed).toStrictEqual([7]);
+  expect(resumed.prompts).toStrictEqual([]);
+  expect(resumed.issueNotes).toStrictEqual([{ number: 7, body: DONE_NOTE }]);
 });
 
 async function doneThenReviewer(
@@ -135,11 +132,11 @@ test('a person who retries an issue after its already done reviewer edited and c
   const { root, other, outcome } = await doneThenReviewer(t, {}, async () => {
     throw new Error('The reviewer agent did not finish in 60000 ms.');
   });
-  assert.equal(outcome, 'error');
+  expect(outcome).toBe('error');
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
-  assert.equal((await retry.run()).outcome, 'done');
-  assert.deepEqual(await landedFiles(other), {
+  expect((await retry.run()).outcome).toBe('done');
+  expect(await landedFiles(other)).toStrictEqual({
     'a.txt': 'a.txt',
     'implementer.txt': 'implementer',
   });
@@ -151,14 +148,14 @@ test('a user who resumes an issue after a stop now during the already done revie
     { stopNowDuring: 'reviewer' },
     async () => undefined,
   );
-  assert.equal(outcome, 'stopped');
+  expect(outcome).toBe('stopped');
   const resumed = await harness(t, {
     root,
     issue: { ...ISSUE, labels: ['status:in-progress'] },
   });
   useGit(resumed, async () => undefined);
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(await landedFiles(other), {
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(await landedFiles(other)).toStrictEqual({
     'a.txt': 'a.txt',
     'implementer.txt': 'implementer',
   });
@@ -173,9 +170,9 @@ test('a user whose already done issue fails to close after its note was posted g
   first.context.ports.closeIssue = async () => {
     throw new Error('gh: HTTP 502');
   };
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const doneNotes = first.issueNotes.filter((note) => note.body === DONE_NOTE);
-  assert.deepEqual(doneNotes, [{ number: 7, body: DONE_NOTE }]);
+  expect(doneNotes).toStrictEqual([{ number: 7, body: DONE_NOTE }]);
   const resumed = await harness(t, {
     root: first.context.repo.root,
     issue: { ...ISSUE, labels: [] },
@@ -184,12 +181,9 @@ test('a user whose already done issue fails to close after its note was posted g
     implementerText: [DONE],
     verdicts: [APPROVE],
   });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(resumed.closed, [7]);
-  assert.deepEqual(
-    resumed.issueNotes.filter((note) => note.body === DONE_NOTE),
-    [],
-  );
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(resumed.closed).toStrictEqual([7]);
+  expect(resumed.issueNotes.filter((note) => note.body === DONE_NOTE)).toStrictEqual([]);
 });
 
 test('a user whose worker stops after it marks the already done issue as closing and before it posts the note gets the note posted when the next run closes the issue', async (t) => {
@@ -202,11 +196,11 @@ test('a user whose worker stops after it marks the already done issue as closing
     first.stopNow();
     throw new Error('The run stopped.');
   };
-  assert.equal((await first.run()).outcome, 'stopped');
-  assert.equal((await first.state())?.closing, true);
+  expect((await first.run()).outcome).toBe('stopped');
+  expect((await first.state())?.closing).toBe(true);
   const resumed = await harness(t, { root: first.context.repo.root });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(resumed.closed, [7]);
-  assert.deepEqual(resumed.prompts, []);
-  assert.deepEqual(resumed.issueNotes, [{ number: 7, body: DONE_NOTE }]);
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(resumed.closed).toStrictEqual([7]);
+  expect(resumed.prompts).toStrictEqual([]);
+  expect(resumed.issueNotes).toStrictEqual([{ number: 7, body: DONE_NOTE }]);
 });

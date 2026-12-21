@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { startMerge } from '../src/worker/git-merge.mts';
@@ -22,9 +21,9 @@ test('a worker picking up a backed-up issue from a shallow clone can merge the n
   await git(root, 'config', 'user.name', 't');
   await git(root, 'config', 'user.email', 't@t');
   const { path } = await addWorktree({ ...repo, root }, 3, '3', 'main', 'origin', true);
-  assert.equal(await git(path, 'rev-parse', 'HEAD'), backedUp);
+  expect(await git(path, 'rev-parse', 'HEAD')).toBe(backedUp);
 
   await startMerge(path, 'main', 'origin');
-  assert.equal(await readFile(join(path, 'issue.txt'), 'utf8'), 'issue.txt\n');
-  assert.equal(await readFile(join(path, 'base.txt'), 'utf8'), 'base.txt\n');
+  expect(await readFile(join(path, 'issue.txt'), 'utf8')).toBe('issue.txt\n');
+  expect(await readFile(join(path, 'base.txt'), 'utf8')).toBe('base.txt\n');
 });

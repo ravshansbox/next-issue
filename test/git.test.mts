@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { hostname, hostOf, repoArg } from '../src/shared/gh.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
 import {
@@ -25,20 +24,20 @@ import { tempDir } from './temp-dir.mts';
 
 test('the worker reads every remote form', () => {
   const expected = { host: 'github.com', owner: 'acme', name: 'tool' };
-  assert.deepEqual(parseRemote('git@github.com:acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('git@github.com:acme/tool'), expected);
-  assert.deepEqual(parseRemote('ssh://git@github.com/acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('https://github.com/acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('http://github.com/acme/tool\n'), expected);
+  expect(parseRemote('git@github.com:acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('git@github.com:acme/tool')).toStrictEqual(expected);
+  expect(parseRemote('ssh://git@github.com/acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('https://github.com/acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('http://github.com/acme/tool\n')).toStrictEqual(expected);
 });
 
 test('the worker keeps the host of a GitHub Enterprise remote in every form', () => {
   const expected = { host: 'github.example.com', owner: 'acme', name: 'tool' };
-  assert.deepEqual(parseRemote('git@github.example.com:acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('ssh://git@GitHub.Example.com:2222/acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('https://user@github.example.com/acme/tool.git'), expected);
-  assert.deepEqual(parseRemote('https://github.example.com:8443/acme/tool'), expected);
-  assert.deepEqual(parseRemote('acme@acme.ghe.com:acme/tool.git'), {
+  expect(parseRemote('git@github.example.com:acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('ssh://git@GitHub.Example.com:2222/acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('https://user@github.example.com/acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('https://github.example.com:8443/acme/tool')).toStrictEqual(expected);
+  expect(parseRemote('acme@acme.ghe.com:acme/tool.git')).toStrictEqual({
     host: 'acme.ghe.com',
     owner: 'acme',
     name: 'tool',
@@ -56,11 +55,11 @@ test('a user whose remote names an ssh host alias gets the real host of that ali
   );
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  t.after(() => {
+  t.onTestFinished(() => {
     process.env.PATH = path;
   });
   const detected = await detectRepo(repo.root, 'work');
-  assert.equal(detected.host, 'github.example.com');
+  expect(detected.host).toBe('github.example.com');
 });
 
 test('a user whose remote uses the ssh.github.com endpoint on port 443 gets gh calls on github.com', () => {
@@ -70,9 +69,9 @@ test('a user whose remote uses the ssh.github.com endpoint on port 443 gets gh c
     'ssh://git@SSH.GitHub.com:443/acme/tool',
   ]) {
     const repo = { ...parseRemote(url), root: '/tmp' };
-    assert.equal(repoArg(repo), 'github.com/acme/tool', url);
-    assert.deepEqual(hostname(repo), ['--hostname', 'github.com'], url);
-    assert.equal(hostOf(repo), 'github.com', url);
+    expect(repoArg(repo), url).toBe('github.com/acme/tool');
+    expect(hostname(repo), url).toStrictEqual(['--hostname', 'github.com']);
+    expect(hostOf(repo), url).toBe('github.com');
   }
 });
 
@@ -87,24 +86,24 @@ test('a user whose ssh alias resolves to ssh.github.com gets gh calls on github.
   );
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  t.after(() => {
+  t.onTestFinished(() => {
     process.env.PATH = path;
   });
   const detected = await detectRepo(repo.root, 'work');
-  assert.equal(repoArg(detected), 'github.com/acme/tool');
-  assert.deepEqual(hostname(detected), ['--hostname', 'github.com']);
+  expect(repoArg(detected)).toBe('github.com/acme/tool');
+  expect(hostname(detected)).toStrictEqual(['--hostname', 'github.com']);
 });
 
 test('the worker refuses a remote of an unknown form', () => {
-  assert.throws(() => parseRemote('acme/tool'), /Cannot parse/);
+  expect(() => parseRemote('acme/tool')).toThrow(/Cannot parse/);
 });
 
 test('the worker gets the subject of the newest commit ahead of the base, and nothing on a branch that is not ahead', async () => {
   const { repo } = await clones();
-  assert.equal(await latestSubject(repo.root, 'main', 'origin'), undefined);
+  expect(await latestSubject(repo.root, 'main', 'origin')).toBe(undefined);
   await commit(repo.root, 'b.txt');
   await commit(repo.root, 'c.txt');
-  assert.equal(await latestSubject(repo.root, 'main', 'origin'), 'c.txt');
+  expect(await latestSubject(repo.root, 'main', 'origin')).toBe('c.txt');
 });
 
 test('a user whose local branch is named origin/main gets the remote base tip for revision, diff and landed checks', async () => {
@@ -117,13 +116,12 @@ test('a user whose local branch is named origin/main gets the remote base tip fo
   const remoteTip = await commit(other, 'remote.txt');
   await git(other, 'push', '-q', 'origin', 'main');
   await git(repo.root, 'fetch', '-q', 'origin');
-  assert.equal(await git(repo.root, 'rev-parse', 'HEAD'), head);
-  assert.equal(
-    await git(repo.root, 'rev-parse', await fetchBase(repo.root, 'main', 'origin')),
+  expect(await git(repo.root, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await git(repo.root, 'rev-parse', await fetchBase(repo.root, 'main', 'origin'))).toBe(
     remoteTip,
   );
-  assert.equal(await diff(repo.root, 'main', 'origin'), '');
-  assert.equal(await isLanded(repo.root, 'main', 'origin'), true);
+  expect(await diff(repo.root, 'main', 'origin')).toBe('');
+  expect(await isLanded(repo.root, 'main', 'origin')).toBe(true);
 });
 
 test('the worker puts back a tracked file and removes a new one when it discards changes', async () => {
@@ -132,12 +130,12 @@ test('the worker puts back a tracked file and removes a new one when it discards
   const head = await revision(path);
   await writeFile(join(path, 'a.txt'), 'the reviewer wrote this\n');
   await writeFile(join(path, 'notes.md'), 'scratch\n');
-  assert.equal(await isDirty(path), true);
-  assert.equal(await discardChanges(path, head), true);
-  assert.equal(await isDirty(path), false);
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'a.txt\n');
-  assert.equal(existsSync(join(path, 'notes.md')), false);
-  assert.equal(await revision(path), head);
+  expect(await isDirty(path)).toBe(true);
+  expect(await discardChanges(path, head)).toBe(true);
+  expect(await isDirty(path)).toBe(false);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('a.txt\n');
+  expect(existsSync(join(path, 'notes.md'))).toBe(false);
+  expect(await revision(path)).toBe(head);
 });
 
 test('the worker throws away a change that the index holds when it discards changes', async () => {
@@ -148,11 +146,11 @@ test('the worker throws away a change that the index holds when it discards chan
   await git(path, 'add', 'a.txt');
   await writeFile(join(path, 'notes.md'), 'scratch\n');
   await git(path, 'add', 'notes.md');
-  assert.equal(await discardChanges(path, head), true);
-  assert.equal(await isDirty(path), false);
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'a.txt\n');
-  assert.equal(existsSync(join(path, 'notes.md')), false);
-  assert.equal(await revision(path), head);
+  expect(await discardChanges(path, head)).toBe(true);
+  expect(await isDirty(path)).toBe(false);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('a.txt\n');
+  expect(existsSync(join(path, 'notes.md'))).toBe(false);
+  expect(await revision(path)).toBe(head);
 });
 
 test('the worker undoes a commit that the reviewer made when it discards changes', async () => {
@@ -161,10 +159,10 @@ test('the worker undoes a commit that the reviewer made when it discards changes
   const head = await revision(path);
   await writeFile(join(path, 'a.txt'), 'the reviewer committed this\n');
   await git(path, 'commit', '-q', '-am', 'reviewer commit');
-  assert.equal(await isDirty(path), false);
-  assert.equal(await discardChanges(path, head), true);
-  assert.equal(await revision(path), head);
-  assert.equal(await readFile(join(path, 'a.txt'), 'utf8'), 'a.txt\n');
+  expect(await isDirty(path)).toBe(false);
+  expect(await discardChanges(path, head)).toBe(true);
+  expect(await revision(path)).toBe(head);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('a.txt\n');
 });
 
 test('the worker ends a merge whose resolution matches HEAD when it discards changes, so a later merge can start', async () => {
@@ -181,8 +179,8 @@ test('the worker ends a merge whose resolution matches HEAD when it discards cha
   await git(path, 'merge', '--no-ff', '--no-commit', 'origin/main').catch(() => undefined);
   await git(path, 'checkout', 'HEAD', '--', 'a.txt');
   const head = await revision(path);
-  assert.equal(await discardChanges(path, head, '3'), true);
-  await assert.rejects(git(path, 'rev-parse', '--quiet', '--verify', 'MERGE_HEAD'));
+  expect(await discardChanges(path, head, '3')).toBe(true);
+  await expect(git(path, 'rev-parse', '--quiet', '--verify', 'MERGE_HEAD')).rejects.toThrow();
 });
 
 test('the worker moves a commit of the fixer to another branch and leaves nothing for a later commit to sweep up', async () => {
@@ -191,10 +189,10 @@ test('the worker moves a commit of the fixer to another branch and leaves nothin
   const head = await revision(path);
   const disputed = await commit(path, 'fixer.txt');
   await setAside(path, head, '3-dispute-1', '3');
-  assert.equal(await revision(path), head);
-  assert.equal(await git(path, 'rev-parse', '3-dispute-1'), disputed);
-  assert.equal(existsSync(join(path, 'fixer.txt')), false);
-  assert.equal(await commitAll(path, 'a later fix'), false);
+  expect(await revision(path)).toBe(head);
+  expect(await git(path, 'rev-parse', '3-dispute-1')).toBe(disputed);
+  expect(existsSync(join(path, 'fixer.txt'))).toBe(false);
+  expect(await commitAll(path, 'a later fix')).toBe(false);
 });
 
 test('the worker commits the tracked and untracked edits the fixer left, so a later checkout cannot lose them', async () => {
@@ -205,12 +203,12 @@ test('the worker commits the tracked and untracked edits the fixer left, so a la
   const head = await revision(path);
   await writeFile(join(path, 'a.txt'), 'the fixer left this\n');
   await writeFile(join(path, 'new.txt'), 'a new file\n');
-  assert.equal(await commitAll(path, 'the edits of the fixer', { hooks: false }), true);
-  assert.equal(await isDirty(path), false);
-  assert.equal(await git(path, 'rev-parse', 'HEAD~1'), head);
-  assert.equal(await git(path, 'show', 'HEAD:new.txt'), 'a new file');
-  assert.equal(await git(path, 'show', 'HEAD:a.txt'), 'the fixer left this');
-  assert.equal(await commitAll(path, 'nothing left', { hooks: false }), false);
+  expect(await commitAll(path, 'the edits of the fixer', { hooks: false })).toBe(true);
+  expect(await isDirty(path)).toBe(false);
+  expect(await git(path, 'rev-parse', 'HEAD~1')).toBe(head);
+  expect(await git(path, 'show', 'HEAD:new.txt')).toBe('a new file');
+  expect(await git(path, 'show', 'HEAD:a.txt')).toBe('the fixer left this');
+  expect(await commitAll(path, 'nothing left', { hooks: false })).toBe(false);
 });
 
 test('a user whose git config hides untracked files still gets a new file of the reviewer thrown away', async () => {
@@ -219,8 +217,8 @@ test('a user whose git config hides untracked files still gets a new file of the
   await git(path, 'config', 'status.showUntrackedFiles', 'no');
   const head = await revision(path);
   await writeFile(join(path, 'scratch.test.mts'), 'scratch\n');
-  assert.equal(await discardChanges(path, head), true);
-  assert.equal(existsSync(join(path, 'scratch.test.mts')), false);
+  expect(await discardChanges(path, head)).toBe(true);
+  expect(existsSync(join(path, 'scratch.test.mts'))).toBe(false);
 });
 
 test('a user whose git config hides untracked files gets an implementer change that only adds a new file committed', async () => {
@@ -230,8 +228,8 @@ test('a user whose git config hides untracked files gets an implementer change t
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'new.txt'), 'a new file\n');
-  assert.equal(await commitAll(path, 'feat: add a new file'), true);
-  assert.equal(await git(path, 'show', 'HEAD:new.txt'), 'a new file');
+  expect(await commitAll(path, 'feat: add a new file')).toBe(true);
+  expect(await git(path, 'show', 'HEAD:new.txt')).toBe('a new file');
 });
 
 test('a user whose git config hides untracked files still gets a new file of a disputing fixer saved', async () => {
@@ -241,8 +239,8 @@ test('a user whose git config hides untracked files still gets a new file of a d
   await git(path, 'config', 'user.name', 't');
   await git(path, 'config', 'user.email', 't@t');
   await writeFile(join(path, 'new.txt'), 'a new file\n');
-  assert.equal(await commitAll(path, 'the edits of the fixer', { hooks: false }), true);
-  assert.equal(await git(path, 'show', 'HEAD:new.txt'), 'a new file');
+  expect(await commitAll(path, 'the edits of the fixer', { hooks: false })).toBe(true);
+  expect(await git(path, 'show', 'HEAD:new.txt')).toBe('a new file');
 });
 
 test('the worker lists the dispute branches of one issue only', async () => {
@@ -251,7 +249,7 @@ test('the worker lists the dispute branches of one issue only', async () => {
   await git(path, 'branch', '3-dispute-1');
   await git(path, 'branch', '3-dispute-2');
   await git(path, 'branch', '30-dispute-1');
-  assert.deepEqual(await disputeBranches(repo, '3'), ['3-dispute-1', '3-dispute-2']);
+  expect(await disputeBranches(repo, '3')).toStrictEqual(['3-dispute-1', '3-dispute-2']);
 });
 
 test('the worker keeps an ignored file when it discards changes and reports a clean worktree', async () => {
@@ -262,8 +260,8 @@ test('the worker keeps an ignored file when it discards changes and reports a cl
   await git(path, 'commit', '-q', '-m', 'ignore deps');
   await mkdir(join(path, 'deps'));
   await writeFile(join(path, 'deps', 'pkg.txt'), 'installed\n');
-  assert.equal(await discardChanges(path, await revision(path)), false);
-  assert.equal(existsSync(join(path, 'deps', 'pkg.txt')), true);
+  expect(await discardChanges(path, await revision(path))).toBe(false);
+  expect(existsSync(join(path, 'deps', 'pkg.txt'))).toBe(true);
 });
 
 test('a reviewer that leaves the worktree on a detached HEAD gets branch 3 put back, so a later fixer commit moves branch 3', async () => {
@@ -271,11 +269,11 @@ test('a reviewer that leaves the worktree on a detached HEAD gets branch 3 put b
   const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
   const before = await commit(path, 'implementer.txt');
   await git(path, 'checkout', '-q', '--detach', 'origin/main');
-  assert.equal(await discardChanges(path, before, '3'), true);
-  assert.equal(await git(path, 'branch', '--show-current'), '3');
-  assert.equal(await revision(path), before);
+  expect(await discardChanges(path, before, '3')).toBe(true);
+  expect(await git(path, 'branch', '--show-current')).toBe('3');
+  expect(await revision(path)).toBe(before);
   const fixed = await commit(path, 'fixer.txt');
-  assert.equal(await git(path, 'rev-parse', '3'), fixed);
+  expect(await git(path, 'rev-parse', '3')).toBe(fixed);
 });
 
 test('a reviewer that checks out another local branch leaves that branch where it was and gets branch 3 put back', async () => {
@@ -285,10 +283,10 @@ test('a reviewer that checks out another local branch leaves that branch where i
   await git(path, 'branch', 'other', 'origin/main');
   const other = await git(path, 'rev-parse', 'other');
   await git(path, 'checkout', '-q', 'other');
-  assert.equal(await discardChanges(path, before, '3'), true);
-  assert.equal(await git(path, 'rev-parse', 'other'), other);
-  assert.equal(await git(path, 'branch', '--show-current'), '3');
-  assert.equal(await revision(path), before);
+  expect(await discardChanges(path, before, '3')).toBe(true);
+  expect(await git(path, 'rev-parse', 'other')).toBe(other);
+  expect(await git(path, 'branch', '--show-current')).toBe('3');
+  expect(await revision(path)).toBe(before);
 });
 
 test('a fixer commit made after a reviewer detached HEAD is still on branch 3 when the issue resumes', async () => {
@@ -299,10 +297,10 @@ test('a fixer commit made after a reviewer detached HEAD is still on branch 3 wh
   await discardChanges(path, before, '3');
   const fixed = await commit(path, 'fixer.txt');
   const { path: resumed } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  assert.equal(await realpath(resumed), await realpath(path));
-  assert.equal(await git(resumed, 'branch', '--show-current'), '3');
-  assert.equal(await revision(resumed), fixed);
-  assert.equal(existsSync(join(resumed, 'fixer.txt')), true);
+  expect(await realpath(resumed)).toBe(await realpath(path));
+  expect(await git(resumed, 'branch', '--show-current')).toBe('3');
+  expect(await revision(resumed)).toBe(fixed);
+  expect(existsSync(join(resumed, 'fixer.txt'))).toBe(true);
 });
 
 test('a run of issue 3 after a crash left its worktree on a detached HEAD with uncommitted files keeps those files on a 3-detached branch', async () => {
@@ -318,9 +316,9 @@ test('a run of issue 3 after a crash left its worktree on a detached HEAD with u
   const [aside] = (
     await git(repo.root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/3-detached-*')
   ).split('\n');
-  assert.ok(aside);
-  assert.equal(await git(repo.root, 'show', `${aside}:implementer.txt`), 'unsaved');
-  assert.equal(await git(repo.root, 'show', `${aside}:new.txt`), 'new');
+  expect(aside).toBeTruthy();
+  expect(await git(repo.root, 'show', `${aside}:implementer.txt`)).toBe('unsaved');
+  expect(await git(repo.root, 'show', `${aside}:new.txt`)).toBe('new');
 });
 
 test('the worker lists the files that landed commits added or changed and leaves out deleted ones', async () => {
@@ -330,8 +328,8 @@ test('the worker lists the files that landed commits added or changed and leaves
   await git(path, 'rm', '-q', 'a.txt');
   await git(path, 'commit', '-q', '-m', 'drop a');
   const dropped = await git(path, 'rev-parse', 'HEAD');
-  assert.deepEqual(await changedFiles(path, [added, dropped]), ['b.txt']);
-  assert.deepEqual(await changedFiles(path, []), []);
+  expect(await changedFiles(path, [added, dropped])).toStrictEqual(['b.txt']);
+  expect(await changedFiles(path, [])).toStrictEqual([]);
 });
 
 test('the worker keeps the exact names of changed files whose paths start or end with a space', async () => {
@@ -344,5 +342,5 @@ test('the worker keeps the exact names of changed files whose paths start or end
   await git(path, 'add', '--', ...names);
   await git(path, 'commit', '-q', '-m', 'spaces');
   const added = await git(path, 'rev-parse', 'HEAD');
-  assert.deepEqual((await changedFiles(path, [added])).sort(), [...names].sort());
+  expect((await changedFiles(path, [added])).sort()).toStrictEqual([...names].sort());
 });

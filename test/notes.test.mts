@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { hunt } from '../src/worker/hunt.mts';
 import { changes, harness, APPROVE, roles } from './harness.mts';
 
@@ -17,9 +16,9 @@ test('every agent gets the shared notes of the repository in its prompt', async 
   const target = await harness(t, { verdicts: [changes('Rename it.'), APPROVE] });
   await writeNotes(target.context.repo.root, 'Run the tests with npm test.');
   await target.run();
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
   for (const entry of target.prompts) {
-    assert.match(entry.prompt, /## Shared notes\n[\s\S]*Run the tests with npm test\./);
+    expect(entry.prompt).toMatch(/## Shared notes\n[\s\S]*Run the tests with npm test\./);
   }
 });
 
@@ -29,8 +28,8 @@ test('the implementer and the fixer are told where to add a short note and to ke
   await target.run();
   for (const entry of target.prompts) {
     const told = entry.prompt.includes(`add a short note to ${path}`);
-    assert.equal(told, entry.role !== 'reviewer', entry.role);
-    assert.equal(/keep only what still holds/.test(entry.prompt), entry.role !== 'reviewer');
+    expect(told, entry.role).toBe(entry.role !== 'reviewer');
+    expect(/keep only what still holds/.test(entry.prompt)).toBe(entry.role !== 'reviewer');
   }
 });
 
@@ -39,24 +38,24 @@ test('a hunter gets the shared notes of the repository in its prompt and is not 
   const path = await writeNotes(target.context.repo.root, 'Run the tests with npm test.');
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
-  assert.match(prompt, /## Shared notes\n[\s\S]*Run the tests with npm test\./);
-  assert.equal(prompt.includes(`add a short note to ${path}`), false);
-  assert.doesNotMatch(prompt, /keep only what still holds/);
+  expect(prompt).toMatch(/## Shared notes\n[\s\S]*Run the tests with npm test\./);
+  expect(prompt.includes(`add a short note to ${path}`)).toBe(false);
+  expect(prompt).not.toMatch(/keep only what still holds/);
 });
 
 test('a hunter gets no shared notes and no mention of the notes file when the repository has no notes file', async (t) => {
   const target = await harness(t);
   await hunt(target.context, 1);
-  assert.doesNotMatch(target.prompts[0]!.prompt, /Shared notes|notes\.md/);
+  expect(target.prompts[0]!.prompt).not.toMatch(/Shared notes|notes\.md/);
 });
 
 test('an agent gets no shared notes when the repository has no notes file', async (t) => {
   const target = await harness(t);
   await target.run();
   const [implementer, reviewer] = target.prompts;
-  assert.doesNotMatch(implementer!.prompt, /Shared notes/);
-  assert.match(implementer!.prompt, /add a short note to .*notes\.md/);
-  assert.doesNotMatch(reviewer!.prompt, /Shared notes|notes\.md/);
+  expect(implementer!.prompt).not.toMatch(/Shared notes/);
+  expect(implementer!.prompt).toMatch(/add a short note to .*notes\.md/);
+  expect(reviewer!.prompt).not.toMatch(/Shared notes|notes\.md/);
 });
 
 const OLD_NOTE = '- The old note is about the first thing.';
@@ -77,12 +76,12 @@ test('every agent gets the whole notes file and no word of a cap when the file i
   const path = await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
   await hunt(target.context, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
   for (const entry of target.prompts) {
-    assert.equal(sharedNotes(entry.prompt), LONG_NOTES.trim(), entry.role);
-    assert.doesNotMatch(entry.prompt, /longer than|only its end is shown|[Ss]horten/, entry.role);
+    expect(sharedNotes(entry.prompt), entry.role).toBe(LONG_NOTES.trim());
+    expect(entry.prompt, entry.role).not.toMatch(/longer than|only its end is shown|[Ss]horten/);
   }
-  assert.equal(await readFile(path, 'utf8'), LONG_NOTES);
+  expect(await readFile(path, 'utf8')).toBe(LONG_NOTES);
 });
 
 test('every agent gets the whole notes file and no word of a cap when the file is as long as notesMaxChars once white space at its end is left out', async (t) => {
@@ -93,10 +92,10 @@ test('every agent gets the whole notes file and no word of a cap when the file i
   await writeNotes(target.context.repo.root, `${LONG_NOTES}\n  \n`);
   await target.run();
   await hunt(target.context, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
   for (const entry of target.prompts) {
-    assert.equal(sharedNotes(entry.prompt), LONG_NOTES.trim(), entry.role);
-    assert.doesNotMatch(entry.prompt, /longer than|only its end is shown|[Ss]horten/, entry.role);
+    expect(sharedNotes(entry.prompt), entry.role).toBe(LONG_NOTES.trim());
+    expect(entry.prompt, entry.role).not.toMatch(/longer than|only its end is shown|[Ss]horten/);
   }
 });
 
@@ -106,13 +105,13 @@ test('the implementer gets only the end of the notes, the line that says so and 
   const path = await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
   const prompt = target.prompts[0]!.prompt;
-  assert.equal(sharedNotes(prompt), `${MIDDLE_NOTE}\n${NEW_NOTE}`);
-  assert.ok(
+  expect(sharedNotes(prompt)).toBe(`${MIDDLE_NOTE}\n${NEW_NOTE}`);
+  expect(
     prompt.includes(
       `The notes file is longer than ${maxChars} characters, so only its end is shown.`,
     ),
-  );
-  assert.ok(prompt.includes(`shorten ${path} to at most ${maxChars} characters`));
+  ).toBeTruthy();
+  expect(prompt.includes(`shorten ${path} to at most ${maxChars} characters`)).toBeTruthy();
 });
 
 test('every agent gets only the end of a notes file longer than notesMaxChars, from the start of a line, and a line that says so', async (t) => {
@@ -123,18 +122,18 @@ test('every agent gets only the end of a notes file longer than notesMaxChars, f
   const path = await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
   await hunt(target.context, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
   for (const entry of target.prompts) {
-    assert.equal(sharedNotes(entry.prompt), NEW_NOTE, entry.role);
-    assert.doesNotMatch(entry.prompt, /first thing|second thing/, entry.role);
-    assert.ok(
+    expect(sharedNotes(entry.prompt), entry.role).toBe(NEW_NOTE);
+    expect(entry.prompt, entry.role).not.toMatch(/first thing|second thing/);
+    expect(
       entry.prompt.includes(
         `The notes file is longer than ${CUT_INSIDE_MIDDLE_NOTE} characters, so only its end is shown.`,
       ),
       entry.role,
-    );
+    ).toBeTruthy();
   }
-  assert.equal(await readFile(path, 'utf8'), LONG_NOTES);
+  expect(await readFile(path, 'utf8')).toBe(LONG_NOTES);
 });
 
 test('the implementer and the fixer are told to shorten a notes file longer than notesMaxChars, and the reviewer and the hunter are not', async (t) => {
@@ -149,8 +148,8 @@ test('the implementer and the fixer are told to shorten a notes file longer than
     const told = entry.prompt.includes(
       `shorten ${path} to at most ${CUT_INSIDE_MIDDLE_NOTE} characters: keep only what still holds`,
     );
-    assert.equal(told, entry.role === 'implementer' || entry.role === 'fixer', entry.role);
-    assert.equal(/[Ss]horten/.test(entry.prompt), told, entry.role);
+    expect(told, entry.role).toBe(entry.role === 'implementer' || entry.role === 'fixer');
+    expect(/[Ss]horten/.test(entry.prompt), entry.role).toBe(told);
   }
 });
 
@@ -159,7 +158,7 @@ test('an agent gets the whole of the kept end when the cut of a longer notes fil
   const target = await harness(t, { config: { notesMaxChars: lastTwoNotes.length } });
   await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
-  assert.equal(sharedNotes(target.prompts[0]!.prompt), lastTwoNotes);
+  expect(sharedNotes(target.prompts[0]!.prompt)).toBe(lastTwoNotes);
 });
 
 test('every agent gets the end of the notes and the line that says the file is longer when the last notesMaxChars characters of the file are white space', async (t) => {
@@ -170,15 +169,15 @@ test('every agent gets the end of the notes and the line that says the file is l
   await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
   await hunt(target.context, 1);
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'hunter']);
   for (const entry of target.prompts) {
-    assert.equal(sharedNotes(entry.prompt), '.', entry.role);
-    assert.ok(
+    expect(sharedNotes(entry.prompt), entry.role).toBe('.');
+    expect(
       entry.prompt.includes(
         'The notes file is longer than 1 characters, so only its end is shown.',
       ),
       entry.role,
-    );
+    ).toBeTruthy();
   }
 });
 
@@ -186,5 +185,5 @@ test('an agent gets the end of the last line when that line alone is longer than
   const target = await harness(t, { config: { notesMaxChars: 13 } });
   await writeNotes(target.context.repo.root, LONG_NOTES);
   await target.run();
-  assert.equal(sharedNotes(target.prompts[0]!.prompt), 'third thing.');
+  expect(sharedNotes(target.prompts[0]!.prompt)).toBe('third thing.');
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -53,7 +52,7 @@ esac
     );
     const records: Fields[] = [];
     const args = parseArgs(argv);
-    await assert.rejects(
+    await expect(
       runRepo(root, args, {
         interrupts: {
           afterIssue: () => false,
@@ -68,16 +67,14 @@ esac
           }
         },
       }),
-      /issue 2 crashed/,
-    );
-    assert.ok(records.some((record) => record.kind === 'run.end'));
+    ).rejects.toThrow(/issue 2 crashed/);
+    expect(records.some((record) => record.kind === 'run.end')).toBeTruthy();
     const runs = join(root, '.next-issue', 'runs');
-    const summaryFile = (await readdir(runs)).find((name) => name.endsWith('.summary.json'));
-    assert.ok(summaryFile);
+    const summaryFile = (await readdir(runs)).find((name) => name.endsWith('.summary.json'))!;
+    expect(summaryFile).toBeTruthy();
     const summary = JSON.parse(await readFile(join(runs, summaryFile), 'utf8')) as RunSummary;
-    assert.deepEqual(
-      summary.issues.map((report) => [report.issue, report.outcome]),
-      [[1, 'skipped']],
-    );
+    expect(summary.issues.map((report) => [report.issue, report.outcome])).toStrictEqual([
+      [1, 'skipped'],
+    ]);
   });
 }

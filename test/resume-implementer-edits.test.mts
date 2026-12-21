@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
 import { landedFiles, landedNames, useGit } from './real-git.mts';
+import { expect, test } from 'vitest';
 
 const CONFIG = {
   commands: {
@@ -41,7 +40,7 @@ test('a user who resumes an issue stopped before its first commit keeps the unco
     return agent(recorder, request);
   };
   const stopped = await first.run();
-  assert.equal(stopped.outcome, 'stopped');
+  expect(stopped.outcome).toBe('stopped');
 
   const resumed = await harness(t, {
     root: repo.root,
@@ -59,8 +58,8 @@ test('a user who resumes an issue stopped before its first commit keeps the unco
     deleteRemoteBranch: PORTS.deleteRemoteBranch,
   });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done', report.reason);
-  assert.ok((await landedNames(other)).includes('kept.txt'), 'kept.txt was lost');
+  expect(report.outcome, report.reason).toBe('done');
+  expect((await landedNames(other)).includes('kept.txt'), 'kept.txt was lost').toBe(true);
 });
 
 test('a user who resumes an issue stopped before its first commit keeps the implementer edits without setup output', async (t) => {
@@ -87,7 +86,7 @@ test('a user who resumes an issue stopped before its first commit keeps the impl
     return agent(recorder, request);
   };
   const stopped = await first.run();
-  assert.equal(stopped.outcome, 'stopped');
+  expect(stopped.outcome).toBe('stopped');
 
   const resumed = await harness(t, {
     root: repo.root,
@@ -108,13 +107,11 @@ test('a user who resumes an issue stopped before its first commit keeps the impl
     deleteRemoteBranch: PORTS.deleteRemoteBranch,
   });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done', report.reason);
+  expect(report.outcome, report.reason).toBe('done');
   const names = await landedNames(other);
-  assert.ok(names.includes('kept.txt'), `kept.txt was lost; landed: ${names.join(',')}`);
-  assert.equal(
-    names.includes('fixture.txt'),
+  expect(names.includes('kept.txt'), `kept.txt was lost; landed: ${names.join(',')}`).toBe(true);
+  expect(names.includes('fixture.txt'), `fixture.txt landed; landed: ${names.join(',')}`).toBe(
     false,
-    `fixture.txt landed; landed: ${names.join(',')}`,
   );
 });
 
@@ -141,7 +138,7 @@ test('a user who resumes an issue after setup committed a file that the stopped 
     return agent(recorder, request);
   };
   const stopped = await first.run();
-  assert.equal(stopped.outcome, 'stopped');
+  expect(stopped.outcome).toBe('stopped');
 
   const resumed = await harness(t, {
     root: repo.root,
@@ -155,9 +152,9 @@ test('a user who resumes an issue after setup committed a file that the stopped 
     runCheck: PORTS.runCheck,
   });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done', report.reason);
+  expect(report.outcome, report.reason).toBe('done');
   const files = await landedFiles(other);
-  assert.equal(files['fixture.txt'], 'edited by agent');
+  expect(files['fixture.txt']).toBe('edited by agent');
 });
 
 test('a user who resumes an issue whose stopped implementer edited a glob path does not land the setup commit', async (t) => {
@@ -183,7 +180,7 @@ test('a user who resumes an issue whose stopped implementer edited a glob path d
     return agent(recorder, request);
   };
   const stopped = await first.run();
-  assert.equal(stopped.outcome, 'stopped');
+  expect(stopped.outcome).toBe('stopped');
 
   const resumed = await harness(t, {
     root: repo.root,
@@ -197,8 +194,8 @@ test('a user who resumes an issue whose stopped implementer edited a glob path d
     runCheck: PORTS.runCheck,
   });
   const report = await resumed.run();
-  assert.equal(report.outcome, 'done', report.reason);
+  expect(report.outcome, report.reason).toBe('done');
   const names = await landedNames(other);
-  assert.ok(names.includes('a*.txt'), `a*.txt was lost; landed: ${names.join(',')}`);
-  assert.equal(names.includes('ab.txt'), false, `ab.txt landed; landed: ${names.join(',')}`);
+  expect(names.includes('a*.txt'), `a*.txt was lost; landed: ${names.join(',')}`).toBe(true);
+  expect(names.includes('ab.txt'), `ab.txt landed; landed: ${names.join(',')}`).toBe(false);
 });

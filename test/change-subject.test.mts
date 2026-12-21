@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { APPROVE, changes, harness, ISSUE } from './harness.mts';
 
 const IMPLEMENTED = 'Done.\ncommit: feat: add the flag (closes #7)';
@@ -11,9 +10,9 @@ test('a user whose change gets a review fix sees it land under the subject of th
     fixerText: 'Done.\ncommit: test: cover the empty input',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages.at(-2)!, /^test: cover the empty input \(#7\)$/);
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect(report.outcome).toBe('done');
+  expect(target.messages.at(-2)!).toMatch(/^test: cover the empty input \(#7\)$/);
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user whose review fixer gives no subject sees the change land under the subject of the implementer', async (t) => {
@@ -23,8 +22,8 @@ test('a user whose review fixer gives no subject sees the change land under the 
     fixerText: 'Done.',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect(report.outcome).toBe('done');
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user whose reviewed change is reverted on the base branch gets it reapplied under the subject of the implementer', async (t) => {
@@ -35,8 +34,8 @@ test('a user whose reviewed change is reverted on the base branch gets it reappl
     baseChecks: ['fail'],
   });
   const report = await target.run();
-  assert.equal(report.reason, 'unrelated failure');
-  assert.deepEqual(target.reapplies, ['feat: add the flag (#7)']);
+  expect(report.reason).toBe('unrelated failure');
+  expect(target.reapplies).toStrictEqual(['feat: add the flag (#7)']);
 });
 
 test('a user whose landed check fix is reverted on the base branch gets the change reapplied under the subject of the implementer', async (t) => {
@@ -47,16 +46,16 @@ test('a user whose landed check fix is reverted on the base branch gets the chan
     baseChecks: ['fail', 'fail'],
   });
   const report = await target.run();
-  assert.equal(report.reason, 'check budget');
-  assert.equal(target.messages.at(-1)!, 'fix: repair main (#7)');
-  assert.deepEqual(target.reapplies, ['feat: add the flag (#7)']);
+  expect(report.reason).toBe('check budget');
+  expect(target.messages.at(-1)!).toBe('fix: repair main (#7)');
+  expect(target.reapplies).toStrictEqual(['feat: add the flag (#7)']);
 });
 
 async function retry(t: Parameters<typeof harness>[0], first: Awaited<ReturnType<typeof harness>>) {
   const saved = await first.state();
   const target = await harness(t, { saved, issue: { ...ISSUE, labels: [] }, baseMoved: true });
   target.context.ports.isOnBase = async () => false;
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   return target;
 }
 
@@ -67,9 +66,9 @@ test('a user who retries an issue whose landed check fix was reverted sees the c
     fixerText: 'Done.\ncommit: fix: repair main',
     baseChecks: ['fail', 'fail'],
   });
-  assert.equal((await first.run()).reason, 'check budget');
+  expect((await first.run()).reason).toBe('check budget');
   const target = await retry(t, first);
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user who retries an issue whose check fix failed to land and was reverted sees the change land under the subject of the implementer', async (t) => {
@@ -85,9 +84,9 @@ test('a user who retries an issue whose check fix failed to land and was reverte
     }
     return startMerge(...args);
   };
-  assert.equal((await first.run()).reason, 'fix landing error');
+  expect((await first.run()).reason).toBe('fix landing error');
   const target = await retry(t, first);
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user who retries an issue whose run stopped during the revert of a landed check fix sees the change land under the subject of the implementer', async (t) => {
@@ -98,26 +97,26 @@ test('a user who retries an issue whose run stopped during the revert of a lande
     baseChecks: ['fail', 'fail'],
     revertLandsAndStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const resumed = await harness(t, { saved, issue: { ...ISSUE, labels: [] } });
   resumed.context.ports.isOnBase = async (_worktree, _base, _remote, sha) =>
     sha === saved?.reverting;
-  assert.equal((await resumed.run()).reason, 'revert stopped');
+  expect((await resumed.run()).reason).toBe('revert stopped');
   const target = await retry(t, resumed);
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user whose implementer ends the subject with an issue suffix sees the change land with only the suffix of its own issue', async (t) => {
   const target = await harness(t, {
     implementerText: ['Done.\ncommit: feat: add the flag (#12) (#7)'],
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.equal(target.messages.at(-1)!, 'feat: add the flag (#7)');
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.messages.at(-1)!).toBe('feat: add the flag (#7)');
 });
 
 test('a user whose implementer gives no subject sees the change land under the issue title', async (t) => {
   const target = await harness(t, { implementerText: ['Done.'] });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.equal(target.messages.at(-1)!, 'fix: Add a flag (#7)');
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.messages.at(-1)!).toBe('fix: Add a flag (#7)');
 });

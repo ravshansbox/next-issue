@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -41,9 +40,9 @@ test('a worker checks a fixture committed by setup and lands only the issue chan
   const report = await target.run();
   const names = await landedNames(other);
   const error = target.events.find((event) => event.kind === 'issue.error');
-  assert.ok(
+  expect(
     names.includes('implementer.txt'),
     `Worker reported ${report.outcome}; issue change did not land: ${error?.error}`,
-  );
-  assert.ok(!names.includes('fixture.txt'), 'Setup fixture landed on main');
+  ).toBeTruthy();
+  expect(!names.includes('fixture.txt'), 'Setup fixture landed on main').toBeTruthy();
 });

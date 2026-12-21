@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { AccountError } from '../src/worker/agents.mts';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
@@ -56,19 +55,16 @@ function watcher(lists: Outcome[][], wakes: boolean[] = []): FakeWatch {
 test('a user who watches gets a wait that grows 1, 2, 3, 5, 10, 10 minutes while every issue is skipped', async () => {
   const fake = watcher([[], ['skipped'], [], [], [], [], []]);
   await watchIssues(fake);
-  assert.deepEqual(fake.waits, [1, 2, 3, 5, 10, 10, 10]);
-  assert.deepEqual(fake.passes, []);
+  expect(fake.waits).toStrictEqual([1, 2, 3, 5, 10, 10, 10]);
+  expect(fake.passes).toStrictEqual([]);
 });
 
 test('a user who watches sees the wait go back to 1 minute after a pass that handled an issue', async () => {
   const fake = watcher([[], [], ['done'], [], ['skipped']]);
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.waits, [1, 2, 1, 2, 3]);
-  assert.deepEqual(fake.passes, [[1]]);
-  assert.deepEqual(
-    result.reports.map((entry) => entry.outcome),
-    ['done'],
-  );
+  expect(fake.waits).toStrictEqual([1, 2, 1, 2, 3]);
+  expect(fake.passes).toStrictEqual([[1]]);
+  expect(result.reports.map((entry) => entry.outcome)).toStrictEqual(['done']);
 });
 
 test('a user who watches two issues at a time and whose agent is unavailable for the first sees the second end, no third issue claimed before the wait, and the first tried again after the wait', async () => {
@@ -100,20 +96,17 @@ test('a user who watches two issues at a time and whose agent is unavailable for
     },
     agentCalls: () => 0,
   });
-  assert.deepEqual(processedAtWait, [
+  expect(processedAtWait).toStrictEqual([
     [1, 2],
     [1, 2, 1, 3],
   ]);
-  assert.deepEqual(unavailable, [[1, 'reviewer', 'rate_limit']]);
-  assert.equal(result.crash, undefined);
-  assert.deepEqual(
-    result.reports.map((entry) => [entry.issue, entry.outcome]),
-    [
-      [2, 'done'],
-      [1, 'done'],
-      [3, 'done'],
-    ],
-  );
+  expect(unavailable).toStrictEqual([[1, 'reviewer', 'rate_limit']]);
+  expect(result.crash).toBe(undefined);
+  expect(result.reports.map((entry) => [entry.issue, entry.outcome])).toStrictEqual([
+    [2, 'done'],
+    [1, 'done'],
+    [3, 'done'],
+  ]);
 });
 
 test('a user who watches two issues at a time, the first failing with rate_limit and the second with billing_error after it, sees the run end with the billing_error', async () => {
@@ -143,8 +136,8 @@ test('a user who watches two issues at a time, the first failing with rate_limit
     unavailable: () => undefined,
     agentCalls: () => 0,
   });
-  assert.deepEqual(waits, []);
-  assert.equal(result.crash?.failure, billing);
+  expect(waits).toStrictEqual([]);
+  expect(result.crash?.failure).toBe(billing);
 });
 
 test('a user who watches two issues at a time, the first failing with rate_limit in every pass and the second handed over in every pass with no agent call, sees the waits grow 1, 2, 3, 5 minutes', async () => {
@@ -168,7 +161,7 @@ test('a user who watches two issues at a time, the first failing with rate_limit
     unavailable: () => undefined,
     agentCalls: () => 0,
   });
-  assert.deepEqual(waits, [1, 2, 3, 5]);
+  expect(waits).toStrictEqual([1, 2, 3, 5]);
 });
 
 test('a user whose pass fails with rate_limit, then sees a hunt succeed, sees the next pass wait 1 minute instead of 2', async (t) => {
@@ -215,7 +208,7 @@ test('a user whose pass fails with rate_limit, then sees a hunt succeed, sees th
     return false;
   };
   await watchIssues(fake);
-  assert.deepEqual(waits, [1, 1]);
+  expect(waits).toStrictEqual([1, 1]);
 });
 
 test('a user who watches an issue that is skipped in every pass finds one report for it in the summary file and a skipped count of 1 in run.end', async (t) => {
@@ -255,15 +248,14 @@ esac
     },
     watching: onOff(true),
   });
-  assert.equal(code, 0);
-  assert.equal(waits, 3);
+  expect(code).toBe(0);
+  expect(waits).toBe(3);
   const files = await readdir(runsDir(root));
   const summaryFile = files.find((name) => name.endsWith('.summary.json'))!;
   const summary = JSON.parse(await readFile(join(runsDir(root), summaryFile), 'utf8'));
-  assert.deepEqual(
+  expect(
     summary.issues.map((entry: { issue: number; outcome: string }) => [entry.issue, entry.outcome]),
-    [[5, 'skipped']],
-  );
+  ).toStrictEqual([[5, 'skipped']]);
   const log = await readFile(
     join(runsDir(root), summaryFile.replace('.summary.json', '.jsonl')),
     'utf8',
@@ -273,20 +265,17 @@ esac
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line))
     .find((record) => record.kind === 'run.end');
-  assert.equal(runEnd.skipped, 1);
+  expect(runEnd.skipped).toBe(1);
 });
 
 test('a user who watches an issue that is handed over, skipped and then done keeps both handled reports and exit code 1', async () => {
   const fake = watcher([['needs-human'], ['skipped'], ['done']]);
   const result = await watchIssues(fake);
-  assert.deepEqual(
-    result.reports.map((entry) => [entry.issue, entry.outcome]),
-    [
-      [1, 'needs-human'],
-      [1, 'done'],
-    ],
-  );
-  assert.equal(exitCode(result.reports), 1);
+  expect(result.reports.map((entry) => [entry.issue, entry.outcome])).toStrictEqual([
+    [1, 'needs-human'],
+    [1, 'done'],
+  ]);
+  expect(exitCode(result.reports)).toBe(1);
 });
 
 test('a user who watches gets the handled report in place of the skips of the same issue', async () => {
@@ -297,36 +286,33 @@ test('a user who watches gets the handled report in place of the skips of the sa
     ['skipped'],
   ]);
   const result = await watchIssues(fake);
-  assert.deepEqual(
-    result.reports.map((entry) => [entry.issue, entry.outcome]),
-    [
-      [1, 'needs-human'],
-      [2, 'skipped'],
-    ],
-  );
+  expect(result.reports.map((entry) => [entry.issue, entry.outcome])).toStrictEqual([
+    [1, 'needs-human'],
+    [2, 'skipped'],
+  ]);
 });
 
 test('a user who watches gets a summary for each pass that handled an issue', async () => {
   const fake = watcher([['done', 'skipped'], ['skipped'], ['needs-human']]);
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.passes, [[1, 2], [1]]);
-  assert.equal(exitCode(result.reports), 1);
+  expect(fake.passes).toStrictEqual([[1, 2], [1]]);
+  expect(exitCode(result.reports)).toBe(1);
 });
 
 test('a user who watches sees an issue that failed tried only once across passes', async () => {
   const fake = watcher([['error', 'done'], ['error', 'done'], ['error']]);
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1, 2, 2]);
-  assert.deepEqual(fake.passes, [[1, 2], [2]]);
-  assert.deepEqual(fake.waits, [1, 1, 2]);
-  assert.equal(exitCode(result.reports), 1);
+  expect(fake.processed).toStrictEqual([1, 2, 2]);
+  expect(fake.passes).toStrictEqual([[1, 2], [2]]);
+  expect(fake.waits).toStrictEqual([1, 1, 2]);
+  expect(exitCode(result.reports)).toBe(1);
 });
 
 test('a user who presses Ctrl-C during a wait stops watching at once', async () => {
   const fake = watcher([['done'], ['done']], [false]);
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(result.stoppedAt, undefined);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(result.stoppedAt).toBe(undefined);
 });
 
 test('a user who presses Ctrl-C during an issue stops watching after that issue', async () => {
@@ -339,9 +325,9 @@ test('a user who presses Ctrl-C during an issue stops watching after that issue'
   };
   fake.stop = () => stopped;
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(result.stoppedAt, 1);
-  assert.deepEqual(fake.waits, []);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(result.stoppedAt).toBe(1);
+  expect(fake.waits).toStrictEqual([]);
 });
 
 test('a user who asks to stop while a pass fetches the open issues gets no issue claimed in that pass', async () => {
@@ -355,9 +341,9 @@ test('a user who asks to stop while a pass fetches the open issues gets no issue
   };
   fake.stop = () => stopped;
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.deepEqual(fake.waits, [1]);
-  assert.equal(result.reports.length, 1);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(fake.waits).toStrictEqual([1]);
+  expect(result.reports.length).toBe(1);
 });
 
 test('a watching run stops after a pass that halts the run', async () => {
@@ -365,9 +351,9 @@ test('a watching run stops after a pass that halts the run', async () => {
   const process = fake.process;
   fake.process = async (target) => ({ ...(await process(target)), halt: true });
   const result = await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(result.stoppedAt, 1);
-  assert.deepEqual(fake.passes, [[1]]);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(result.stoppedAt).toBe(1);
+  expect(fake.passes).toStrictEqual([[1]]);
 });
 
 test('a watching run stops after a halt that comes after a failed fetch of the open issues in the same pass, and claims no issue in a later pass', async () => {
@@ -396,9 +382,9 @@ test('a watching run stops after a halt that comes after a failed fetch of the o
     return { ...ended, halt: true };
   };
   const result = await watchIssues({ ...fake, concurrency: 2 });
-  assert.deepEqual(fake.processed, [1, 2]);
-  assert.equal(result.stoppedAt, 1);
-  assert.deepEqual(fake.waits, []);
+  expect(fake.processed).toStrictEqual([1, 2]);
+  expect(result.stoppedAt).toBe(1);
+  expect(fake.waits).toStrictEqual([]);
 });
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -503,7 +489,7 @@ test('a user who takes back a pending stop with watch off sees the hunter hunt a
   await huntedAgain;
   resolve();
   await watched;
-  assert.equal(checks, 2);
+  expect(checks).toBe(2);
 });
 
 test('a user who watches with --hunt sees the hunter hunt while an issue runs', async () => {
@@ -511,8 +497,8 @@ test('a user who watches with --hunt sees the hunter hunt while an issue runs', 
   const hunting = hunter(fake, [[]]);
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.deepEqual(hunting.steps, ['hunt', 'wait 1', 'wait 2']);
-  assert.deepEqual(fake.processed, [1]);
+  expect(hunting.steps).toStrictEqual(['hunt', 'wait 1', 'wait 2']);
+  expect(fake.processed).toStrictEqual([1]);
 });
 
 test('a person who reads the run log while an issue runs sees the open count rise right after the hunter files an issue', async () => {
@@ -537,8 +523,8 @@ test('a person who reads the run log while an issue runs sees the open count ris
   };
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.equal(statuses[0], 2);
-  assert.deepEqual(fake.processed, [1, 2]);
+  expect(statuses[0]).toBe(2);
+  expect(fake.processed).toStrictEqual([1, 2]);
 });
 
 test('a user who watches with --hunt sees the hunter hunt only while fewer than huntCap issues are ready, and wait otherwise', async () => {
@@ -546,7 +532,7 @@ test('a user who watches with --hunt sees the hunter hunt only while fewer than 
   const hunting = hunter(fake, [[7], [7, 8], [7, 8], [8]], 2);
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.deepEqual(hunting.steps, [
+  expect(hunting.steps).toStrictEqual([
     'hunt',
     'wait 1',
     'wait 2',
@@ -573,8 +559,8 @@ test('a user who watches with --hunt sees the running issues left out of the rea
     return process(target);
   };
   await watchIssues(fake);
-  assert.deepEqual(hunting.steps, ['hunt', 'wait 1', 'wait 2']);
-  assert.deepEqual(hunting.counts, [1]);
+  expect(hunting.steps).toStrictEqual(['hunt', 'wait 1', 'wait 2']);
+  expect(hunting.counts).toStrictEqual([1]);
 });
 
 test('a user who watches with --hunt sees the hunter told which issues run, so it can count the issues they block', async () => {
@@ -595,7 +581,7 @@ test('a user who watches with --hunt sees the hunter told which issues run, so i
     return process(target);
   };
   await watchIssues(fake);
-  assert.deepEqual(seen[0], [1]);
+  expect(seen[0]).toStrictEqual([1]);
 });
 
 test('a user who watches with --hunt sees the hunter told which issues failed earlier in the run, so it leaves them out of the count', async () => {
@@ -616,7 +602,7 @@ test('a user who watches with --hunt sees the hunter told which issues failed ea
     return wait(minutes);
   };
   await watchIssues(fake);
-  assert.deepEqual(seen[0], [1]);
+  expect(seen[0]).toStrictEqual([1]);
 });
 
 async function huntDuringPass(
@@ -659,15 +645,15 @@ async function huntDuringPass(
 }
 
 test('a user who watches with --hunt sees the hunter leave out an issue that failed before the claim earlier in the same pass, and hunt while the pass goes on', async (t) => {
-  assert.deepEqual(await huntDuringPass(t, { 3: ['#30'] }), [1]);
+  expect(await huntDuringPass(t, { 3: ['#30'] })).toStrictEqual([1]);
 });
 
 test('a user who watches with --hunt sees the hunter leave out an issue whose only open blocker failed earlier in the same pass, and hunt while the pass goes on', async (t) => {
-  assert.deepEqual(await huntDuringPass(t, { 3: ['#1'] }), [1]);
+  expect(await huntDuringPass(t, { 3: ['#1'] })).toStrictEqual([1]);
 });
 
 test('a user who watches with --hunt sees the hunter still count an issue handed over after an error earlier in the same pass, and not hunt', async (t) => {
-  assert.deepEqual(await huntDuringPass(t, { 3: ['#30'] }, true), []);
+  expect(await huntDuringPass(t, { 3: ['#30'] }, true)).toStrictEqual([]);
 });
 
 test('a user who watches with --hunt and whose filed issues do not count as ready sees the hunter wait before each next hunt', async () => {
@@ -675,7 +661,7 @@ test('a user who watches with --hunt and whose filed issues do not count as read
   const hunting = hunter(fake, [[], []]);
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.deepEqual(hunting.steps, ['hunt', 'wait 1', 'hunt', 'wait 1', 'wait 2']);
+  expect(hunting.steps).toStrictEqual(['hunt', 'wait 1', 'hunt', 'wait 1', 'wait 2']);
 });
 
 test('a user who watches with --hunt sees each hunt asked to file up to huntCap less the ready issues that are not running', async () => {
@@ -683,7 +669,7 @@ test('a user who watches with --hunt sees each hunt asked to file up to huntCap 
   const hunting = hunter(fake, [[], [7], [7, 8]], 3);
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.deepEqual(hunting.counts, [3, 2, 1]);
+  expect(hunting.counts).toStrictEqual([3, 2, 1]);
 });
 
 test('a user who presses Ctrl-C during a hunt sees the watch stop after that hunt', async () => {
@@ -717,8 +703,8 @@ test('a user who presses Ctrl-C during a hunt sees the watch stop after that hun
   holdIssues(fake, hunted);
   const result = await watchIssues(fake);
   steps.push('watch end');
-  assert.deepEqual(steps, ['hunt start', 'hunt end', 'watch end']);
-  assert.equal(result.stoppedAt, 1);
+  expect(steps).toStrictEqual(['hunt start', 'hunt end', 'watch end']);
+  expect(result.stoppedAt).toBe(1);
 });
 
 test('a user who asks to stop while the hunter reads the ready issues sees no hunt start and the watch end after the running issue', async () => {
@@ -753,9 +739,9 @@ test('a user who asks to stop while the hunter reads the ready issues sees no hu
   holdIssues(fake, read);
   const result = await watchIssues(fake);
   steps.push('watch end');
-  assert.deepEqual(steps, ['ready', 'watch end']);
-  assert.deepEqual(fake.processed, [1]);
-  assert.equal(result.stoppedAt, 1);
+  expect(steps).toStrictEqual(['ready', 'watch end']);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(result.stoppedAt).toBe(1);
 });
 
 test('a user whose watch ends while the hunter reads the ready issues sees no hunt start', async () => {
@@ -785,7 +771,7 @@ test('a user whose watch ends while the hunter reads the ready issues sees no hu
   };
   await watchIssues(fake);
   steps.push('watch end');
-  assert.deepEqual(steps, ['ready', 'watch end']);
+  expect(steps).toStrictEqual(['ready', 'watch end']);
 });
 
 test('a user who watches with --hunt sees the hunter wait with the back-off after each failed hunt, and back at 1 minute after a hunt that succeeds', async () => {
@@ -793,7 +779,7 @@ test('a user who watches with --hunt sees the hunter wait with the back-off afte
   const hunting = hunter(fake, [[], [], [], []], 1, ['failed', 'failed', 'filed', 'failed']);
   holdIssues(fake, hunting.idle);
   await watchIssues(fake);
-  assert.deepEqual(hunting.steps, [
+  expect(hunting.steps).toStrictEqual([
     'hunt failed',
     'wait 1',
     'hunt failed',
@@ -827,7 +813,7 @@ test('a user whose watch ends while the hunter waits after a failed hunt sees th
   holdIssues(fake, waiting);
   await watchIssues(fake);
   steps.push('watch end');
-  assert.deepEqual(steps, ['hunt failed', 'wait 1', 'wait end', 'watch end']);
+  expect(steps).toStrictEqual(['hunt failed', 'wait 1', 'wait end', 'watch end']);
 });
 
 test('a user who watches with --hunt sees a claim leave the waiting hunter alone, with no new read of the open issues or their blockers before its back-off ends', async (t) => {
@@ -853,7 +839,7 @@ test('a user who watches with --hunt sees a claim leave the waiting hunter alone
   fake.hunter = {
     cap: 1,
     ready: repoHunter(target.context).ready,
-    hunt: async () => assert.fail('no hunt while enough issues are ready'),
+    hunt: async () => expect.fail('no hunt while enough issues are ready'),
     wait: async (minutes, signal) => {
       listingsAtBackoff = listings;
       waits.push(minutes);
@@ -873,10 +859,10 @@ test('a user who watches with --hunt sees a claim leave the waiting hunter alone
     return false;
   };
   await watchIssues(fake);
-  assert.deepEqual(fake.processed, [1]);
-  assert.deepEqual(waits, [1]);
-  assert.equal(listings, listingsAtBackoff);
-  assert.equal(blockerReads, 1);
+  expect(fake.processed).toStrictEqual([1]);
+  expect(waits).toStrictEqual([1]);
+  expect(listings).toBe(listingsAtBackoff);
+  expect(blockerReads).toBe(1);
 });
 
 test('a user who watches with --hunt sees passes that each skip an issue during a hunt not wake the hunter, which waits 1, 2, 3, 5, 10, 10 minutes', async () => {
@@ -919,8 +905,7 @@ test('a user who watches with --hunt sees passes that each skip an issue during 
     return wait(minutes);
   };
   await watchIssues(fake);
-  assert.deepEqual(
-    steps,
+  expect(steps).toStrictEqual(
     [1, 2, 3, 5, 10, 10].flatMap((minutes) => ['hunt', `wait ${minutes}`]),
   );
 });
@@ -956,7 +941,7 @@ test('a user who watches with --hunt sees passes that each skip an issue during 
     return wait(minutes);
   };
   await watchIssues(fake);
-  assert.deepEqual(waits, [1, 2, 3, 5, 10, 10, 10]);
+  expect(waits).toStrictEqual([1, 2, 3, 5, 10, 10, 10]);
 });
 
 test('a user who turns hunting on for a watch that started with it off sees the hunter start at once while the issue runs', async () => {
@@ -990,8 +975,8 @@ test('a user who turns hunting on for a watch that started with it off sees the 
     return process(target);
   };
   await watchIssues(fake);
-  assert.deepEqual(steps, ['on', 'ready', 'hunt']);
-  assert.deepEqual(fake.processed, [1]);
+  expect(steps).toStrictEqual(['on', 'ready', 'hunt']);
+  expect(fake.processed).toStrictEqual([1]);
 });
 
 test('a user who turns hunting off during a hunt sees that hunt finish with its result and no new hunt start', async () => {
@@ -1025,8 +1010,8 @@ test('a user who turns hunting off during a hunt sees that hunt finish with its 
     return process(target);
   };
   await watchIssues(fake);
-  assert.deepEqual(steps, ['ready', 'hunt start', 'hunt end']);
-  assert.deepEqual(fake.processed, [1, 1]);
+  expect(steps).toStrictEqual(['ready', 'hunt start', 'hunt end']);
+  expect(fake.processed).toStrictEqual([1, 1]);
 });
 
 test('a user who turns hunting off and on during a hunter back-off sees the hunter hunt again at once, with the back-off back at 1 minute', async () => {
@@ -1065,7 +1050,7 @@ test('a user who turns hunting off and on during a hunter back-off sees the hunt
     return process(target);
   };
   await watchIssues(fake);
-  assert.deepEqual(steps, [
+  expect(steps).toStrictEqual([
     'hunt failed',
     'wait 1',
     'wait end',
@@ -1089,8 +1074,8 @@ test('a user whose watch ends while hunting is off sees the hunter never read th
     wait: async () => undefined,
   };
   await watchIssues(fake);
-  assert.deepEqual(steps, []);
-  assert.deepEqual(fake.processed, [1]);
+  expect(steps).toStrictEqual([]);
+  expect(fake.processed).toStrictEqual([1]);
 });
 
 test('a user who watches with --hunt sees the hunter count an issue handed over after an error as ready once a person answers, and hunt for one issue fewer', async () => {
@@ -1115,5 +1100,5 @@ test('a user who watches with --hunt sees the hunter count an issue handed over 
     return wait(minutes);
   };
   await watchIssues(fake);
-  assert.deepEqual(hunting.counts, [1]);
+  expect(hunting.counts).toStrictEqual([1]);
 });

@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { runIssues } from '../src/worker/loop.mts';
 import { issue, report } from './loop-harness.mts';
 
@@ -49,10 +48,7 @@ test('a user with concurrency 1 whose landed issue needs its slot back while the
     },
   };
   const result = await runIssues(fake);
-  assert.equal(result.error, undefined);
-  assert.deepEqual(
-    result.reports.map((entry) => entry.issue),
-    [1, 2],
-  );
-  assert.equal(most, 1);
+  expect(result.error).toBe(undefined);
+  expect(result.reports.map((entry) => entry.issue)).toStrictEqual([1, 2]);
+  expect(most).toBe(1);
 });

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { PORTS } from '../src/worker/ports.mts';
@@ -43,15 +42,12 @@ test('a user whose base upgrades its formatter while an issue is in review gets 
       return agent(recorder, request);
     },
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const landed = await remoteMain(other);
-  assert.deepEqual(
-    [
-      await git(other, 'show', `${landed}:a.txt`),
-      await git(other, 'show', `${landed}:implementer.txt`),
-    ],
-    ['a.txt', 'implementer'],
-  );
+  expect([
+    await git(other, 'show', `${landed}:a.txt`),
+    await git(other, 'show', `${landed}:implementer.txt`),
+  ]).toStrictEqual(['a.txt', 'implementer']);
 });
 
 test('a user whose upgraded formatter undoes the approved edit gets an empty change hand-over without a push to the base', async (t) => {
@@ -90,7 +86,7 @@ test('a user whose upgraded formatter undoes the approved edit gets an empty cha
 
   const report = await target.run();
 
-  assert.deepEqual(target.closed, []);
-  assert.equal(report.reason, 'empty change');
-  assert.equal(await remoteMain(other), upgradedBase);
+  expect(target.closed).toStrictEqual([]);
+  expect(report.reason).toBe('empty change');
+  expect(await remoteMain(other)).toBe(upgradedBase);
 });

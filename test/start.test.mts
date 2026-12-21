@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { hasCode } from '../src/shared/errors.mts';
@@ -60,7 +59,9 @@ function cliCommand(
   child.stdout.on('data', (chunk) => (stdout += chunk));
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   return { child, stdout: () => stdout, stderr: () => stderr, exited };
 }
 
@@ -85,15 +86,17 @@ async function fakeWorker(
   options: Pick<Parameters<typeof startWorker>[0], 'registry' | 'successorLaunch'> = {},
 ) {
   const { logPath: _logPath, ...paths } = workerPaths(root);
-  const worker = await startWorker({
+  const worker = (await startWorker({
     root,
     ...paths,
     version: version ?? (await packageVersion()),
     runRepo,
     ...options,
+  }))!;
+  expect(worker).toBeTruthy();
+  t.onTestFinished(async () => {
+    await worker.close();
   });
-  assert.ok(worker);
-  t.after(() => worker.close());
   return worker;
 }
 
@@ -116,13 +119,13 @@ test('a user who runs start sees one line that the run started naming logs and s
   await fakeWorker(t, root, fake.runRepo);
   const observer = await connect(t, workerPaths(root).socketPath);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
-  assert.equal(started.stdout(), '');
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
+  expect(started.stdout()).toBe('');
   fake.controls().output?.('after start\n');
   await observer.next((value) => value.type === 'output' && value.text === 'after start\n');
-  assert.equal(fake.calls.length, 1);
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
+  expect(fake.calls.length).toBe(1);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
   fake.finish();
 });
 
@@ -131,12 +134,12 @@ test('a user who runs start without commands.testChanged sees one note that the 
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   const notes = started
     .stderr()
     .split('\n')
     .filter((line) => line.includes('testChanged'));
-  assert.deepEqual(notes, [
+  expect(notes).toStrictEqual([
     'commands.testChanged is not set; falling back to commands.test (the full test suite)',
   ]);
   fake.finish();
@@ -150,9 +153,9 @@ test('a user who runs start with commands.testChanged sees no fallback note', as
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.doesNotMatch(withoutSetupNotes(started.stderr()), /testChanged/);
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).not.toMatch(/testChanged/);
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
   fake.finish();
 });
 
@@ -160,18 +163,24 @@ async function racingStarts(t: TestContext, root: string, first: string[], secon
   const fake = fakeRuns();
   const { socketPath, lockPath } = workerPaths(root);
   const workerSocket = join(dirname(socketPath), 'raced.sock');
-  const worker = await startWorker({
+  const worker = (await startWorker({
     root,
     socketPath: workerSocket,
     lockPath,
     version: await packageVersion(),
     runRepo: fake.runRepo,
+  }))!;
+  expect(worker).toBeTruthy();
+  t.onTestFinished(async () => {
+    await worker.close();
   });
-  assert.ok(worker);
-  t.after(() => worker.close());
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   const held: { id: string; upstream: WebSocket; forward: () => void }[] = [];
   let firstHeld: () => void = () => undefined;
   const heldOne = new Promise<void>((resolve) => (firstHeld = resolve));
@@ -212,25 +221,24 @@ async function racingStarts(t: TestContext, root: string, first: string[], secon
 test('two users who run start in one repository at the same time see the run start for the first one, the status of that going run for the other one, exit code 0 for both and one run', async (t) => {
   const root = await repository(ORIGIN);
   const { fake, firstStart, secondStart } = await racingStarts(t, root, [], []);
-  assert.equal(await firstStart.exited, 0, firstStart.stderr());
-  assert.equal(await secondStart.exited, 0, secondStart.stderr());
-  assert.equal(withoutSetupNotes(firstStart.stderr()), STARTED);
-  assert.equal(
-    withoutSetupNotes(secondStart.stderr()),
+  expect(await firstStart.exited, firstStart.stderr()).toBe(0);
+  expect(await secondStart.exited, secondStart.stderr()).toBe(0);
+  expect(withoutSetupNotes(firstStart.stderr())).toBe(STARTED);
+  expect(withoutSetupNotes(secondStart.stderr())).toBe(
     await statusLines(await packageVersion(), 'on', 'off'),
   );
-  assert.equal(fake.calls.length, 1);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
 });
 
 test('a user who runs start --cli pi at the same time as another start sees that the run has not read its CLI and exit code 1, not that the run started', async (t) => {
   const root = await repository(ORIGIN);
   const { fake, firstStart, secondStart } = await racingStarts(t, root, [], ['--cli', 'pi']);
-  assert.equal(await firstStart.exited, 0, firstStart.stderr());
-  assert.equal(await secondStart.exited, 1, secondStart.stderr());
-  assert.match(secondStart.stderr(), /the run has not read its CLI yet, try again soon/);
-  assert.doesNotMatch(secondStart.stderr(), /the run started/);
-  assert.equal(fake.calls.length, 1);
+  expect(await firstStart.exited, firstStart.stderr()).toBe(0);
+  expect(await secondStart.exited, secondStart.stderr()).toBe(1);
+  expect(secondStart.stderr()).toMatch(/the run has not read its CLI yet, try again soon/);
+  expect(secondStart.stderr()).not.toMatch(/the run started/);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
 });
 
@@ -240,12 +248,11 @@ test('a user whose config has no commands runs start and gets exit code 1, an er
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 1);
-  assert.match(
-    started.stderr(),
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(
     /\.next-issue\/config\.json lacks the commands setup, format, typecheck, lint and test\./,
   );
-  assert.equal(fake.calls.length, 0);
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user whose commands lack lint and test runs start and gets exit code 1, an error that names both and no run', async (t) => {
@@ -254,9 +261,9 @@ test('a user whose commands lack lint and test runs start and gets exit code 1, 
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /lacks the commands lint and test\./);
-  assert.equal(fake.calls.length, 0);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/lacks the commands lint and test\./);
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user whose config holds setupCommand runs start and gets exit code 1, the unknown field error and no run', async (t) => {
@@ -265,17 +272,16 @@ test('a user whose config holds setupCommand runs start and gets exit code 1, th
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /unknown field: setupCommand/);
-  assert.equal(fake.calls.length, 0);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/unknown field: setupCommand/);
+  expect(fake.calls.length).toBe(0);
 });
 
 async function assertShipped(folder: string, name: string): Promise<void> {
   const files = await readdir(join(SKILLS, name));
-  assert.deepEqual((await readdir(folder)).sort(), files.sort());
+  expect((await readdir(folder)).sort()).toStrictEqual(files.sort());
   for (const file of files) {
-    assert.equal(
-      await readFile(join(folder, file), 'utf8'),
+    expect(await readFile(join(folder, file), 'utf8')).toBe(
       await readFile(join(SKILLS, name, file), 'utf8'),
     );
   }
@@ -285,7 +291,7 @@ async function startWithSkills(t: TestContext, root: string, home: string): Prom
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, [], { ...process.env, HOME: home });
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
   return started.stderr();
 }
@@ -304,12 +310,14 @@ test('a user without Python who runs start reaches the worker, keeps the old ski
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, [], { ...process.env, HOME: home, PATH: bin });
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(fake.calls.length, 1);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
-  assert.ok(started.stderr().includes(`skipped refresh of ${project}: spawn python3 ENOENT`));
-  assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), OUTDATED_ANSWER);
-  assert.deepEqual(await readdir(join(root, '.agents')), ['skills']);
+  expect(
+    started.stderr().includes(`skipped refresh of ${project}: spawn python3 ENOENT`),
+  ).toBeTruthy();
+  expect(await readFile(join(project, 'SKILL.md'), 'utf8')).toBe(OUTDATED_ANSWER);
+  expect(await readdir(join(root, '.agents'))).toStrictEqual(['skills']);
 });
 
 for (const [outdated, sibling] of [
@@ -324,11 +332,11 @@ for (const [outdated, sibling] of [
     await writeFile(join(project, 'SKILL.md'), OUTDATED_ANSWER);
     const stderr = await startWithSkills(t, root, home);
     await assertShipped(project, 'answer-hand-over');
-    assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
+    expect(stderr).toMatch(new RegExp(`^updated ${project}$`, 'm'));
     const projectSibling = join(root, sibling, 'skills', 'answer-hand-over');
     await assertShipped(projectSibling, 'answer-hand-over');
-    assert.match(stderr, new RegExp(`^wrote ${projectSibling}$`, 'm'));
-    assert.deepEqual(await readdir(home), []);
+    expect(stderr).toMatch(new RegExp(`^wrote ${projectSibling}$`, 'm'));
+    expect(await readdir(home)).toStrictEqual([]);
   });
 }
 
@@ -340,7 +348,7 @@ test('a user with an unmodified shipped copy from before the ownership marker wh
   await rm(join(project, OWNERSHIP_MARKER), { force: true });
   const stderr = await startWithSkills(t, root, home);
   await assertShipped(project, 'answer-hand-over');
-  assert.match(stderr, new RegExp(`^updated ${project}$`, 'm'));
+  expect(stderr).toMatch(new RegExp(`^updated ${project}$`, 'm'));
 });
 
 test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.agents/skills, one from before the ownership marker, who runs start gets each copy removed, sees removed with its folder, keeps their other skills and gets the skills in the main worktree', async (t) => {
@@ -359,10 +367,10 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   await writeFile(join(home, '.agents', 'skills', 'mine', 'SKILL.md'), 'mine');
   const stderr = await startWithSkills(t, root, home);
   for (const folder of removed) {
-    assert.match(stderr, new RegExp(`^removed ${folder}$`, 'm'));
+    expect(stderr).toMatch(new RegExp(`^removed ${folder}$`, 'm'));
   }
-  assert.deepEqual(await readdir(join(home, '.claude', 'skills')), []);
-  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), ['mine']);
+  expect(await readdir(join(home, '.claude', 'skills'))).toStrictEqual([]);
+  expect(await readdir(join(home, '.agents', 'skills'))).toStrictEqual(['mine']);
   for (const parent of ['.claude', '.agents']) {
     for (const name of ['create-issue', 'answer-hand-over']) {
       await assertShipped(join(root, parent, 'skills', name), name);
@@ -377,8 +385,8 @@ test('a user with a Finder .DS_Store in a user-wide next-issue skill copy who ru
   await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
   await writeFile(join(folder, '.DS_Store'), 'finder');
   const stderr = await startWithSkills(t, root, home);
-  assert.match(stderr, new RegExp(`^removed ${folder}$`, 'm'));
-  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), []);
+  expect(stderr).toMatch(new RegExp(`^removed ${folder}$`, 'm'));
+  expect(await readdir(join(home, '.agents', 'skills'))).toStrictEqual([]);
 });
 
 test('a user who runs start keeps their customised user-wide skill', async (t) => {
@@ -391,7 +399,7 @@ test('a user who runs start keeps their customised user-wide skill', async (t) =
   await writeFile(skill, customised);
 
   await startWithSkills(t, root, home);
-  assert.equal(await readFile(skill, 'utf8'), customised);
+  expect(await readFile(skill, 'utf8')).toBe(customised);
 });
 
 test('a user with neither copy of a skill who runs start gets it installed in .claude/skills and .agents/skills of the main worktree and sees wrote with each folder', async (t) => {
@@ -402,14 +410,14 @@ test('a user with neither copy of a skill who runs start gets it installed in .c
     for (const parent of ['.claude', '.agents']) {
       const folder = join(root, parent, 'skills', name);
       await assertShipped(folder, name);
-      assert.match(stderr, new RegExp(`^wrote ${folder}$`, 'm'));
+      expect(stderr).toMatch(new RegExp(`^wrote ${folder}$`, 'm'));
     }
   }
-  assert.deepEqual(await readdir(home), []);
+  expect(await readdir(home)).toStrictEqual([]);
   const status = await must('git', ['status', '--porcelain', '--untracked-files=all'], {
     cwd: root,
   });
-  assert.doesNotMatch(status, /skills/);
+  expect(status).not.toMatch(/skills/);
 });
 
 for (const [own, sibling] of [
@@ -424,11 +432,13 @@ for (const [own, sibling] of [
     await mkdir(user, { recursive: true });
     await writeFile(join(user, 'SKILL.md'), mine);
     const stderr = await startWithSkills(t, root, home);
-    assert.deepEqual(await readdir(user), ['SKILL.md']);
-    assert.equal(await readFile(join(user, 'SKILL.md'), 'utf8'), mine);
-    assert.match(stderr, new RegExp(`^kept ${user}: edited or not a known next-issue copy$`, 'm'));
-    assert.doesNotMatch(stderr, /^(updated|removed) /m);
-    assert.deepEqual(await readdir(home), [own]);
+    expect(await readdir(user)).toStrictEqual(['SKILL.md']);
+    expect(await readFile(join(user, 'SKILL.md'), 'utf8')).toBe(mine);
+    expect(stderr).toMatch(
+      new RegExp(`^kept ${user}: edited or not a known next-issue copy$`, 'm'),
+    );
+    expect(stderr).not.toMatch(/^(updated|removed) /m);
+    expect(await readdir(home)).toStrictEqual([own]);
     for (const folder of [own, sibling]) {
       await assertShipped(join(root, folder, 'skills', 'create-issue'), 'create-issue');
     }
@@ -453,14 +463,14 @@ for (const scope of ['user', 'project']) {
     }
     const stderr = await startWithSkills(t, root, home);
     for (const [folder, skill] of skills) {
-      assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'team.md']);
-      assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
-      assert.equal(await readFile(join(folder, 'team.md'), 'utf8'), 'team notes\n');
+      expect((await readdir(folder)).sort()).toStrictEqual(['SKILL.md', 'team.md']);
+      expect(await readFile(join(folder, 'SKILL.md'), 'utf8')).toBe(skill);
+      expect(await readFile(join(folder, 'team.md'), 'utf8')).toBe('team notes\n');
       const reason =
         scope === 'user' ? 'edited or not a known next-issue copy' : 'not a next-issue skill';
-      assert.match(stderr, new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
+      expect(stderr).toMatch(new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
     }
-    assert.doesNotMatch(stderr, /^updated /m);
+    expect(stderr).not.toMatch(/^updated /m);
   });
 }
 
@@ -525,17 +535,16 @@ test('a user on the base with an unpushed commit who runs start in a terminal in
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'y\n', home);
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.match(started.stderr(), /commit and push the removal/);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: root }), head);
-  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: origin }), pushed);
-  assert.equal(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }), '');
+  expect(started.stderr()).toMatch(/commit and push the removal/);
+  expect(fake.calls.length).toBe(1);
+  expect(await must('git', ['rev-parse', 'HEAD'], { cwd: root })).toBe(head);
+  expect(await must('git', ['rev-parse', 'HEAD'], { cwd: origin })).toBe(pushed);
+  expect(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root })).toBe('');
   await assertShipped(project, 'answer-hand-over');
   const staged = await must('git', ['diff', '--cached', '--name-status'], { cwd: root });
-  assert.deepEqual(
-    staged.split('\n').sort(),
+  expect(staged.split('\n').sort()).toStrictEqual(
     [
       'M\tnotes.md',
       ...(await readdir(join(SKILLS, 'answer-hand-over'))).map(
@@ -553,10 +562,10 @@ test('a user who runs start in a terminal in a repository that tracks a next-iss
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'n\n', home);
-  assert.equal(await started.exited, 1, started.stderr());
-  assert.equal(fake.calls.length, 0);
-  assert.deepEqual(await gitState(root), before);
-  assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), skill);
+  expect(await started.exited, started.stderr()).toBe(1);
+  expect(fake.calls.length).toBe(0);
+  expect(await gitState(root)).toStrictEqual(before);
+  expect(await readFile(join(project, 'SKILL.md'), 'utf8')).toBe(skill);
 });
 
 test('a user who runs start in a terminal in a repository that tracks a next-issue skill and closes stdin at the question sees exit code 1, an error that says no answer came, no run, and the index and the skill folder as they were', async (t) => {
@@ -567,11 +576,11 @@ test('a user who runs start in a terminal in a repository that tracks a next-iss
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, '', home);
-  assert.equal(await started.exited, 1, started.stderr());
-  assert.match(started.stderr(), /stdin closed before an answer/);
-  assert.equal(fake.calls.length, 0);
-  assert.deepEqual(await gitState(root), before);
-  assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), skill);
+  expect(await started.exited, started.stderr()).toBe(1);
+  expect(started.stderr()).toMatch(/stdin closed before an answer/);
+  expect(fake.calls.length).toBe(0);
+  expect(await gitState(root)).toStrictEqual(before);
+  expect(await readFile(join(project, 'SKILL.md'), 'utf8')).toBe(skill);
 });
 
 test('a user who runs start with no terminal in a repository that tracks a next-issue skill sees exit code 1, the command to untrack the skill folders and no commit or push command, and nothing changed', async (t) => {
@@ -582,12 +591,12 @@ test('a user who runs start with no terminal in a repository that tracks a next-
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, [], { ...process.env, HOME: home });
-  assert.equal(await started.exited, 1, started.stderr());
-  assert.equal(fake.calls.length, 0);
-  assert.match(started.stderr(), /`git rm -r --cached -- \.claude\/skills\/answer-hand-over\/`/);
-  assert.doesNotMatch(started.stderr(), /git commit|git push/);
-  assert.deepEqual(await gitState(root), before);
-  assert.equal(await readFile(join(project, 'SKILL.md'), 'utf8'), skill);
+  expect(await started.exited, started.stderr()).toBe(1);
+  expect(fake.calls.length).toBe(0);
+  expect(started.stderr()).toMatch(/`git rm -r --cached -- \.claude\/skills\/answer-hand-over\/`/);
+  expect(started.stderr()).not.toMatch(/git commit|git push/);
+  expect(await gitState(root)).toStrictEqual(before);
+  expect(await readFile(join(project, 'SKILL.md'), 'utf8')).toBe(skill);
 });
 
 test('a user who runs start in a terminal in a repository that tracks a next-issue skill in .agents/skills and answers yes is asked to untrack .agents/skills/answer-hand-over/, gets it untracked and the run started', async (t) => {
@@ -595,14 +604,13 @@ test('a user who runs start in a terminal in a repository that tracks a next-iss
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'y\n', await tempDir());
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.equal(fake.calls.length, 1);
-  assert.match(
-    started.stderr(),
+  expect(fake.calls.length).toBe(1);
+  expect(started.stderr()).toMatch(
     /git tracks the next-issue skills in \.agents\/skills\/answer-hand-over\/\. Untrack them\?/,
   );
-  assert.equal(await must('git', ['ls-files', '--', '.agents/skills'], { cwd: root }), '');
+  expect(await must('git', ['ls-files', '--', '.agents/skills'], { cwd: root })).toBe('');
 });
 
 test('a user who staged a next-issue skill that no commit holds who runs start in a terminal and answers yes gets the skill unstaged, no new commit, the other staged file still staged and the run started', async (t) => {
@@ -616,14 +624,13 @@ test('a user who staged a next-issue skill that no commit holds who runs start i
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'y\n', await tempDir());
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.equal(fake.calls.length, 1);
-  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: root }), head);
-  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: origin }), head);
-  assert.equal(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }), '');
-  assert.equal(
-    await must('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root }),
+  expect(fake.calls.length).toBe(1);
+  expect(await must('git', ['rev-parse', 'HEAD'], { cwd: root })).toBe(head);
+  expect(await must('git', ['rev-parse', 'HEAD'], { cwd: origin })).toBe(head);
+  expect(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root })).toBe('');
+  expect(await must('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root })).toBe(
     'M  notes.md',
   );
 });
@@ -637,13 +644,15 @@ test('a user who staged a next-issue skill in a repository with no commit who ru
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'y\n', await tempDir());
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.equal(fake.calls.length, 1);
-  assert.match(started.stderr(), / untracked \.claude\/skills\/answer-hand-over\/$/m);
-  await assert.rejects(must('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root }));
-  assert.equal(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }), '');
-  assert.equal(await must('git', ['diff', '--cached', '--name-only'], { cwd: root }), 'notes.md');
+  expect(fake.calls.length).toBe(1);
+  expect(started.stderr()).toMatch(/ untracked \.claude\/skills\/answer-hand-over\/$/m);
+  await expect(
+    must('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root }),
+  ).rejects.toThrow();
+  expect(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root })).toBe('');
+  expect(await must('git', ['diff', '--cached', '--name-only'], { cwd: root })).toBe('notes.md');
 });
 
 async function trackingOwnSkill(): Promise<{ root: string; folder: string; own: string }> {
@@ -668,17 +677,16 @@ for (const terminal of [true, false]) {
     const started = terminal
       ? startInTerminal(t, root, 'y\n', home)
       : startCommand(t, root, [], { ...process.env, HOME: home });
-    assert.equal(await started.exited, 0, started.stderr());
+    expect(await started.exited, started.stderr()).toBe(0);
     fake.finish();
-    assert.equal(fake.calls.length, 1);
-    assert.doesNotMatch(started.stderr(), /untrack/);
-    assert.match(started.stderr(), new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
-    assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: root }), head);
-    assert.equal(
-      await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }),
+    expect(fake.calls.length).toBe(1);
+    expect(started.stderr()).not.toMatch(/untrack/);
+    expect(started.stderr()).toMatch(new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+    expect(await must('git', ['rev-parse', 'HEAD'], { cwd: root })).toBe(head);
+    expect(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root })).toBe(
       '.claude/skills/create-issue/SKILL.md',
     );
-    assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), own);
+    expect(await readFile(join(folder, 'SKILL.md'), 'utf8')).toBe(own);
   });
 }
 
@@ -698,18 +706,17 @@ test('a user whose repository tracks their own answer-hand-over skill whose desc
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, 'y\n', home);
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.equal(fake.calls.length, 1);
-  assert.doesNotMatch(started.stderr(), /untrack/);
-  assert.match(started.stderr(), new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
-  assert.equal(await must('git', ['rev-parse', 'HEAD'], { cwd: root }), head);
-  assert.equal(
-    await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root }),
+  expect(fake.calls.length).toBe(1);
+  expect(started.stderr()).not.toMatch(/untrack/);
+  expect(started.stderr()).toMatch(new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+  expect(await must('git', ['rev-parse', 'HEAD'], { cwd: root })).toBe(head);
+  expect(await must('git', ['ls-files', '--', '.claude/skills'], { cwd: root })).toBe(
     '.claude/skills/answer-hand-over/SKILL.md\n.claude/skills/answer-hand-over/team.md',
   );
-  assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), own);
-  assert.equal(await readFile(join(folder, 'team.md'), 'utf8'), 'team notes\n');
+  expect(await readFile(join(folder, 'SKILL.md'), 'utf8')).toBe(own);
+  expect(await readFile(join(folder, 'team.md'), 'utf8')).toBe('team notes\n');
 });
 
 test('a user who runs start in a terminal in a repository that tracks no next-issue skill sees no question and the run started', async (t) => {
@@ -718,10 +725,10 @@ test('a user who runs start in a terminal in a repository that tracks no next-is
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startInTerminal(t, root, '', home);
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   fake.finish();
-  assert.doesNotMatch(started.stderr(), /untrack/);
-  assert.equal(fake.calls.length, 1);
+  expect(started.stderr()).not.toMatch(/untrack/);
+  expect(fake.calls.length).toBe(1);
 });
 
 async function shippedInEveryFolder(root: string): Promise<string[]> {
@@ -743,8 +750,8 @@ test('a user whose copies of the skills match the shipped ones who runs start ke
   const before = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
   const stderr = await startWithSkills(t, root, home);
   const after = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
-  assert.deepEqual(after, before);
-  assert.doesNotMatch(withoutSetupNotes(stderr), /skills\//);
+  expect(after).toStrictEqual(before);
+  expect(withoutSetupNotes(stderr)).not.toMatch(/skills\//);
 });
 
 test('a user whose next-issue skill copies match the shipped ones apart from a Finder .DS_Store who runs start keeps them as they are and sees nothing about them', async (t) => {
@@ -757,15 +764,17 @@ test('a user whose next-issue skill copies match the shipped ones apart from a F
   const before = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
   const stderr = await startWithSkills(t, root, home);
   const after = await Promise.all(folders.map(async (folder) => (await stat(folder)).ino));
-  assert.deepEqual(after, before);
-  assert.doesNotMatch(withoutSetupNotes(stderr), /skills\//);
+  expect(after).toStrictEqual(before);
+  expect(withoutSetupNotes(stderr)).not.toMatch(/skills\//);
 });
 
 test('a user who runs start with no flags sees start exit with 0 and the run wait for new issues in the worker after a pass instead of ending', async (t) => {
   const root = await repository(ORIGIN);
-  t.after(() => killWorker(root));
+  t.onTestFinished(async () => {
+    await killWorker(root);
+  });
   const started = startCommand(t, root, [], await idleGh(t));
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   const log = workerPaths(root).logPath;
   await until(() => / watch\.wait /.test(readFileSync(log, 'utf8')), 'the wait after the pass');
 });
@@ -773,9 +782,8 @@ test('a user who runs start with no flags sees start exit with 0 and the run wai
 test('a user who runs start with --hunt on and --watch off sees an error that hunting needs watching and exit code 1', async (t) => {
   const root = await repository(ORIGIN);
   const started = startCommand(t, root, ['--hunt', 'on', '--watch', 'off']);
-  assert.equal(await started.exited, 1);
-  assert.match(
-    started.stderr(),
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(
     /hunting needs watching: `--hunt on` does not go with `--watch off`/,
   );
 });
@@ -784,8 +792,8 @@ test('a user who runs start with --watch and no value or another value sees an e
   const root = await repository(ORIGIN);
   for (const args of [['--watch'], ['--watch', 'yes']]) {
     const started = startCommand(t, root, args);
-    assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /`--watch` takes `on` or `off`/);
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toMatch(/`--watch` takes `on` or `off`/);
   }
 });
 
@@ -803,10 +811,10 @@ test('a user who runs watch or hunt with a run going sees the run switch, the ne
     [['hunt', 'off'], 'watching on, hunting off\n', true, false],
   ] as const) {
     const switched = cliCommand(t, root, [...argv]);
-    assert.equal(await switched.exited, 0, switched.stderr());
-    assert.equal(switched.stdout(), printed);
-    assert.equal(fake.controls().watching?.on(), watching);
-    assert.equal(fake.controls().hunting?.on(), hunting);
+    expect(await switched.exited, switched.stderr()).toBe(0);
+    expect(switched.stdout()).toBe(printed);
+    expect(fake.controls().watching?.on()).toBe(watching);
+    expect(fake.controls().hunting?.on()).toBe(hunting);
   }
   fake.finish();
 });
@@ -817,8 +825,12 @@ test('a user who runs watch on or hunt on while the run is stopping sees the run
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'stopping', watching: true, hunting: true, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   const version = await packageVersion();
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version }));
@@ -839,9 +851,9 @@ test('a user who runs watch on or hunt on while the run is stopping sees the run
     ['hunt', 'on'],
   ]) {
     const switched = cliCommand(t, root, argv);
-    assert.equal(await switched.exited, 1);
-    assert.equal(switched.stdout(), '');
-    assert.match(switched.stderr(), /the run is stopping/);
+    expect(await switched.exited).toBe(1);
+    expect(switched.stdout()).toBe('');
+    expect(switched.stderr()).toMatch(/the run is stopping/);
   }
 });
 
@@ -851,8 +863,12 @@ test('a user whose worker answers with a malformed runs message before the real 
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'stopping', watching: true, hunting: true, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   const version = await packageVersion();
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version }));
@@ -870,9 +886,9 @@ test('a user whose worker answers with a malformed runs message before the real 
     });
   });
   const switched = cliCommand(t, root, ['watch', 'on']);
-  assert.equal(await switched.exited, 1);
-  assert.equal(switched.stdout(), '');
-  assert.match(switched.stderr(), /the run is stopping/);
+  expect(await switched.exited).toBe(1);
+  expect(switched.stdout()).toBe('');
+  expect(switched.stderr()).toMatch(/the run is stopping/);
 });
 
 test('a user who runs watch or hunt with no worker or no run going sees that no run is going, exit code 0 and no worker started', async (t) => {
@@ -882,16 +898,16 @@ test('a user who runs watch or hunt with no worker or no run going sees that no 
     ['hunt', 'off'],
   ]) {
     const switched = cliCommand(t, root, argv);
-    assert.equal(await switched.exited, 0);
-    assert.equal(switched.stdout(), 'no run is going in this repository\n');
+    expect(await switched.exited).toBe(0);
+    expect(switched.stdout()).toBe('no run is going in this repository\n');
   }
-  await assert.rejects(readFile(workerPaths(root).logPath, 'utf8'));
+  await expect(readFile(workerPaths(root).logPath, 'utf8')).rejects.toThrow();
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const switched = cliCommand(t, root, ['watch', 'off']);
-  assert.equal(await switched.exited, 0);
-  assert.equal(switched.stdout(), 'no run is going in this repository\n');
-  assert.equal(fake.calls.length, 0);
+  expect(await switched.exited).toBe(0);
+  expect(switched.stdout()).toBe('no run is going in this repository\n');
+  expect(fake.calls.length).toBe(0);
 });
 
 async function runningInWorker(t: TestContext, root: string) {
@@ -917,9 +933,9 @@ test('a user who runs stop while the run waits between passes with no hunt going
   const { fake, other } = await runningInWorker(t, root);
   const slept = fake.controls().interrupts.sleep(60_000);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run stopped\n');
-  assert.equal(await slept, false);
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run stopped\n');
+  expect(await slept).toBe(false);
   fake.finish();
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopped');
 });
@@ -928,8 +944,8 @@ test('a user who runs stop while the run is between steps of a pass with no issu
   const root = await repository(ORIGIN);
   const { fake } = await runningInWorker(t, root);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run is stopping\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run is stopping\n');
   fake.finish();
 });
 
@@ -938,10 +954,10 @@ test('a user who runs stop while the run holds issues sees that the run will sto
   const { fake, other } = await runningInWorker(t, root);
   await runIssues(other, root, fake.controls(), [12, 15, 16]);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run will stop after #12, #15 and #16\n');
-  assert.equal(fake.controls().interrupts.afterIssue(), true);
-  assert.equal(fake.controls().interrupts.afterRound(), false);
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run will stop after #12, #15 and #16\n');
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
+  expect(fake.controls().interrupts.afterRound()).toBe(false);
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
   fake.finish();
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopped');
@@ -952,8 +968,8 @@ test('a user who runs stop while a hunt is going and no issue runs sees that the
   const { fake } = await runningInWorker(t, root);
   fake.controls().onHunter!(() => true);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run will stop after its current hunt\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run will stop after its current hunt\n');
   fake.finish();
 });
 
@@ -963,8 +979,8 @@ test('a user who runs stop while the run holds issues and a hunt is going sees t
   await runIssues(other, root, fake.controls(), [12, 15]);
   fake.controls().onHunter!(() => true);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run will stop after #12, #15 and its current hunt\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run will stop after #12, #15 and its current hunt\n');
   fake.finish();
 });
 
@@ -974,8 +990,12 @@ test('a user who runs stop with a worker that sends no stopping reply sees that 
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'running', watching: true, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   const received: unknown[] = [];
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
@@ -983,18 +1003,15 @@ test('a user who runs stop with a worker that sends no stopping reply sees that 
     socket.on('message', (data) => received.push(JSON.parse(String(data))));
   });
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run will stop after its current issues\n');
-  assert.equal(received.length, 1);
-  assert.deepEqual(
-    { ...(received[0] as object), id: undefined },
-    {
-      type: 'stop',
-      root,
-      after: 'issue',
-      id: undefined,
-    },
-  );
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run will stop after its current issues\n');
+  expect(received.length).toBe(1);
+  expect({ ...(received[0] as object), id: undefined }).toStrictEqual({
+    type: 'stop',
+    root,
+    after: 'issue',
+    id: undefined,
+  });
 });
 
 test('a user who runs stop when the worker reports the run ended sees that the run stopped and exit code 0', async (t) => {
@@ -1008,16 +1025,20 @@ test('a user who runs stop when the worker reports the run ended sees that the r
     issues: [{ issue: 12 }],
   };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
     socket.on('message', () => socket.send(JSON.stringify({ type: 'end', root, code: 0 })));
   });
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run stopped\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run stopped\n');
 });
 
 test('a user who runs stop when the connection closes before a reply sees that the run stopped and exit code 0', async (t) => {
@@ -1031,16 +1052,20 @@ test('a user who runs stop when the connection closes before a reply sees that t
     issues: [{ issue: 12 }],
   };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
     socket.on('message', () => socket.close());
   });
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run stopped\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run stopped\n');
 });
 
 test('a user who runs stop with a worker that refuses it sees the refusal on stderr and exit code 1', async (t) => {
@@ -1049,8 +1074,12 @@ test('a user who runs stop with a worker that refuses it sees the refusal on std
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'running', watching: true, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
@@ -1060,9 +1089,9 @@ test('a user who runs stop with a worker that refuses it sees the refusal on std
     });
   });
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 1);
-  assert.equal(stopped.stdout(), '');
-  assert.equal(stopped.stderr(), 'the worker is stopping\n');
+  expect(await stopped.exited).toBe(1);
+  expect(stopped.stdout()).toBe('');
+  expect(stopped.stderr()).toBe('the worker is stopping\n');
 });
 
 test('a user who runs stop while the run is stopping sees that it is stopping already and exit code 0', async (t) => {
@@ -1075,9 +1104,9 @@ test('a user who runs stop while the run is stopping sees that it is stopping al
   other.send({ type: 'stop', root, after: 'round' });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run is stopping already\n');
-  assert.equal(fake.controls().interrupts.afterRound(), true);
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run is stopping already\n');
+  expect(fake.controls().interrupts.afterRound()).toBe(true);
   fake.finish();
 });
 
@@ -1092,27 +1121,27 @@ test('a user who runs stop while the run stops for an upgrade sees that it will 
   await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade !== undefined);
   await runIssues(other, root, fake.controls(), [7]);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run will stop after #7 and not start again\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run will stop after #7 and not start again\n');
   const dropped = await other.next(
     (value) => value.type === 'runs' && value.runs[root]?.upgrade === undefined,
   );
-  assert.equal(dropped.type === 'runs' && dropped.runs[root]!.status, 'stopping');
+  expect(dropped.type === 'runs' && dropped.runs[root]!.status).toBe('stopping');
   fake.finish();
 });
 
 test('a user who runs stop with no worker or no run going sees that no run is going, exit code 0 and no worker started', async (t) => {
   const root = await repository(ORIGIN);
   const alone = cliCommand(t, root, ['stop']);
-  assert.equal(await alone.exited, 0);
-  assert.equal(alone.stdout(), 'no run is going in this repository\n');
-  await assert.rejects(readFile(workerPaths(root).logPath, 'utf8'));
+  expect(await alone.exited).toBe(0);
+  expect(alone.stdout()).toBe('no run is going in this repository\n');
+  await expect(readFile(workerPaths(root).logPath, 'utf8')).rejects.toThrow();
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const idle = cliCommand(t, root, ['stop']);
-  assert.equal(await idle.exited, 0);
-  assert.equal(idle.stdout(), 'no run is going in this repository\n');
-  assert.equal(fake.calls.length, 0);
+  expect(await idle.exited).toBe(0);
+  expect(idle.stdout()).toBe('no run is going in this repository\n');
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user who runs status with a run going sees the client version, the worker version, the agent CLI, its state, watching, hunting and each running issue with its step on lines of their own, exit code 0 and the run unchanged', async (t) => {
@@ -1130,9 +1159,8 @@ test('a user who runs status with a run going sees the client version, the worke
   controls.onEvent!({ kind: 'ci-checks.start', issue: 626 });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 3);
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.equal(
-    status.stdout(),
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toBe(
     [
       `client: ${await packageVersion()}`,
       `worker: ${await packageVersion()}`,
@@ -1147,9 +1175,9 @@ test('a user who runs status with a run going sees the client version, the worke
       '',
     ].join('\n'),
   );
-  assert.equal(controls.interrupts.afterIssue(), false);
-  assert.equal(controls.hunting?.on(), true);
-  assert.equal(controls.watching?.on(), true);
+  expect(controls.interrupts.afterIssue()).toBe(false);
+  expect(controls.hunting?.on()).toBe(true);
+  expect(controls.watching?.on()).toBe(true);
   fake.finish();
 });
 
@@ -1158,11 +1186,11 @@ test('a user who runs status before a run started without --cli reads its config
   const { fake, other } = await goingRun(t, root);
   const status = async (): Promise<string> => {
     const shown = cliCommand(t, root, ['status']);
-    assert.equal(await shown.exited, 0, shown.stderr());
+    expect(await shown.exited, shown.stderr()).toBe(0);
     return shown.stdout().split('\n').slice(0, 3).join('\n');
   };
   const version = await packageVersion();
-  assert.equal(await status(), `client: ${version}\nworker: ${version}\nstate: running`);
+  expect(await status()).toBe(`client: ${version}\nworker: ${version}\nstate: running`);
   fake.controls().onEvent!({
     kind: 'run.start',
     cli: 'claude',
@@ -1170,7 +1198,7 @@ test('a user who runs status before a run started without --cli reads its config
     runId: 'r',
   });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.cli === 'claude');
-  assert.equal(await status(), `client: ${version}\nworker: ${version}\ncli: claude`);
+  expect(await status()).toBe(`client: ${version}\nworker: ${version}\ncli: claude`);
   fake.finish();
 });
 
@@ -1187,11 +1215,10 @@ test('a user who runs status while two issues wait for a person sees them on one
   const runs = await other.next(
     (value) => value.type === 'runs' && value.runs[root]?.issues.length === 1,
   );
-  assert.deepEqual(runs.type === 'runs' && runs.runs[root]?.waiting, [612, 640]);
+  expect(runs.type === 'runs' && runs.runs[root]?.waiting).toStrictEqual([612, 640]);
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.equal(
-    status.stdout(),
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toBe(
     [
       `client: ${await packageVersion()}`,
       `worker: ${await packageVersion()}`,
@@ -1217,7 +1244,7 @@ test('a user who runs status sees no "waiting for a person" line while no issue 
   const controls = fake.controls();
   const statusLines = async (): Promise<string> => {
     const status = cliCommand(t, root, ['status']);
-    assert.equal(await status.exited, 0, status.stderr());
+    expect(await status.exited, status.stderr()).toBe(0);
     return status.stdout().split('\n').slice(5).join('\n');
   };
   const read = async (waiting: number[] | undefined): Promise<void> => {
@@ -1227,18 +1254,17 @@ test('a user who runs status sees no "waiting for a person" line while no issue 
         value.type === 'runs' && value.runs[root]?.waiting?.length === (waiting ?? []).length,
     );
   };
-  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  expect(await statusLines()).toBe('issues: none, looking for one\n');
   await read(undefined);
-  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  expect(await statusLines()).toBe('issues: none, looking for one\n');
   await read([612, 640]);
-  assert.equal(
-    await statusLines(),
+  expect(await statusLines()).toBe(
     'waiting for a person: #612, #640\nissues: none, looking for one\n',
   );
   await read([640]);
-  assert.equal(await statusLines(), 'waiting for a person: #640\nissues: none, looking for one\n');
+  expect(await statusLines()).toBe('waiting for a person: #640\nissues: none, looking for one\n');
   await read(undefined);
-  assert.equal(await statusLines(), 'issues: none, looking for one\n');
+  expect(await statusLines()).toBe('issues: none, looking for one\n');
   fake.finish();
 });
 
@@ -1252,26 +1278,26 @@ test('a user who runs status while the worker looks for an issue or waits to loo
   const controls = fake.controls();
   const statusLine = async (): Promise<string> => {
     const status = cliCommand(t, root, ['status']);
-    assert.equal(await status.exited, 0, status.stderr());
+    expect(await status.exited, status.stderr()).toBe(0);
     return status.stdout().split('\n').slice(5).join('\n');
   };
-  assert.equal(await statusLine(), 'issues: none, looking for one\n');
+  expect(await statusLine()).toBe('issues: none, looking for one\n');
   controls.onEvent!({ kind: 'issue.start', issue: 636 });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 1);
-  assert.equal(await statusLine(), 'issues:\n  #636 starting\n');
+  expect(await statusLine()).toBe('issues:\n  #636 starting\n');
   controls.onEvent!({ kind: 'issue.end', issue: 636 });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 0);
-  assert.equal(await statusLine(), 'issues: none, looking for one\n');
+  expect(await statusLine()).toBe('issues: none, looking for one\n');
   const ago = new Date(Date.now() - 61_000).toISOString();
   controls.onEvent!({ kind: 'watch.wait', minutes: 3, ts: ago });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.looking === false);
-  assert.equal(await statusLine(), 'issues: none, next look in 2 minutes\n');
+  expect(await statusLine()).toBe('issues: none, next look in 2 minutes\n');
   controls.onEvent!({ kind: 'watch.wait', minutes: 1, ts: new Date().toISOString() });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.nextLook !== undefined);
-  assert.equal(await statusLine(), 'issues: none, next look in 1 minute\n');
+  expect(await statusLine()).toBe('issues: none, next look in 1 minute\n');
   controls.onEvent!({ kind: 'watch.wake' });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.looking === true);
-  assert.equal(await statusLine(), 'issues: none, looking for one\n');
+  expect(await statusLine()).toBe('issues: none, looking for one\n');
   fake.finish();
 });
 
@@ -1285,19 +1311,19 @@ test('a user who runs status while a hunt runs sees "hunting: on (hunting now)" 
   const controls = fake.controls();
   const statusLines = async (): Promise<string> => {
     const status = cliCommand(t, root, ['status']);
-    assert.equal(await status.exited, 0, status.stderr());
+    expect(await status.exited, status.stderr()).toBe(0);
     return status.stdout().split('\n').slice(4).join('\n');
   };
-  assert.equal(await statusLines(), 'hunting: on\nissues: none, looking for one\n');
+  expect(await statusLines()).toBe('hunting: on\nissues: none, looking for one\n');
   controls.onEvent!({ kind: 'hunt.start' });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.hunt === true);
-  assert.equal(await statusLines(), 'hunting: on (hunting now)\nissues: none, looking for one\n');
+  expect(await statusLines()).toBe('hunting: on (hunting now)\nissues: none, looking for one\n');
   controls.onEvent!({ kind: 'issue.start', issue: 654 });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 1);
-  assert.equal(await statusLines(), 'hunting: on (hunting now)\nissues:\n  #654 starting\n');
+  expect(await statusLines()).toBe('hunting: on (hunting now)\nissues:\n  #654 starting\n');
   controls.onEvent!({ kind: 'hunt.end' });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.hunt === undefined);
-  assert.equal(await statusLines(), 'hunting: on\nissues:\n  #654 starting\n');
+  expect(await statusLines()).toBe('hunting: on\nissues:\n  #654 starting\n');
   fake.finish();
 });
 
@@ -1310,9 +1336,8 @@ test('a user who runs status against an older worker with a watch run going sees
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
   const version = await packageVersion();
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.equal(
-    status.stdout(),
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toBe(
     [
       `client: ${version}`,
       'worker: 0.0.0-old',
@@ -1330,7 +1355,7 @@ test('a user who runs status against an older worker with a watch run going sees
       value.runs[root]?.upgrade?.from === '0.0.0-old' &&
       value.runs[root]?.upgrade?.to === version,
   );
-  assert.deepEqual(updated.type === 'runs' && updated.runs[root]?.upgrade, {
+  expect(updated.type === 'runs' && updated.runs[root]?.upgrade).toStrictEqual({
     from: '0.0.0-old',
     to: version,
     resumes: true,
@@ -1348,9 +1373,8 @@ test('a user who runs status while the run stops for an upgrade sees the state u
   other.send({ type: 'hello', version: await packageVersion() });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade !== undefined);
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.equal(
-    status.stdout(),
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toBe(
     [
       `client: ${await packageVersion()}`,
       'worker: 0.0.0-old',
@@ -1368,49 +1392,51 @@ test('a user who runs status while the run stops for an upgrade sees the state u
 test('a user who runs status with no worker or no run going sees that no run is going, exit code 0 and no worker started', async (t) => {
   const root = await repository(ORIGIN);
   const alone = cliCommand(t, root, ['status']);
-  assert.equal(await alone.exited, 0);
-  assert.equal(alone.stdout(), 'no run is going in this repository\n');
-  await assert.rejects(readFile(workerPaths(root).logPath, 'utf8'));
+  expect(await alone.exited).toBe(0);
+  expect(alone.stdout()).toBe('no run is going in this repository\n');
+  await expect(readFile(workerPaths(root).logPath, 'utf8')).rejects.toThrow();
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const idle = cliCommand(t, root, ['status']);
-  assert.equal(await idle.exited, 0);
-  assert.equal(idle.stdout(), 'no run is going in this repository\n');
-  assert.equal(fake.calls.length, 0);
+  expect(await idle.exited).toBe(0);
+  expect(idle.stdout()).toBe('no run is going in this repository\n');
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user who runs watch or hunt with no value or another value sees an error and exit code 1', async (t) => {
   const root = await repository(ORIGIN);
   for (const argv of [['watch'], ['hunt', 'yes']]) {
     const switched = cliCommand(t, root, argv);
-    assert.equal(await switched.exited, 1);
-    assert.match(switched.stderr(), new RegExp(`\`${argv[0]}\` takes \`on\` or \`off\``));
+    expect(await switched.exited).toBe(1);
+    expect(switched.stderr()).toMatch(new RegExp(`\`${argv[0]}\` takes \`on\` or \`off\``));
   }
 });
 
 test('a user who runs start with no worker sees a worker start in the background with its output in .next-issue/worker.log, the started line and exit code 0', async (t) => {
   const root = await repository(ORIGIN);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
-  const log = await readFile(workerPaths(root).logPath, 'utf8');
-  assert.match(log, /^\d\d:\d\d:\d\d worker\.start version=\S+ pid=\d+ socket=.*worker\.sock$/m);
-  assert.doesNotMatch(log, /listening/);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
+  const log = (await readFile(workerPaths(root).logPath, 'utf8'))!;
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.start version=\S+ pid=\d+ socket=.*worker\.sock$/m);
+  expect(log).not.toMatch(/listening/);
 });
 
 test('a user who runs start while an idle worker is alive sees the run go in that worker, the started line and nothing on stdout', async (t) => {
   const root = await repository(ORIGIN);
   const env = await idleGh(t);
   const worker = spawn(process.execPath, [CLI, 'serve'], { cwd: root, env });
-  t.after(() => worker.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await worker.kill('SIGKILL');
+  });
   let workerOutput = '';
   worker.stderr.on('data', (chunk) => (workerOutput += chunk));
   await until(() => workerOutput.includes('worker.start'), 'the worker to listen');
   const started = startCommand(t, root, ['--watch', 'off'], env);
-  assert.equal(await started.exited, 0);
+  expect(await started.exited).toBe(0);
   await until(() => / run\.start /.test(workerOutput), 'the run to start in the worker');
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
-  assert.equal(started.stdout(), '');
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
+  expect(started.stdout()).toBe('');
 });
 
 test('a user who runs start while an older idle worker is alive sees it close and the run go in a new worker', async (t) => {
@@ -1419,25 +1445,26 @@ test('a user who runs start while an older idle worker is alive sees it close an
   const older = await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
   const started = startCommand(t, root, []);
   await older.closed;
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
-  assert.equal(fake.calls.length, 0);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user who runs start while an older worker has a watch run going sees the status with the coming update and exit code 0, and the run go on in the newer worker with the hunting start switched on', async (t) => {
   const root = await repository(ORIGIN);
   await idleGh(t);
-  t.after(() => killWorker(root));
+  t.onTestFinished(async () => {
+    await killWorker(root);
+  });
   const fake = fakeRuns();
   const older = await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
   const other = await connect(t, workerPaths(root).socketPath);
   other.send({ type: 'start', root, args: ['--watch', 'on'] });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
   const started = startCommand(t, root, ['--hunt', 'on']);
-  assert.equal(await started.exited, 0, started.stderr());
+  expect(await started.exited, started.stderr()).toBe(0);
   const version = await packageVersion();
-  assert.equal(
-    withoutSetupNotes(started.stderr()),
+  expect(withoutSetupNotes(started.stderr())).toBe(
     [
       'a run is going already',
       `client: ${version}`,
@@ -1450,7 +1477,7 @@ test('a user who runs start while an older worker has a watch run going sees the
       '',
     ].join('\n'),
   );
-  assert.equal(fake.calls.length, 1);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
   await older.closed;
   let newer: Connection | undefined;
@@ -1459,10 +1486,12 @@ test('a user who runs start while an older worker has a watch run going sees the
     await sleep(50);
     newer = await findWorker(root);
   }
-  t.after(() => newer.close());
-  assert.equal(newer.version, version);
-  assert.equal(newer.runs[root]?.watching, true);
-  assert.equal(newer.runs[root]?.hunting, true);
+  t.onTestFinished(async () => {
+    await newer.close();
+  });
+  expect(newer.version).toBe(version);
+  expect(newer.runs[root]?.watching).toBe(true);
+  expect(newer.runs[root]?.hunting).toBe(true);
 });
 
 async function goingRun(t: TestContext, root: string, args: string[] = []) {
@@ -1496,15 +1525,14 @@ test('a user who runs start while a run is going sees the status of that run on 
   const root = await repository(ORIGIN);
   const { fake } = await goingRun(t, root, ['--hunt', 'on']);
   const started = startCommand(t, root, []);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(
-    withoutSetupNotes(started.stderr()),
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).toBe(
     await statusLines(await packageVersion(), 'on', 'on'),
   );
-  assert.equal(started.stdout(), '');
-  assert.equal(fake.calls.length, 1);
-  assert.equal(fake.controls().interrupts.afterIssue(), false);
-  assert.equal(fake.controls().hunting?.on(), true);
+  expect(started.stdout()).toBe('');
+  expect(fake.calls.length).toBe(1);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
+  expect(fake.controls().hunting?.on()).toBe(true);
   fake.finish();
 });
 
@@ -1517,15 +1545,14 @@ test('a user who runs start with --watch or --hunt while a run is going sees the
     [['--watch', 'on', '--hunt', 'off'], 'on', 'off', true, false],
   ] as const) {
     const started = startCommand(t, root, [...args]);
-    assert.equal(await started.exited, 0, started.stderr());
-    assert.equal(
-      withoutSetupNotes(started.stderr()),
+    expect(await started.exited, started.stderr()).toBe(0);
+    expect(withoutSetupNotes(started.stderr())).toBe(
       await statusLines(await packageVersion(), watchingText, huntingText),
     );
-    assert.equal(fake.controls().watching?.on(), watching);
-    assert.equal(fake.controls().hunting?.on(), hunting);
+    expect(fake.controls().watching?.on()).toBe(watching);
+    expect(fake.controls().hunting?.on()).toBe(hunting);
   }
-  assert.equal(fake.calls.length, 1);
+  expect(fake.calls.length).toBe(1);
   fake.finish();
 });
 
@@ -1536,12 +1563,12 @@ test('a user who runs start after a stop sees start fail with exit code 1 and th
     other.send({ type: 'stop', root, after });
     await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
     const started = startCommand(t, root, ['--hunt', 'on']);
-    assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /^the run is stopping$/m);
-    assert.equal(fake.controls().interrupts.afterIssue(), true);
-    assert.equal(fake.controls().interrupts.afterRound(), after !== 'issue');
-    assert.equal(fake.controls().hunting?.on(), false);
-    assert.equal(fake.calls.length, 1);
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toMatch(/^the run is stopping$/m);
+    expect(fake.controls().interrupts.afterIssue()).toBe(true);
+    expect(fake.controls().interrupts.afterRound()).toBe(after !== 'issue');
+    expect(fake.controls().hunting?.on()).toBe(false);
+    expect(fake.calls.length).toBe(1);
     fake.finish();
   }
 });
@@ -1556,10 +1583,10 @@ test('a user who runs a newer start with --watch off after a stop after the roun
   other.send({ type: 'stop', root, after: 'round' });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
   const started = startCommand(t, root, ['--watch', 'off']);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /^the run is stopping$/m);
-  assert.equal(fake.controls().watching?.on(), true);
-  assert.equal(fake.controls().interrupts.afterRound(), true);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/^the run is stopping$/m);
+  expect(fake.controls().watching?.on()).toBe(true);
+  expect(fake.controls().interrupts.afterRound()).toBe(true);
   fake.finish();
 });
 
@@ -1568,8 +1595,12 @@ async function olderStartWorker(t: TestContext, root: string, watching: boolean)
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'running', watching, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
@@ -1607,22 +1638,20 @@ test('a user who starts hunting at high severity against an older worker is told
     '--hunt-severity',
     'high',
   ]);
-  assert.equal(await started.exited, 1, withoutSetupNotes(started.stderr()));
-  assert.match(
-    started.stderr(),
+  expect(await started.exited, withoutSetupNotes(started.stderr())).toBe(1);
+  expect(started.stderr()).toMatch(
     /cannot switch the hunt severity\. Stop the run, then start it again/,
   );
-  assert.equal(progress.watching, false);
-  assert.equal(progress.hunting, false);
+  expect(progress.watching).toBe(false);
+  expect(progress.hunting).toBe(false);
 });
 
 test('a user who runs start --hunt on while a worker older than request ids has a run going sees the run switch hunting on, the status and exit code 0', async (t) => {
   const root = await repository(ORIGIN);
   await olderStartWorker(t, root, true);
   const started = startCommand(t, root, ['--hunt', 'on']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(
-    withoutSetupNotes(started.stderr()),
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(withoutSetupNotes(started.stderr())).toBe(
     await statusLines('0.0.0-old', 'on', 'on', 'issues: none'),
   );
 });
@@ -1633,8 +1662,12 @@ test('a user who runs start --watch off while an older worker refuses the start 
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'running', watching: true, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
@@ -1653,9 +1686,9 @@ test('a user who runs start --watch off while an older worker refuses the start 
   });
   const startedAt = Date.now();
   const started = startCommand(t, root, ['--watch', 'off']);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /^the next-issue worker did not answer$/m);
-  assert.ok(Date.now() - startedAt < 15_000);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/^the next-issue worker did not answer$/m);
+  expect(Date.now() - startedAt < 15_000).toBeTruthy();
 });
 
 async function olderToggleWorker(t: TestContext, root: string, answers: boolean): Promise<void> {
@@ -1663,8 +1696,12 @@ async function olderToggleWorker(t: TestContext, root: string, answers: boolean)
   await mkdir(dirname(socketPath), { recursive: true });
   const progress = { status: 'running', watching: true, hunting: false, issues: [] };
   const server = new WebSocketServer({ server: createServer().listen(socketPath) });
-  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
-  t.after(() => server.options.server?.close());
+  t.onTestFinished(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+  t.onTestFinished(async () => {
+    await server.options.server?.close();
+  });
   server.on('connection', (socket) => {
     socket.send(JSON.stringify({ type: 'hello', version: '0.0.0-old' }));
     socket.send(JSON.stringify({ type: 'runs', runs: { [root]: progress } }));
@@ -1698,8 +1735,8 @@ test('a user who runs hunt or watch while a worker older than request ids has a 
     [['watch', 'on'], 'watching on, hunting off\n'],
   ] as const) {
     const switched = cliCommand(t, root, [...argv]);
-    assert.equal(await switched.exited, 0, switched.stderr());
-    assert.equal(switched.stdout(), printed);
+    expect(await switched.exited, switched.stderr()).toBe(0);
+    expect(switched.stdout()).toBe(printed);
   }
 });
 
@@ -1707,9 +1744,9 @@ test('a user who runs hunt on while an older worker never answers the switch see
   const root = await repository(ORIGIN);
   await olderToggleWorker(t, root, false);
   const switched = cliCommand(t, root, ['hunt', 'on']);
-  assert.equal(await switched.exited, 1);
-  assert.equal(switched.stdout(), '');
-  assert.match(switched.stderr(), /^the next-issue worker did not answer$/m);
+  expect(await switched.exited).toBe(1);
+  expect(switched.stdout()).toBe('');
+  expect(switched.stderr()).toMatch(/^the next-issue worker did not answer$/m);
 });
 
 test('a user who runs stop while the run stops for an upgrade with no issue held and no hunt going sees that it is stopping and will not start again', async (t) => {
@@ -1722,8 +1759,8 @@ test('a user who runs stop while the run stops for an upgrade with no issue held
   other.send({ type: 'hello', version: await packageVersion() });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade !== undefined);
   const stopped = cliCommand(t, root, ['stop']);
-  assert.equal(await stopped.exited, 0, stopped.stderr());
-  assert.equal(stopped.stdout(), 'the run is stopping and will not start again\n');
+  expect(await stopped.exited, stopped.stderr()).toBe(0);
+  expect(stopped.stdout()).toBe('the run is stopping and will not start again\n');
   fake.finish();
 });
 
@@ -1732,8 +1769,8 @@ test('a user who runs start --cli pi gets the run started with the CLI pi', asyn
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, ['--cli', 'pi']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(fake.calls[0]?.args.cli, 'pi');
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(fake.calls[0]?.args.cli).toBe('pi');
   fake.finish();
 });
 
@@ -1741,8 +1778,8 @@ test('a user who runs start with --cli and no value or another value sees an err
   const root = await repository(ORIGIN);
   for (const args of [['--cli'], ['--cli', 'gemini'], ['--cli', 'agy']]) {
     const started = startCommand(t, root, args);
-    assert.equal(await started.exited, 1);
-    assert.match(started.stderr(), /`--cli` takes `pi`, `claude` or `codex`/);
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toMatch(/`--cli` takes `pi`, `claude` or `codex`/);
   }
 });
 
@@ -1752,13 +1789,13 @@ test('a user who runs start --cli claude while a run with the CLI pi runs no iss
   const config = await readFile(configPath, 'utf8');
   const { fake } = await goingRun(t, root, ['--cli', 'pi']);
   const started = startCommand(t, root, ['--cli', 'claude', '--watch', 'off']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.doesNotMatch(started.stderr(), /the run uses the CLI/);
-  assert.match(started.stderr(), /^cli: claude\nstate: running\n/m);
-  assert.equal(fake.controls().claimCli?.(), 'claude');
-  assert.equal(fake.controls().watching.on(), false);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(await readFile(configPath, 'utf8'), config);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).not.toMatch(/the run uses the CLI/);
+  expect(started.stderr()).toMatch(/^cli: claude\nstate: running\n/m);
+  expect(fake.controls().claimCli?.()).toBe('claude');
+  expect(fake.controls().watching.on()).toBe(false);
+  expect(fake.calls.length).toBe(1);
+  expect(await readFile(configPath, 'utf8')).toBe(config);
   fake.finish();
 });
 
@@ -1768,20 +1805,20 @@ test('a user who runs start --cli claude while an issue and a hunt run with the 
   const controls = fake.controls();
   const status = async (): Promise<string> => {
     const shown = cliCommand(t, root, ['status']);
-    assert.equal(await shown.exited, 0, shown.stderr());
+    expect(await shown.exited, shown.stderr()).toBe(0);
     return shown.stdout().split('\n').slice(2, 4).join('\n');
   };
   controls.onEvent!({ kind: 'issue.start', issue: 624 });
   controls.onEvent!({ kind: 'hunt.start' });
   const started = startCommand(t, root, ['--cli', 'claude']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.match(started.stderr(), /^cli: pi\nnext cli: claude\nstate: running\n/m);
-  assert.equal(controls.claimCli?.(), 'claude');
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).toMatch(/^cli: pi\nnext cli: claude\nstate: running\n/m);
+  expect(controls.claimCli?.()).toBe('claude');
   controls.onEvent!({ kind: 'issue.start', issue: 625 });
   controls.onEvent!({ kind: 'issue.end', issue: 624 });
-  assert.equal(await status(), 'cli: pi\nnext cli: claude');
+  expect(await status()).toBe('cli: pi\nnext cli: claude');
   controls.onEvent!({ kind: 'hunt.end' });
-  assert.equal(await status(), 'cli: claude\nstate: running');
+  expect(await status()).toBe('cli: claude\nstate: running');
   fake.finish();
 });
 
@@ -1795,9 +1832,9 @@ test('a user who runs start --cli codex while a switch to claude waits sees next
     ['pi', 'cli: pi\nstate: running'],
   ] as const) {
     const started = startCommand(t, root, ['--cli', cli]);
-    assert.equal(await started.exited, 0, started.stderr());
-    assert.equal(withoutSetupNotes(started.stderr()).split('\n').slice(3, 5).join('\n'), lines);
-    assert.equal(fake.controls().claimCli?.(), cli);
+    expect(await started.exited, started.stderr()).toBe(0);
+    expect(withoutSetupNotes(started.stderr()).split('\n').slice(3, 5).join('\n')).toBe(lines);
+    expect(fake.controls().claimCli?.()).toBe(cli);
   }
   fake.finish();
 });
@@ -1808,20 +1845,20 @@ test('a user who runs start --cli codex while an issue on pi and an issue on cla
   const controls = fake.controls();
   const status = async (): Promise<string> => {
     const shown = cliCommand(t, root, ['status']);
-    assert.equal(await shown.exited, 0, shown.stderr());
+    expect(await shown.exited, shown.stderr()).toBe(0);
     return shown.stdout().split('\n').slice(2, 4).join('\n');
   };
   controls.onEvent!({ kind: 'issue.start', issue: 1 });
   const toClaude = startCommand(t, root, ['--cli', 'claude']);
-  assert.equal(await toClaude.exited, 0, toClaude.stderr());
+  expect(await toClaude.exited, toClaude.stderr()).toBe(0);
   controls.onEvent!({ kind: 'issue.start', issue: 2 });
   const toCodex = startCommand(t, root, ['--cli', 'codex']);
-  assert.equal(await toCodex.exited, 0, toCodex.stderr());
-  assert.equal(await status(), 'cli: pi\nnext cli: codex');
+  expect(await toCodex.exited, toCodex.stderr()).toBe(0);
+  expect(await status()).toBe('cli: pi\nnext cli: codex');
   controls.onEvent!({ kind: 'issue.end', issue: 1 });
-  assert.equal(await status(), 'cli: claude\nnext cli: codex');
+  expect(await status()).toBe('cli: claude\nnext cli: codex');
   controls.onEvent!({ kind: 'issue.end', issue: 2 });
-  assert.equal(await status(), 'cli: codex\nstate: running');
+  expect(await status()).toBe('cli: codex\nstate: running');
   fake.finish();
 });
 
@@ -1831,21 +1868,21 @@ test('a user who switches pi to claude to codex and back to pi while an issue on
   const controls = fake.controls();
   const status = async (): Promise<string> => {
     const shown = cliCommand(t, root, ['status']);
-    assert.equal(await shown.exited, 0, shown.stderr());
+    expect(await shown.exited, shown.stderr()).toBe(0);
     return shown.stdout().split('\n').slice(2, 4).join('\n');
   };
   controls.onEvent!({ kind: 'issue.start', issue: 1 });
   for (const cli of ['claude', 'codex', 'pi']) {
     const switched = startCommand(t, root, ['--cli', cli]);
-    assert.equal(await switched.exited, 0, switched.stderr());
+    expect(await switched.exited, switched.stderr()).toBe(0);
     if (cli === 'claude') {
       controls.onEvent!({ kind: 'issue.start', issue: 2 });
     }
   }
-  assert.equal(controls.claimCli?.(), 'pi');
-  assert.equal(await status(), 'cli: claude\nnext cli: pi');
+  expect(controls.claimCli?.()).toBe('pi');
+  expect(await status()).toBe('cli: claude\nnext cli: pi');
   controls.onEvent!({ kind: 'issue.end', issue: 2 });
-  assert.equal(await status(), 'cli: pi\nstate: running');
+  expect(await status()).toBe('cli: pi\nstate: running');
   fake.finish();
 });
 
@@ -1855,9 +1892,9 @@ test('a user who runs start --cli claude after a stop of a run with the CLI pi s
   other.send({ type: 'stop', root });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
   const started = startCommand(t, root, ['--cli', 'claude']);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /^the run is stopping$/m);
-  assert.equal(fake.controls().claimCli?.(), 'pi');
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/^the run is stopping$/m);
+  expect(fake.controls().claimCli?.()).toBe('pi');
   fake.finish();
 });
 
@@ -1869,12 +1906,11 @@ test('a user who runs start --cli claude while an older worker has a run with th
   other.send({ type: 'start', root, args: ['--watch', 'off', '--cli', 'pi'] });
   await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
   const started = startCommand(t, root, ['--cli', 'claude']);
-  assert.equal(await started.exited, 1);
-  assert.match(
-    started.stderr(),
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(
     /the worker of the going run is older than next-issue, so it cannot switch the CLI\. Stop the run, then start it again/,
   );
-  assert.equal(fake.controls().claimCli?.(), 'pi');
+  expect(fake.controls().claimCli?.()).toBe('pi');
   fake.finish();
 });
 
@@ -1882,10 +1918,10 @@ test('a user who runs start --cli pi while a run started without --cli has not r
   const root = await repository(ORIGIN);
   const { fake } = await goingRun(t, root);
   const refused = startCommand(t, root, ['--cli', 'pi', '--watch', 'off']);
-  assert.equal(await refused.exited, 1);
-  assert.match(refused.stderr(), /the run has not read its CLI yet, try again soon/);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(fake.controls().watching.on(), true);
+  expect(await refused.exited).toBe(1);
+  expect(refused.stderr()).toMatch(/the run has not read its CLI yet, try again soon/);
+  expect(fake.calls.length).toBe(1);
+  expect(fake.controls().watching.on()).toBe(true);
   fake.finish();
 });
 
@@ -1894,12 +1930,12 @@ test('a user who runs start --hunt-severity high gets the run started hunting at
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, ['--hunt', 'on', '--hunt-severity', 'high']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(fake.calls[0]?.args.huntSeverity, 'high');
-  assert.equal(fake.controls().huntSeverity?.(), 'high');
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(fake.calls[0]?.args.huntSeverity).toBe('high');
+  expect(fake.controls().huntSeverity?.()).toBe('high');
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.match(status.stdout(), /^hunting: on\nhunt severity: high$/m);
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toMatch(/^hunting: on\nhunt severity: high$/m);
   fake.finish();
 });
 
@@ -1908,20 +1944,20 @@ test('a user who runs start with --hunt-severity and another value sees an error
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, ['--hunt-severity', 'critical']);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /`--hunt-severity` takes `high`, `medium` or `low`/);
-  assert.equal(fake.calls.length, 0);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/`--hunt-severity` takes `high`, `medium` or `low`/);
+  expect(fake.calls.length).toBe(0);
 });
 
 test('a user who runs start --hunt-severity low while a run hunting at high is going sees the run switch to low, hunt severity: low in the status and exit code 0', async (t) => {
   const root = await repository(ORIGIN);
   const { fake } = await goingRun(t, root, ['--hunt', 'on', '--hunt-severity', 'high']);
   const started = startCommand(t, root, ['--hunt-severity', 'low']);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.match(started.stderr(), /^a run is going already$/m);
-  assert.match(started.stderr(), /^hunting: on\nhunt severity: low$/m);
-  assert.equal(fake.controls().huntSeverity?.(), 'low');
-  assert.equal(fake.calls.length, 1);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).toMatch(/^a run is going already$/m);
+  expect(started.stderr()).toMatch(/^hunting: on\nhunt severity: low$/m);
+  expect(fake.controls().huntSeverity?.()).toBe('low');
+  expect(fake.calls.length).toBe(1);
   fake.finish();
 });
 
@@ -1933,10 +1969,10 @@ test('a user who runs hunt on --severity low with a run going sees the run hunt 
     ['hunt', 'on'],
   ]) {
     const switched = cliCommand(t, root, argv);
-    assert.equal(await switched.exited, 0, switched.stderr());
-    assert.equal(switched.stdout(), 'watching on, hunting on, hunt severity low\n');
-    assert.equal(fake.controls().hunting?.on(), true);
-    assert.equal(fake.controls().huntSeverity?.(), 'low');
+    expect(await switched.exited, switched.stderr()).toBe(0);
+    expect(switched.stdout()).toBe('watching on, hunting on, hunt severity low\n');
+    expect(fake.controls().hunting?.on()).toBe(true);
+    expect(fake.controls().huntSeverity?.()).toBe('low');
   }
   fake.finish();
 });
@@ -1945,10 +1981,10 @@ test('a user who runs hunt on --severity with another value sees an error that n
   const root = await repository(ORIGIN);
   const { fake } = await goingRun(t, root, ['--hunt-severity', 'high']);
   const switched = cliCommand(t, root, ['hunt', 'on', '--severity', 'critical']);
-  assert.equal(await switched.exited, 1);
-  assert.match(switched.stderr(), /`--severity` takes `high`, `medium` or `low`/);
-  assert.equal(fake.controls().hunting?.on(), false);
-  assert.equal(fake.controls().huntSeverity?.(), 'high');
+  expect(await switched.exited).toBe(1);
+  expect(switched.stderr()).toMatch(/`--severity` takes `high`, `medium` or `low`/);
+  expect(fake.controls().hunting?.on()).toBe(false);
+  expect(fake.controls().huntSeverity?.()).toBe('high');
   fake.finish();
 });
 
@@ -1956,12 +1992,11 @@ test('a user who runs hunt on --severity low while a worker older than next-issu
   const root = await repository(ORIGIN);
   await olderToggleWorker(t, root, true);
   const switched = cliCommand(t, root, ['hunt', 'on', '--severity', 'low']);
-  assert.equal(await switched.exited, 1);
-  assert.match(
-    switched.stderr(),
+  expect(await switched.exited).toBe(1);
+  expect(switched.stderr()).toMatch(
     /the worker of the going run is older than next-issue, so it cannot switch the hunt severity\. Stop the run, then start it again/,
   );
   const status = cliCommand(t, root, ['status']);
-  assert.equal(await status.exited, 0, status.stderr());
-  assert.match(status.stdout(), /^hunting: off$/m);
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout()).toMatch(/^hunting: off$/m);
 });

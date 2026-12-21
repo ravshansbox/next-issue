@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { pushToBase } from '../src/worker/git-land.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
@@ -43,20 +42,20 @@ async function checked(
 test('a user whose check writes files and then passes after a fix gets only the fix and the change pushed to the base', async (t) => {
   const { target, other } = await checked(t, CHECK, { 'fixed.txt': 'fixed\n' });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(await landedFiles(other), ['a.txt', 'fixed.txt', 'implementer.txt']);
-  assert.equal(await git(other, 'show', 'origin/main:a.txt'), 'a.txt');
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(await landedFiles(other)).toStrictEqual(['a.txt', 'fixed.txt', 'implementer.txt']);
+  expect(await git(other, 'show', 'origin/main:a.txt')).toBe('a.txt');
 });
 
 test('a user whose check writes files and fails, and whose fixer changes nothing, gets the issue handed over with no fix commit after one check fix', async (t) => {
   const { target, other } = await checked(t, CHECK, {});
   const before = await remoteMain(other);
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'no fix commit');
-  assert.equal(report.ciFixes, 1);
-  assert.equal(await remoteMain(other), before);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('no fix commit');
+  expect(report.ciFixes).toBe(1);
+  expect(await remoteMain(other)).toBe(before);
 });
 
 test('a user whose checks pass after writing files, and whose push the base refuses, gets the change pushed on the next try with no file the check wrote', async (t) => {
@@ -74,8 +73,8 @@ test('a user whose checks pass after writing files, and whose push the base refu
     return pushToBase(cwd, remote, base);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(pushes, 2);
-  assert.deepEqual(await landedFiles(other), ['a.txt', 'implementer.txt', 'moved.txt']);
-  assert.equal(await git(other, 'show', 'origin/main:a.txt'), 'a.txt');
+  expect(report.outcome).toBe('done');
+  expect(pushes).toBe(2);
+  expect(await landedFiles(other)).toStrictEqual(['a.txt', 'implementer.txt', 'moved.txt']);
+  expect(await git(other, 'show', 'origin/main:a.txt')).toBe('a.txt');
 });

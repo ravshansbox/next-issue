@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { access, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { repository } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -33,16 +32,17 @@ function initCommand(
   child.stderr.on('data', (chunk) => (stderr += chunk));
   child.stdin?.end(ANSWERS);
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-  t.after(() => child.kill('SIGKILL'));
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
   return { child, exited, stdout: () => stdout, stderr: () => stderr };
 }
 
 async function assertShipped(folder: string, name: string): Promise<void> {
   const files = await readdir(join(SKILLS, name));
-  assert.deepEqual((await readdir(folder)).sort(), files.sort());
+  expect((await readdir(folder)).sort()).toStrictEqual(files.sort());
   for (const file of files) {
-    assert.equal(
-      await readFile(join(folder, file), 'utf8'),
+    expect(await readFile(join(folder, file), 'utf8')).toBe(
       await readFile(join(SKILLS, name, file), 'utf8'),
     );
   }
@@ -90,16 +90,16 @@ test('two users who run init at the same time in one repository get exit code 0 
   const env = { SKILL_BARRIER: barrier };
   const first = initCommand(t, root, home, imports, env);
   const second = initCommand(t, root, home, imports, env);
-  assert.equal(await first.exited, 0, first.stderr());
-  assert.equal(await second.exited, 0, second.stderr());
+  expect(await first.exited, first.stderr()).toBe(0);
+  expect(await second.exited, second.stderr()).toBe(0);
   for (const parent of ['.claude', '.agents']) {
     const folder = join(root, parent, 'skills');
-    assert.deepEqual((await readdir(folder)).sort(), ['answer-hand-over', 'create-issue']);
+    expect((await readdir(folder)).sort()).toStrictEqual(['answer-hand-over', 'create-issue']);
     await assertShipped(join(folder, 'create-issue'), 'create-issue');
     await assertShipped(join(folder, 'answer-hand-over'), 'answer-hand-over');
   }
   for (const parent of ['.claude', '.agents']) {
-    assert.deepEqual(await readdir(join(root, parent)), ['skills']);
+    expect(await readdir(join(root, parent))).toStrictEqual(['skills']);
   }
 });
 
@@ -143,12 +143,12 @@ test('a user who runs init when copying the new skill fails keeps the previous s
   await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
   await writeFile(join(target, 'SKILL.md'), 'old\n');
   const started = initCommand(t, root, home, [preload(FAIL_COPY)]);
-  assert.equal(await started.exited, 1);
-  assert.match(started.stderr(), /^EIO/m);
-  assert.deepEqual(await readdir(folder), ['create-issue']);
-  assert.deepEqual((await readdir(target)).sort(), ['.next-issue-skill', 'SKILL.md']);
-  assert.equal(await readFile(join(target, 'SKILL.md'), 'utf8'), 'old\n');
-  assert.deepEqual(await readdir(join(root, '.claude')), ['skills']);
+  expect(await started.exited).toBe(1);
+  expect(started.stderr()).toMatch(/^EIO/m);
+  expect(await readdir(folder)).toStrictEqual(['create-issue']);
+  expect((await readdir(target)).sort()).toStrictEqual(['.next-issue-skill', 'SKILL.md']);
+  expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe('old\n');
+  expect(await readdir(join(root, '.claude'))).toStrictEqual(['skills']);
 });
 
 test('a user whose init is killed after staging the new skill keeps the previous skill, and the next init removes the leftover staging folder', async (t) => {
@@ -160,16 +160,16 @@ test('a user whose init is killed after staging the new skill keeps the previous
   await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
   await writeFile(join(target, 'SKILL.md'), 'old\n');
   const started = initCommand(t, root, home, [preload(INTERRUPT_COPY)]);
-  assert.equal(await started.exited, null);
-  assert.deepEqual((await readdir(target)).sort(), ['.next-issue-skill', 'SKILL.md']);
-  assert.equal(await readFile(join(target, 'SKILL.md'), 'utf8'), 'old\n');
+  expect(await started.exited).toBe(null);
+  expect((await readdir(target)).sort()).toStrictEqual(['.next-issue-skill', 'SKILL.md']);
+  expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe('old\n');
   const leftover = (await readdir(join(root, '.claude'))).filter((name) =>
     name.startsWith('next-issue-skill-'),
   );
-  assert.equal(leftover.length, 1);
+  expect(leftover.length).toBe(1);
   const retry = initCommand(t, root, home);
-  assert.equal(await retry.exited, 0, retry.stderr());
-  assert.deepEqual(await readdir(join(root, '.claude')), ['skills']);
+  expect(await retry.exited, retry.stderr()).toBe(0);
+  expect(await readdir(join(root, '.claude'))).toStrictEqual(['skills']);
   await assertShipped(target, 'create-issue');
 });
 
@@ -190,8 +190,8 @@ test('a user who runs init with a Finder .DS_Store in an unedited user-wide skil
   await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
   await writeFile(join(folder, '.DS_Store'), 'finder');
   const started = initCommand(t, root, home);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.equal(await exists(folder), false, started.stdout());
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(await exists(folder), started.stdout()).toBe(false);
 });
 
 test('a user who runs init with a Finder .DS_Store and an added file in a user-wide skill copy gets it kept', async (t) => {
@@ -203,10 +203,9 @@ test('a user who runs init with a Finder .DS_Store and an added file in a user-w
   await writeFile(join(folder, '.DS_Store'), 'finder');
   await writeFile(join(folder, 'team.md'), 'team notes\n');
   const started = initCommand(t, root, home);
-  assert.equal(await started.exited, 0, started.stderr());
-  assert.match(
-    started.stdout(),
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stdout()).toMatch(
     new RegExp(`^kept ${folder}: edited or not a known next-issue copy$`, 'm'),
   );
-  assert.equal(await exists(folder), true);
+  expect(await exists(folder)).toBe(true);
 });

@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { type Harness, harness } from './harness.mts';
 import { type Files, pushBase, remoteMain, useGit, writeFiles } from './real-git.mts';
@@ -26,7 +25,7 @@ async function stoppedFixLanding(
     throw new Error('The run stopped.');
   });
   const stopped = await first.run();
-  assert.equal(stopped.outcome, 'stopped');
+  expect(stopped.outcome).toBe('stopped');
   await git(join(repo.root, '.worktrees', 'next-issue-7'), 'rev-parse', '--verify', 'MERGE_HEAD');
   return { root: repo.root, other };
 }
@@ -46,12 +45,12 @@ test('a user who stops the run while the fixer resolves a conflict of a fix for 
   const moved = await remoteMain(other);
   const resumed = await resume(t, root, { 'f.txt': 'fix and base\n' });
   const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
   const landed = await remoteMain(other);
-  assert.equal(await git(other, 'rev-parse', `${landed}^`), moved);
-  assert.equal(await git(other, 'show', `${landed}:g.txt`), 'moved');
-  assert.equal(await git(other, 'show', `${landed}:f.txt`), 'fix and base');
+  expect(await git(other, 'rev-parse', `${landed}^`)).toBe(moved);
+  expect(await git(other, 'show', `${landed}:g.txt`)).toBe('moved');
+  expect(await git(other, 'show', `${landed}:f.txt`)).toBe('fix and base');
 });
 
 test('a user who stops the run after the fixer cleared some conflict markers of a fix for main gets the fix landed by the next run with no merge conflict hand-over', async (t) => {
@@ -62,9 +61,9 @@ test('a user who stops the run after the fixer cleared some conflict markers of 
   });
   const resumed = await resume(t, root, { 'f.txt': 'fix and base\n', 'h.txt': 'fix and base\n' });
   const report = await resumed.run();
-  assert.equal(report.reason, undefined);
-  assert.equal(report.outcome, 'done');
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
   const landed = await remoteMain(other);
-  assert.equal(await git(other, 'show', `${landed}:f.txt`), 'fix and base');
-  assert.equal(await git(other, 'show', `${landed}:h.txt`), 'fix and base');
+  expect(await git(other, 'show', `${landed}:f.txt`)).toBe('fix and base');
+  expect(await git(other, 'show', `${landed}:h.txt`)).toBe('fix and base');
 });

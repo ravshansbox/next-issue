@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
@@ -45,9 +44,9 @@ esac
 }
 
 test('a user who starts a run with --hunt-severity high while huntSeverity is low gets a run that hunts at high', async (t) => {
-  assert.equal(await startedSeverity(t, ['--hunt-severity', 'high']), 'high');
+  expect(await startedSeverity(t, ['--hunt-severity', 'high'])).toBe('high');
 });
 
 test('a user who starts a run with no --hunt-severity gets a run that hunts at the huntSeverity of the config', async (t) => {
-  assert.equal(await startedSeverity(t, []), 'low');
+  expect(await startedSeverity(t, [])).toBe('low');
 });

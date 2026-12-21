@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { harness, ISSUE } from './harness.mts';
 
 test('a user whose revert lands on main while the local base fetch fails gets the halt saved and the next issue blocked', async (t) => {
@@ -9,18 +8,17 @@ test('a user whose revert lands on main while the local base fetch fails gets th
     landedFetchFails: true,
   });
   const report = await first.run();
-  assert.equal(report.halt, true);
+  expect(report.halt).toBe(true);
   const state = await first.state();
-  assert.equal(state?.halted, true);
-  assert.match(
-    first.comments.at(-1) ?? '',
+  expect(state?.halted).toBe(true);
+  expect(first.comments.at(-1) ?? '').toMatch(
     /revert may be on `main`, and its checks were not awaited/,
   );
   const other = await harness(t, { root: first.context.repo.root, issue: { ...ISSUE, number: 8 } });
   const blocked = await other.run();
-  assert.equal(blocked.outcome, 'stopped');
-  assert.equal(blocked.reason, 'base unchecked');
-  assert.deepEqual(other.landed, []);
+  expect(blocked.outcome).toBe('stopped');
+  expect(blocked.reason).toBe('base unchecked');
+  expect(other.landed).toStrictEqual([]);
 });
 
 test('a user whose revert lands on main while the local base cannot fast-forward gets the revert confirmed and the answered hand-over resumes review with no second revert', async (t) => {
@@ -30,17 +28,17 @@ test('a user whose revert lands on main while the local base cannot fast-forward
     landedBaseUpdated: false,
   });
   const report = await first.run();
-  assert.equal(report.outcome, 'needs-human');
+  expect(report.outcome).toBe('needs-human');
   const state = await first.state();
-  assert.equal(state?.halted, undefined);
-  assert.equal(state?.reverting, undefined);
-  assert.equal(state?.landed, undefined);
-  assert.equal(state?.phase, 'review');
+  expect(state?.halted).toBe(undefined);
+  expect(state?.reverting).toBe(undefined);
+  expect(state?.landed).toBe(undefined);
+  expect(state?.phase).toBe('review');
   const comment = first.comments.at(-1) ?? '';
-  assert.match(comment, /The harness reverted the change on main\.$/);
-  assert.doesNotMatch(comment, /revert may be on/);
-  assert.equal(first.localBase, undefined);
-  assert.equal(first.context.recorder.summary().counts['base.behind'], 2);
+  expect(comment).toMatch(/The harness reverted the change on main\.$/);
+  expect(comment).not.toMatch(/revert may be on/);
+  expect(first.localBase).toBe(undefined);
+  expect(first.context.recorder.summary().counts['base.behind']).toBe(2);
   const resumed = await harness(t, {
     root: first.context.repo.root,
     issue: { ...ISSUE, labels: ['status:needs-human'] },
@@ -52,15 +50,9 @@ test('a user whose revert lands on main while the local base cannot fast-forward
     writers: ['owner'],
   });
   const resume = await resumed.run();
-  assert.equal(resume.outcome, 'done');
-  assert.equal(resume.reason, undefined);
-  assert.deepEqual(resumed.reverts, []);
-  assert.equal(
-    resumed.prompts.some((entry) => entry.role === 'reviewer'),
-    true,
-  );
-  assert.equal(
-    resumed.comments.some((body) => body.includes('needs help')),
-    false,
-  );
+  expect(resume.outcome).toBe('done');
+  expect(resume.reason).toBe(undefined);
+  expect(resumed.reverts).toStrictEqual([]);
+  expect(resumed.prompts.some((entry) => entry.role === 'reviewer')).toBe(true);
+  expect(resumed.comments.some((body) => body.includes('needs help'))).toBe(false);
 });

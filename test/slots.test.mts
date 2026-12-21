@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
 import { APPROVE, type Harness, harness, ISSUE, type Plan, runLoop } from './harness.mts';
 
@@ -98,27 +97,24 @@ function holdIssueUntilLanded(target: Watched, issue: number): void {
 }
 
 function assertBefore(order: string[], first: string, then: string): void {
-  assert.ok(
+  expect(
     order.includes(first) && order.includes(then),
     `${first} and ${then} in ${order.join(', ')}`,
-  );
-  assert.ok(
+  ).toBeTruthy();
+  expect(
     order.indexOf(first) < order.indexOf(then),
     `${first} before ${then} in ${order.join(', ')}`,
-  );
+  ).toBeTruthy();
 }
 
 test('a user with concurrency 1 whose approved issue waits for its checks gets the next issue claimed and its implementer run meanwhile', async (t) => {
   const target = await watched(t, { open: [A, B], verdicts: [APPROVE, APPROVE] });
   holdChecks(target, () => target.started('implementer', 8));
   const reports = await runLoop(target);
-  assert.deepEqual(
-    reports.map((report) => [report.issue, report.outcome]),
-    [
-      [7, 'done'],
-      [8, 'done'],
-    ],
-  );
+  expect(reports.map((report) => [report.issue, report.outcome])).toStrictEqual([
+    [7, 'done'],
+    [8, 'done'],
+  ]);
   assertBefore(target.order, 'implementer #8', 'checks end 1');
 });
 
@@ -129,13 +125,10 @@ test('a user with concurrency 1 whose second issue is approved while the checks 
   });
   holdChecks(target, () => target.started('implementer', 9));
   const reports = await runLoop(target);
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['done', 'done', 'done'],
-  );
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done', 'done']);
   assertBefore(target.order, 'reviewer #8', 'implementer #9');
   assertBefore(target.order, 'implementer #9', 'checks end 1');
-  assert.equal(target.landed.length, 3);
+  expect(target.landed.length).toBe(3);
 });
 
 test('a user with concurrency 1 whose landed issue needs the fixer after failed checks gets the fixer run before a new issue is claimed and never two agents at once', async (t) => {
@@ -146,13 +139,10 @@ test('a user with concurrency 1 whose landed issue needs the fixer after failed 
   });
   holdChecks(target, () => target.started('implementer', 8));
   const reports = await runLoop(target);
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['done', 'done', 'done'],
-  );
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done', 'done']);
   assertBefore(target.order, 'implementer #8', 'fixer #7');
   assertBefore(target.order, 'fixer #7', 'implementer #9');
-  assert.equal(target.most, 1);
+  expect(target.most).toBe(1);
 });
 
 test('a user with concurrency 1 whose landed issue halts the run gets the issue waiting to land stopped with run halted', async (t) => {
@@ -168,10 +158,10 @@ test('a user with concurrency 1 whose landed issue halts the run gets the issue 
   const reports = await runLoop(target);
   const seven = reports.find((report) => report.issue === 7);
   const eight = reports.find((report) => report.issue === 8);
-  assert.equal(seven?.halt, true);
-  assert.equal(eight?.outcome, 'stopped');
-  assert.equal(eight?.reason, 'run halted');
-  assert.deepEqual(target.landed, ['2']);
+  expect(seven?.halt).toBe(true);
+  expect(eight?.outcome).toBe('stopped');
+  expect(eight?.reason).toBe('run halted');
+  expect(target.landed).toStrictEqual(['2']);
 });
 
 test('a user with concurrency 1 whose second issue is blocked by the first gets the second issue claimed and done once the first is closed', async (t) => {
@@ -180,15 +170,14 @@ test('a user with concurrency 1 whose second issue is blocked by the first gets 
   ports.openBlockers = async (_repo, number) =>
     number === 8 && !target.closed.includes(7) ? ['#7'] : [];
   const reports = await runLoop(target);
-  assert.deepEqual(
+  expect(
     reports
       .filter((report) => report.outcome !== 'skipped')
       .map((report) => [report.issue, report.outcome]),
-    [
-      [7, 'done'],
-      [8, 'done'],
-    ],
-  );
+  ).toStrictEqual([
+    [7, 'done'],
+    [8, 'done'],
+  ]);
 });
 
 test('a user with concurrency 1 whose only issue needs the fixer after failed checks gets the open issues listed only at the start and once the issue ends', async (t) => {
@@ -201,10 +190,7 @@ test('a user with concurrency 1 whose only issue needs the fixer after failed ch
     return openIssues(...args);
   };
   const reports = await runLoop(target);
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['done'],
-  );
-  assert.ok(target.order.includes('fixer #7'), target.order.join(', '));
-  assert.equal(lists, 4);
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['done']);
+  expect(target.order.includes('fixer #7'), target.order.join(', ')).toBeTruthy();
+  expect(lists).toBe(4);
 });

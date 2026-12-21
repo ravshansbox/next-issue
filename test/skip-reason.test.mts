@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { parseConfig } from '../src/shared/config.mts';
 import type { Issue } from '../src/shared/github.mts';
 import { skipReason } from '../src/worker/skip.mts';
@@ -12,33 +11,30 @@ function issue(labels: string[]): Issue {
 }
 
 test('the worker claims a fresh issue only with the ready label', () => {
-  assert.equal(skipReason(issue(['status:todo']), config, false), undefined);
-  assert.equal(skipReason(issue([]), config, false), 'not-ready');
+  expect(skipReason(issue(['status:todo']), config, false)).toBe(undefined);
+  expect(skipReason(issue([]), config, false)).toBe('not-ready');
 });
 
 test('the worker skips an issue with the stop label whatever else it has', () => {
   for (const label of ['status:done', 'status:needs-human', 'status:blocked']) {
-    assert.equal(skipReason(issue(['status:todo', label]), config, false), 'stop-label');
-    assert.equal(skipReason(issue([label]), config, true), 'stop-label');
+    expect(skipReason(issue(['status:todo', label]), config, false)).toBe('stop-label');
+    expect(skipReason(issue([label]), config, true)).toBe('stop-label');
   }
 });
 
 test('the worker leaves alone an issue whose work is already in flight', () => {
-  assert.equal(
-    skipReason(issue(['status:todo', 'status:in-progress']), config, false),
-    'in-flight',
-  );
-  assert.equal(skipReason(issue(['status:todo', 'status:in-review']), config, false), 'in-flight');
+  expect(skipReason(issue(['status:todo', 'status:in-progress']), config, false)).toBe('in-flight');
+  expect(skipReason(issue(['status:todo', 'status:in-review']), config, false)).toBe('in-flight');
 });
 
 test('the worker resumes a saved issue whatever its ready and flight labels', () => {
-  assert.equal(skipReason(issue(['status:in-progress']), config, true), undefined);
-  assert.equal(skipReason(issue(['status:in-review']), config, true), undefined);
-  assert.equal(skipReason(issue([]), config, true), undefined);
+  expect(skipReason(issue(['status:in-progress']), config, true)).toBe(undefined);
+  expect(skipReason(issue(['status:in-review']), config, true)).toBe(undefined);
+  expect(skipReason(issue([]), config, true)).toBe(undefined);
 });
 
 test('the worker claims an issue without the ready label when the ready label is empty', async () => {
   const open = { ...config, labels: { ...config.labels, ready: '' } };
-  assert.equal(skipReason(issue([]), open, false), undefined);
-  assert.equal(skipReason(issue(['status:in-review']), open, false), 'in-flight');
+  expect(skipReason(issue([]), open, false)).toBe(undefined);
+  expect(skipReason(issue(['status:in-review']), open, false)).toBe('in-flight');
 });

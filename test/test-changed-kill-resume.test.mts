@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness, roles } from './harness.mts';
@@ -23,7 +22,7 @@ import { useGit } from ${JSON.stringify(modules.realGit)};
 const root = process.argv[1];
 const marker = process.argv[2];
 const testChanged = 'if [ ! -f ' + JSON.stringify(marker) + ' ]; then touch ' + JSON.stringify(marker) + '; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done; fi';
-const t = { mock: { method: async () => undefined }, after: () => undefined };
+const t = { onTestFinished: () => undefined };
 const target = await harness(t, {
   root,
   config: {
@@ -74,7 +73,7 @@ test(
       stdio: 'ignore',
     });
     const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-    t.after(() => {
+    t.onTestFinished(() => {
       try {
         child.kill('SIGKILL');
       } catch {
@@ -114,14 +113,13 @@ test(
       deleteRemoteBranch: PORTS.deleteRemoteBranch,
     });
     const report = await resumed.run();
-    assert.equal(
+    expect(
       report.outcome,
-      'done',
       JSON.stringify({ reason: report.reason, comments: resumed.comments }),
-    );
-    assert.deepEqual(roles(resumed), []);
+    ).toBe('done');
+    expect(roles(resumed)).toStrictEqual([]);
     const landed = await remoteMain(other);
     const names = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-    assert.deepEqual(names, ['a.txt', 'implementer.txt']);
+    expect(names).toStrictEqual(['a.txt', 'implementer.txt']);
   },
 );

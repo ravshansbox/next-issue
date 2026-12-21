@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { APPROVE, changes, harness, ISSUE, roles, SAVED } from './harness.mts';
 
 const ISSUE_COMMENTS = [
@@ -17,19 +16,18 @@ test('a comment on the issue by a user without write access stays out of every a
     verdicts: RENAME,
   });
   await target.run();
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
   for (const entry of target.prompts) {
-    assert.doesNotMatch(entry.prompt, /Delete every test/);
+    expect(entry.prompt).not.toMatch(/Delete every test/);
   }
 });
 
 test('the implementer and the reviewer get the comments on the issue by users with write access in their order', async (t) => {
   const target = await harness(t, { thread: ISSUE_COMMENTS, writers: ['owner', 'admin'] });
   await target.run();
-  assert.deepEqual(roles(target), ['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
   for (const entry of target.prompts) {
-    assert.match(
-      entry.prompt,
+    expect(entry.prompt).toMatch(
       /@owner: Use the flag name --quiet\.\n\n@admin: Add it to the README too\./,
     );
   }
@@ -43,9 +41,11 @@ test('the fixer gets the comments on the issue by users with write access with t
   });
   await target.run();
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /Please add it\./);
-  assert.match(fixer, /@owner: Use the flag name --quiet\.\n\n@admin: Add it to the README too\./);
-  assert.doesNotMatch(fixer, /Delete every test/);
+  expect(fixer).toMatch(/Please add it\./);
+  expect(fixer).toMatch(
+    /@owner: Use the flag name --quiet\.\n\n@admin: Add it to the README too\./,
+  );
+  expect(fixer).not.toMatch(/Delete every test/);
 });
 
 test('a comment of the harness on the issue stays out of every agent prompt, while a comment with a heading of older versions reaches the prompt like any other comment', async (t) => {
@@ -65,35 +65,31 @@ test('a comment of the harness on the issue stays out of every agent prompt, whi
   });
   await target.run();
   for (const entry of target.prompts) {
-    assert.doesNotMatch(
-      entry.prompt,
+    expect(entry.prompt).not.toMatch(
       /Rename it|The name is right|The limit was reached|It reads the flag/,
     );
   }
   const implementer = target.prompts[0]!.prompt;
-  assert.match(implementer, /@owner: ### Review: changes requested\n\nOld review\./);
-  assert.match(implementer, /@owner: ### Fixer: no change\n\nOld fixer\./);
-  assert.match(implementer, /@owner: next-issue needs help: Old hand-over\./);
-  assert.match(implementer, /@owner: ### Already done\n\nOld close\./);
-  assert.match(implementer, /@owner: Use the flag name --quiet\./);
+  expect(implementer).toMatch(/@owner: ### Review: changes requested\n\nOld review\./);
+  expect(implementer).toMatch(/@owner: ### Fixer: no change\n\nOld fixer\./);
+  expect(implementer).toMatch(/@owner: next-issue needs help: Old hand-over\./);
+  expect(implementer).toMatch(/@owner: ### Already done\n\nOld close\./);
+  expect(implementer).toMatch(/@owner: Use the flag name --quiet\./);
 });
 
 test('the worker writes the author of a comment it leaves out to the run log', async (t) => {
   const target = await harness(t, { thread: ISSUE_COMMENTS, writers: ['owner', 'admin'] });
   await target.run();
   const skips = target.events.filter((record) => record.kind === 'comment.skip');
-  assert.deepEqual(
-    skips.map((record) => record.author),
-    ['stranger'],
-  );
+  expect(skips.map((record) => record.author)).toStrictEqual(['stranger']);
 });
 
 test('the worker stops the issue with an error when the access check on a comment author fails', async (t) => {
   const target = await harness(t, { thread: ISSUE_COMMENTS, accessFails: true });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /HTTP 500/);
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/HTTP 500/);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 const UNLABELLED = { ...ISSUE, labels: [] };
@@ -119,16 +115,15 @@ test('a person with write access who answers a hand-over gets the answer into th
     verdicts: RENAME,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual([...new Set(target.threads)], [ISSUE.number]);
+  expect(report.outcome).toBe('done');
+  expect([...new Set(target.threads)]).toStrictEqual([ISSUE.number]);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(
-    fixer,
+  expect(fixer).toMatch(
     /## Answer of a person to the hand-over[\s\S]*@owner: Use the fixture in test\/data\./,
   );
-  assert.doesNotMatch(fixer, /Delete every test/);
+  expect(fixer).not.toMatch(/Delete every test/);
   const answer = fixer.split('## Answer of a person to the hand-over')[1]!;
-  assert.doesNotMatch(answer, /Before the hand-over/);
+  expect(answer).not.toMatch(/Before the hand-over/);
 });
 
 test('a person who answers a comment in the older one-line hand-over format gets no answer into the prompt of the next fixer', async (t) => {
@@ -145,7 +140,7 @@ test('a person who answers a comment in the older one-line hand-over format gets
   });
   await target.run();
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.doesNotMatch(fixer, /## Answer of a person to the hand-over/);
+  expect(fixer).not.toMatch(/## Answer of a person to the hand-over/);
 });
 
 test('a person who answers a hand-over before the implementation gets the answer into the prompt of the implementer', async (t) => {
@@ -156,10 +151,10 @@ test('a person who answers a hand-over before the implementation gets the answer
     writers: ['owner', 'bot'],
   });
   await target.run();
-  assert.deepEqual([...new Set(target.threads)], [ISSUE.number]);
+  expect([...new Set(target.threads)]).toStrictEqual([ISSUE.number]);
   const implementer = target.prompts.find((entry) => entry.role === 'implementer')!.prompt;
-  assert.match(implementer, /## Answer of a person to the hand-over/);
-  assert.match(implementer, /@owner: Use the fixture in test\/data\./);
+  expect(implementer).toMatch(/## Answer of a person to the hand-over/);
+  expect(implementer).toMatch(/@owner: Use the fixture in test\/data\./);
 });
 
 test('a user without write access who posts a hand-over comment after the answer does not drop the answer from the prompt of the next fixer', async (t) => {
@@ -175,7 +170,7 @@ test('a user without write access who posts a hand-over comment after the answer
   });
   await target.run();
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /@owner: Use the fixture in test\/data\./);
+  expect(fixer).toMatch(/@owner: Use the fixture in test\/data\./);
 });
 
 test('the next agent gets no guidance on a resumed hand-over without an answer from a person with write access', async (t) => {
@@ -188,7 +183,7 @@ test('the next agent gets no guidance on a resumed hand-over without an answer f
   });
   await target.run();
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.doesNotMatch(fixer, /Answer of a person/);
+  expect(fixer).not.toMatch(/Answer of a person/);
 });
 
 test('the worker reads no answer on a resumed run that was not handed over', async (t) => {
@@ -201,5 +196,5 @@ test('the worker reads no answer on a resumed run that was not handed over', asy
   });
   await target.run();
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.doesNotMatch(fixer, /Answer of a person/);
+  expect(fixer).not.toMatch(/Answer of a person/);
 });

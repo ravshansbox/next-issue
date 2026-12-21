@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { changes, harness } from './harness.mts';
 
 test('a user whose issue the worker claims, reviews and lands sees the native status set to In progress after the in-progress label and to In review after the in-review label, and the issue closed with no further status call', async (t) => {
@@ -20,8 +19,8 @@ test('a user whose issue the worker claims, reviews and lands sees the native st
     return closeIssue(repo, number);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(order, [
+  expect(report.outcome).toBe('done');
+  expect(order).toStrictEqual([
     'label status:in-progress',
     'status In progress',
     'label status:in-review',
@@ -29,7 +28,7 @@ test('a user whose issue the worker claims, reviews and lands sees the native st
     'label status:done',
     'close',
   ]);
-  assert.deepEqual(target.statuses, [
+  expect(target.statuses).toStrictEqual([
     { number: 7, status: 'In progress' },
     { number: 7, status: 'In review' },
   ]);
@@ -38,21 +37,17 @@ test('a user whose issue the worker claims, reviews and lands sees the native st
 test('a user whose native status calls fail sees each failure as an issue-status.fail event in the run log and the issue land with no hand-over', async (t) => {
   const target = await harness(t, { fail: 'setIssueStatus' });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(
-    target.labels.some(({ label }) => label === 'status:needs-human'),
-    false,
-  );
-  assert.deepEqual(
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.labels.some(({ label }) => label === 'status:needs-human')).toBe(false);
+  expect(
     target.events
       .filter((record) => record.kind === 'issue-status.fail')
       .map((record) => [record.issue, record.status, record.error]),
-    [
-      [7, 'In progress', 'the port broke'],
-      [7, 'In review', 'the port broke'],
-    ],
-  );
+  ).toStrictEqual([
+    [7, 'In progress', 'the port broke'],
+    [7, 'In review', 'the port broke'],
+  ]);
 });
 
 test('a user whose issue the worker hands over sees the needs-human label and no native status call for the hand-over', async (t) => {
@@ -61,10 +56,7 @@ test('a user whose issue the worker hands over sees the needs-human label and no
     verdicts: [changes('The count is wrong.')],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.deepEqual(
-    target.statuses.map(({ status }) => status),
-    ['In progress', 'In review'],
-  );
+  expect(report.outcome).toBe('needs-human');
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(target.statuses.map(({ status }) => status)).toStrictEqual(['In progress', 'In review']);
 });

@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { type Loop, runIssues } from '../src/worker/loop.mts';
 import { issue, report } from './loop-harness.mts';
 import type { IssueReport, Outcome } from '../src/shared/summary.mts';
@@ -37,16 +36,13 @@ test('a user with concurrency 2 gets two issues handled at once and the next one
   const fake = pool([1, 2, 3, 4], 2);
   const result = runIssues(fake);
   await settle();
-  assert.deepEqual(fake.started, [1, 2]);
+  expect(fake.started).toStrictEqual([1, 2]);
   await fake.finish(2, 'done');
-  assert.deepEqual(fake.started, [1, 2, 3]);
+  expect(fake.started).toStrictEqual([1, 2, 3]);
   await fake.finish(1, 'done');
   await fake.finish(3, 'done');
   await fake.finish(4, 'done');
-  assert.deepEqual(
-    (await result).reports.map((entry) => entry.issue),
-    [2, 1, 3, 4],
-  );
+  expect((await result).reports.map((entry) => entry.issue)).toStrictEqual([2, 1, 3, 4]);
 });
 
 test('a user with concurrency 2 who asks to stop gets no new claim and every running issue finished', async () => {
@@ -57,14 +53,11 @@ test('a user with concurrency 2 who asks to stop gets no new claim and every run
   await settle();
   stopped = true;
   await fake.finish(1, 'done');
-  assert.deepEqual(fake.started, [1, 2]);
+  expect(fake.started).toStrictEqual([1, 2]);
   await fake.finish(2, 'done');
   const end = await result;
-  assert.deepEqual(
-    end.reports.map((entry) => entry.issue),
-    [1, 2],
-  );
-  assert.equal(end.stoppedAt, 1);
+  expect(end.reports.map((entry) => entry.issue)).toStrictEqual([1, 2]);
+  expect(end.stoppedAt).toBe(1);
 });
 
 test('a user with concurrency 2 whose issue leaves main broken gets no new claim and the run ended once the running issue ends', async () => {
@@ -72,11 +65,11 @@ test('a user with concurrency 2 whose issue leaves main broken gets no new claim
   const result = runIssues(fake);
   await settle();
   await fake.finish(1, 'needs-human', true);
-  assert.deepEqual(fake.started, [1, 2]);
+  expect(fake.started).toStrictEqual([1, 2]);
   await fake.finish(2, 'done');
   const end = await result;
-  assert.equal(end.reports.length, 2);
-  assert.equal(end.stoppedAt, 1);
+  expect(end.reports.length).toBe(2);
+  expect(end.stoppedAt).toBe(1);
 });
 
 test('a user with concurrency 2 whose fetch fails gets no new claim and the running issue finished', async () => {
@@ -93,14 +86,11 @@ test('a user with concurrency 2 whose fetch fails gets no new claim and the runn
   const result = runIssues(fake);
   await settle();
   await fake.finish(1, 'done');
-  assert.deepEqual(fake.started, [1, 2]);
+  expect(fake.started).toStrictEqual([1, 2]);
   await fake.finish(2, 'done');
   const end = await result;
-  assert.deepEqual(
-    end.reports.map((entry) => entry.issue),
-    [1, 2],
-  );
-  assert.equal(end.error, failure);
+  expect(end.reports.map((entry) => entry.issue)).toStrictEqual([1, 2]);
+  expect(end.error).toBe(failure);
 });
 
 test('a user with concurrency 2 whose issue is skipped while another runs does not get it tried again in that run', async () => {
@@ -109,8 +99,8 @@ test('a user with concurrency 2 whose issue is skipped while another runs does n
   await settle();
   await fake.finish(2, 'skipped');
   await fake.finish(1, 'done');
-  assert.deepEqual(fake.started, [1, 2]);
-  assert.equal((await result).reports.length, 2);
+  expect(fake.started).toStrictEqual([1, 2]);
+  expect((await result).reports.length).toBe(2);
 });
 
 test('a user with concurrency 2 whose issue throws gets the error and the other report once the other running issue ends', async () => {
@@ -123,14 +113,11 @@ test('a user with concurrency 2 whose issue throws gets the error and the other 
     ended = true;
   });
   await settle();
-  assert.equal(ended, false);
-  assert.deepEqual(fake.started, [2]);
+  expect(ended).toBe(false);
+  expect(fake.started).toStrictEqual([2]);
   await fake.finish(2, 'done');
   const end = await result;
-  assert.equal(end.crash?.failure, failure);
-  assert.deepEqual(
-    end.reports.map((entry) => entry.issue),
-    [2],
-  );
-  assert.deepEqual(fake.started, [2]);
+  expect(end.crash?.failure).toBe(failure);
+  expect(end.reports.map((entry) => entry.issue)).toStrictEqual([2]);
+  expect(fake.started).toStrictEqual([2]);
 });

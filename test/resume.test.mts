@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { CheckState } from '../src/worker/check-poll.mts';
 import { stateDir } from '../src/shared/state.mts';
 import { changes, harness, ISSUE, roles, SAVED } from './harness.mts';
@@ -16,12 +15,12 @@ test('a user who resumes a run that died while the checks of a landed change ran
     saved: { ...SAVED, landed: ['0'] },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.landed, []);
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.baseWaits, ['0']);
-  assert.deepEqual(target.closed, [7]);
-  assert.equal(await target.state(), undefined);
+  expect(report.outcome).toBe('done');
+  expect(target.landed).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.baseWaits).toStrictEqual(['0']);
+  expect(target.closed).toStrictEqual([7]);
+  expect(await target.state()).toBe(undefined);
 });
 
 test('a user who resumes a handed-over issue whose landed change timed out after the base moved gets the wait carried on without a revert', async (t) => {
@@ -31,12 +30,12 @@ test('a user who resumes a handed-over issue whose landed change timed out after
     baseMoved: true,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.notEqual(report.reason, 'empty change');
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(target.landed, []);
-  assert.deepEqual(target.baseWaits, ['-1']);
-  assert.deepEqual(target.closed, [7]);
+  expect(report.outcome).toBe('done');
+  expect(report.reason).not.toBe('empty change');
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
+  expect(target.baseWaits).toStrictEqual(['-1']);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a user who resumes a run whose saved push never reached the base gets a review round and no wait for the checks of that commit', async (t) => {
@@ -45,9 +44,9 @@ test('a user who resumes a run whose saved push never reached the base gets a re
     saved: { ...SAVED, pushing: '9' },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['reviewer']);
-  assert.deepEqual(target.baseWaits, ['1']);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['reviewer']);
+  expect(target.baseWaits).toStrictEqual(['1']);
 });
 
 test('a user who resumes a landed change whose checks on main fail gets the fix landed', async (t) => {
@@ -57,10 +56,10 @@ test('a user who resumes a landed change whose checks on main fail gets the fix 
     baseChecks: ['fail', 'pass'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.baseWaits, ['0', '2']);
-  assert.deepEqual(roles(target), ['fixer']);
-  assert.deepEqual(target.landed, ['2']);
+  expect(report.outcome).toBe('done');
+  expect(target.baseWaits).toStrictEqual(['0', '2']);
+  expect(roles(target)).toStrictEqual(['fixer']);
+  expect(target.landed).toStrictEqual(['2']);
 });
 
 test('a user who resumes a landed change whose failed jobs were already rerun gets the fixer without a second rerun', async (t) => {
@@ -71,9 +70,9 @@ test('a user who resumes a landed change whose failed jobs were already rerun ge
     baseChecks: ['fail', 'pass'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.reruns, []);
-  assert.deepEqual(roles(target), ['fixer']);
+  expect(report.outcome).toBe('done');
+  expect(target.reruns).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual(['fixer']);
 });
 
 test('a user who resumes a run that died after the fix of main was committed gets the fix landed without another check fix', async (t) => {
@@ -82,10 +81,10 @@ test('a user who resumes a run that died after the fix of main was committed get
     saved: { ...SAVED, ciFixes: 1, landed: ['-1'] },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 1);
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.landed, ['1']);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.landed).toStrictEqual(['1']);
 });
 
 test('a user who resumes a run that died after the fix of main was committed gets the change reverted and the run halted when the fix cannot be pushed', async (t) => {
@@ -95,14 +94,10 @@ test('a user who resumes a run that died after the fix of main was committed get
     pushRejects: 3,
   });
   const report = await target.run();
-  assert.equal(report.reason, 'push failed');
-  assert.equal(report.halt, true);
-  assert.deepEqual(
-    target.reverts.map((entry) => entry.shas),
-    [['-1']],
-  );
-  assert.match(
-    target.comments.at(-1)!,
+  expect(report.reason).toBe('push failed');
+  expect(report.halt).toBe(true);
+  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['-1']]);
+  expect(target.comments.at(-1)!).toMatch(
     /failed 3 times\. The last error of git:\n\n```\n.+\n```\n The harness reverted the change on main\./,
   );
 });
@@ -113,12 +108,12 @@ test('a person who adds a commit to a handed-over issue whose landed change pass
     saved: { ...HANDED_OVER, halted: true, landed: ['-1'] },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(target.landed, ['1']);
-  assert.deepEqual(target.baseWaits, ['-1', '1']);
-  assert.deepEqual(target.closed, [7]);
+  expect(report.outcome).toBe('done');
+  expect(target.reverts).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.landed).toStrictEqual(['1']);
+  expect(target.baseWaits).toStrictEqual(['-1', '1']);
+  expect(target.closed).toStrictEqual([7]);
 });
 
 test('a person who adds a commit to a handed-over issue whose landed change passes its checks gets only their own commit reverted when its checks keep failing', async (t) => {
@@ -128,10 +123,10 @@ test('a person who adds a commit to a handed-over issue whose landed change pass
     baseChecks: ['pass', ...Array<CheckState>(20).fill('fail')],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(target.reverts.length, 1);
-  assert.equal(target.reverts[0]?.shas.includes('-1'), false);
-  assert.equal(target.reverts[0]?.shas[0], '1');
+  expect(report.outcome).toBe('needs-human');
+  expect(target.reverts.length).toBe(1);
+  expect(target.reverts[0]?.shas.includes('-1')).toBe(false);
+  expect(target.reverts[0]?.shas[0]).toBe('1');
 });
 
 test('a person who adds a commit to a handed-over issue whose landed change fails its checks gets the fixer run on that commit and the fix landed', async (t) => {
@@ -141,11 +136,11 @@ test('a person who adds a commit to a handed-over issue whose landed change fail
     baseChecks: ['fail', 'pass'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(roles(target), ['fixer']);
-  assert.equal(target.baseWaits[0], '-1');
-  assert.equal(target.landed.length, 1);
+  expect(report.outcome).toBe('done');
+  expect(target.reverts).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual(['fixer']);
+  expect(target.baseWaits[0]).toBe('-1');
+  expect(target.landed.length).toBe(1);
 });
 
 test('a user who takes the needs-human label off a handed-over approved change gets it reviewed again', async (t) => {
@@ -154,9 +149,9 @@ test('a user who takes the needs-human label off a handed-over approved change g
     saved: { ...HANDED_OVER, phase: 'approved' },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.reviewRounds, 1);
-  assert.deepEqual(roles(target), ['reviewer']);
+  expect(report.outcome).toBe('done');
+  expect(report.reviewRounds).toBe(1);
+  expect(roles(target)).toStrictEqual(['reviewer']);
 });
 
 test('a user who takes the needs-human label off a handed-over issue gets the budgets put back', async (t) => {
@@ -165,10 +160,10 @@ test('a user who takes the needs-human label off a handed-over issue gets the bu
     saved: HANDED_OVER,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 0);
-  assert.equal(report.reviewRounds, 1);
-  assert.deepEqual(roles(target), ['reviewer']);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(0);
+  expect(report.reviewRounds).toBe(1);
+  expect(roles(target)).toStrictEqual(['reviewer']);
 });
 
 test('a user who resumes a handed-over issue and stops the run gets the state saved without the mark', async (t) => {
@@ -179,10 +174,10 @@ test('a user who resumes a handed-over issue and stops the run gets the state sa
     verdicts: [changes('Rename it.')],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'stopped');
+  expect(report.outcome).toBe('stopped');
   const state = await target.state();
-  assert.equal(state?.handedOver, undefined);
-  assert.equal(state?.ciFixes, 0);
+  expect(state?.handedOver).toBe(undefined);
+  expect(state?.ciFixes).toBe(0);
 });
 
 test('a user who resumes a handed-over issue that is handed over again gets the mark back', async (t) => {
@@ -192,10 +187,10 @@ test('a user who resumes a handed-over issue that is handed over again gets the 
     pushRejects: 3,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
+  expect(report.outcome).toBe('needs-human');
   const state = await target.state();
-  assert.equal(state?.handedOver, true);
-  assert.equal(state?.ciFixes, 0);
+  expect(state?.handedOver).toBe(true);
+  expect(state?.ciFixes).toBe(0);
 });
 
 test('the run does not claim a handed-over issue that still has the needs-human label', async (t) => {
@@ -204,9 +199,9 @@ test('the run does not claim a handed-over issue that still has the needs-human 
     saved: HANDED_OVER,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(await target.state(), HANDED_OVER);
+  expect(report.outcome).toBe('skipped');
+  expect(target.labels).toStrictEqual([]);
+  expect(await target.state()).toStrictEqual(HANDED_OVER);
 });
 
 const NEEDS_HUMAN = { ...ISSUE, labels: ['status:needs-human'] };
@@ -224,10 +219,10 @@ test('a person with write access who answers a handed-over issue gets the issue 
     writers: ['owner', 'bot'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['reviewer']);
-  assert.deepEqual(target.labels[0], { number: 7, label: 'status:in-progress' });
-  assert.ok(target.removable[0]!.includes('status:needs-human'));
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['reviewer']);
+  expect(target.labels[0]).toStrictEqual({ number: 7, label: 'status:in-progress' });
+  expect(target.removable[0]!.includes('status:needs-human')).toBeTruthy();
 });
 
 test('a writer whose answered hand-over is stopped while the claim moves its label gets the next run to claim the issue and pass the answer on', async (t) => {
@@ -238,13 +233,13 @@ test('a writer whose answered hand-over is stopped while the claim moves its lab
     saved: { ...HANDED_OVER, phase: 'claimed' },
     stopNowOnLabel: 'status:in-progress',
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const target = await harness(t, { ...plan, saved: await first.state() });
   const report = await target.run();
-  assert.notEqual(report.outcome, 'skipped');
-  assert.deepEqual(target.labels[0]?.label, 'status:in-progress');
+  expect(report.outcome).not.toBe('skipped');
+  expect(target.labels[0]?.label).toStrictEqual('status:in-progress');
   const implementer = target.prompts.find((entry) => entry.role === 'implementer')!.prompt;
-  assert.match(implementer, /@owner: Ready, take it\./);
+  expect(implementer).toMatch(/@owner: Ready, take it\./);
 });
 
 test('a writer whose answered hand-over is claimed sees the saved state drop the hand-over mark', async (t) => {
@@ -255,10 +250,10 @@ test('a writer whose answered hand-over is claimed sees the saved state drop the
     writers: ['owner', 'bot'],
     stopNowOnLabel: 'status:in-review',
   });
-  assert.equal((await target.run()).outcome, 'stopped');
+  expect((await target.run()).outcome).toBe('stopped');
   const state = await target.state();
-  assert.equal(state?.handedOver, undefined);
-  assert.equal(state?.pendingHandOver, undefined);
+  expect(state?.handedOver).toBe(undefined);
+  expect(state?.pendingHandOver).toBe(undefined);
 });
 
 test('a person with write access who answers a handed-over issue whose needs-human label is in another case gets the issue claimed again', async (t) => {
@@ -269,8 +264,8 @@ test('a person with write access who answers a handed-over issue whose needs-hum
     writers: ['owner', 'bot'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['reviewer']);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['reviewer']);
 });
 
 test('a handed-over issue whose only later comments come from the harness or a user without write access is not claimed', async (t) => {
@@ -286,9 +281,9 @@ test('a handed-over issue whose only later comments come from the harness or a u
     writers: ['bot'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('skipped');
+  expect(target.labels).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a person who adds the needs-human label to a stopped issue whose earlier hand-over was answered keeps the issue waiting with the label on', async (t) => {
@@ -303,11 +298,11 @@ test('a person who adds the needs-human label to a stopped issue whose earlier h
     writers: ['owner', 'bot'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(target.removable, []);
-  assert.deepEqual(roles(target), []);
-  assert.deepEqual(await target.state(), SAVED);
+  expect(report.outcome).toBe('skipped');
+  expect(target.labels).toStrictEqual([]);
+  expect(target.removable).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
+  expect(await target.state()).toStrictEqual(SAVED);
 });
 
 test('a run that finds a corrupt state file reports an error that names the file and starts no agent', async (t) => {
@@ -318,9 +313,9 @@ test('a run that finds a corrupt state file reports an error that names the file
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, '7.json'), '{ "issue": 7');
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /7\.json is not valid JSON/);
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/7\.json is not valid JSON/);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a run that finds a state file of the wrong shape reports an error that names the file and starts no agent', async (t) => {
@@ -331,9 +326,9 @@ test('a run that finds a state file of the wrong shape reports an error that nam
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, '7.json'), '{}');
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /7\.json does not hold a valid state/);
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/7\.json does not hold a valid state/);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a user who resumes an implemented issue gets the change landed with the saved subject', async (t) => {
@@ -342,7 +337,7 @@ test('a user who resumes an implemented issue gets the change landed with the sa
     saved: { ...SAVED, phase: 'implemented', title: 'feat: add the saved flag' },
   });
   await target.run();
-  assert.match(target.messages.at(-1)!, /^feat: add the saved flag \(#7\)$/);
+  expect(target.messages.at(-1)!).toMatch(/^feat: add the saved flag \(#7\)$/);
 });
 
 test('a user who resumes from a state file without a title gets the change landed with a conventional subject', async (t) => {
@@ -351,7 +346,7 @@ test('a user who resumes from a state file without a title gets the change lande
     saved: { ...SAVED, phase: 'implemented' },
   });
   await target.run();
-  assert.match(target.messages.at(-1)!, /^fix: Add a flag \(#7\)$/);
+  expect(target.messages.at(-1)!).toMatch(/^fix: Add a flag \(#7\)$/);
 });
 
 test('the run carries on from a saved state and does not implement again', async (t) => {
@@ -367,10 +362,10 @@ test('the run carries on from a saved state and does not implement again', async
     },
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.equal(report.ciFixes, 2);
-  assert.equal(report.reviewRounds, 2);
-  assert.deepEqual(roles(target), ['reviewer']);
-  assert.deepEqual(target.branches, ['issue-7']);
-  assert.deepEqual(target.starts, [false]);
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(2);
+  expect(report.reviewRounds).toBe(2);
+  expect(roles(target)).toStrictEqual(['reviewer']);
+  expect(target.branches).toStrictEqual(['issue-7']);
+  expect(target.starts).toStrictEqual([false]);
 });

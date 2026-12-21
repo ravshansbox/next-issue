@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
 import type { Recorder } from '../src/worker/observe.mts';
@@ -30,15 +29,12 @@ test('a person who pushes a commit to branch 7 during a run keeps it on the remo
       return agent(recorder, request);
     },
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.equal(
-    await git(other, 'ls-remote', 'origin', 'refs/heads/7'),
-    `${personal}\trefs/heads/7`,
-  );
+  expect((await target.run()).outcome).toBe('done');
+  expect(await git(other, 'ls-remote', 'origin', 'refs/heads/7')).toBe(`${personal}\trefs/heads/7`);
   const failures = target.events.filter((record) => record.kind === 'branch.push-fail');
-  assert.equal(failures.length, 1);
-  assert.match(String(failures[0]!.error), /stale info/);
-  assert.ok(target.events.some((record) => record.kind === 'branch.remote-kept'));
+  expect(failures.length).toBe(1);
+  expect(String(failures[0]!.error)).toMatch(/stale info/);
+  expect(target.events.some((record) => record.kind === 'branch.remote-kept')).toBeTruthy();
 });
 
 async function resumeAfterPersonalPush(
@@ -51,7 +47,7 @@ async function resumeAfterPersonalPush(
   const first = await harness(t, { root: repo.root, ...stopped });
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { pushBranch });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   await git(other, 'fetch', '-q', 'origin');
   await git(other, 'checkout', '-q', '-B', '7', 'origin/7');
   const personal = await commit(other, 'person.txt');
@@ -59,7 +55,7 @@ async function resumeAfterPersonalPush(
   const resumed = await harness(t, { root: repo.root, saved: await first.state() });
   useGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { pushBranch });
-  assert.equal((await resumed.run()).outcome, 'done');
+  expect((await resumed.run()).outcome).toBe('done');
   return { resumed, other, personal };
 }
 
@@ -68,21 +64,15 @@ test('a worker that resumes an issue after a person pushed a commit on top of it
     stopNowDuring: 'fixer',
     verdicts: [changes('The count is wrong.')],
   });
-  assert.deepEqual(
-    resumed.events.filter((record) => record.kind === 'branch.push-fail'),
-    [],
-  );
-  assert.ok((await landedNames(other)).includes('person.txt'));
+  expect(resumed.events.filter((record) => record.kind === 'branch.push-fail')).toStrictEqual([]);
+  expect((await landedNames(other)).includes('person.txt')).toBeTruthy();
 });
 
 test('a worker that resumes a stopped review after a person pushed to branch 7 leaves that commit on the remote', async (t) => {
   const { resumed, other, personal } = await resumeAfterPersonalPush(t, {
     stopNowDuring: 'reviewer',
   });
-  assert.equal(
-    await git(other, 'ls-remote', 'origin', 'refs/heads/7'),
-    `${personal}\trefs/heads/7`,
-  );
+  expect(await git(other, 'ls-remote', 'origin', 'refs/heads/7')).toBe(`${personal}\trefs/heads/7`);
   const failures = resumed.events.filter((record) => record.kind === 'branch.push-fail');
-  assert.match(String(failures[0]!.error), /stale info/);
+  expect(String(failures[0]!.error)).toMatch(/stale info/);
 });

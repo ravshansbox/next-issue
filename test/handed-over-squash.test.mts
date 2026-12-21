@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { type Harness, harness, ISSUE } from './harness.mts';
 import { failDiscard, remoteMain, useGit, writeFiles } from './real-git.mts';
@@ -14,7 +13,7 @@ async function stoppedChecks(t: TestContext): Promise<{ root: string; other: str
     stopNowDuringCheck: true,
   });
   useGit(first, async () => undefined);
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   return { root: repo.root, other };
 }
 
@@ -27,7 +26,7 @@ test('a person who adds a commit to an issue handed over after a stop during the
     setupCode: 1,
   });
   useGit(failed, async () => undefined);
-  assert.equal((await failed.run()).reason, 'setup failed');
+  expect((await failed.run()).reason).toBe('setup failed');
   const worktree = await tempDir();
   await git(root, 'worktree', 'add', '-q', worktree, '7');
   await writeFiles(worktree, { 'person.txt': 'person\n' });
@@ -36,22 +35,22 @@ test('a person who adds a commit to an issue handed over after a stop during the
   await git(root, 'worktree', 'remove', worktree);
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
-  assert.equal((await retry.run()).outcome, 'done');
+  expect((await retry.run()).outcome).toBe('done');
   const review = retry.prompts.find((entry) => entry.role === 'reviewer');
-  assert.match(review?.prompt ?? '', /person\.txt/);
+  expect(review?.prompt ?? '').toMatch(/person\.txt/);
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt', 'person.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt', 'person.txt']);
 });
 
 test('a user who stops a run during the local checks and resumes it gets the change landed', async (t) => {
   const { root, other } = await stoppedChecks(t);
   const resumed = await harness(t, { root, issue: { ...ISSUE, labels: ['status:in-review'] } });
   useGit(resumed, async () => undefined);
-  assert.equal((await resumed.run()).outcome, 'done');
+  expect((await resumed.run()).outcome).toBe('done');
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt']);
 });
 
 function setupOutputOnChecks(target: Harness): void {
@@ -76,8 +75,8 @@ test('a user who answers a hand-over after a failed cleanup of the setup output 
   setupOutputOnChecks(first);
   failDiscard(first, 1);
   const report = await first.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(report.reason, 'git reset --hard failed');
+  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe('git reset --hard failed');
   const worktree = await tempDir();
   await git(repo.root, 'worktree', 'add', '-q', worktree, '7');
   await writeFiles(worktree, { 'person.txt': 'person\n' });
@@ -86,11 +85,11 @@ test('a user who answers a hand-over after a failed cleanup of the setup output 
   await git(repo.root, 'worktree', 'remove', worktree);
   const retry = await harness(t, { root: repo.root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
-  assert.equal((await retry.run()).outcome, 'done');
+  expect((await retry.run()).outcome).toBe('done');
   const review = retry.prompts.find((entry) => entry.role === 'reviewer');
-  assert.doesNotMatch(review?.prompt ?? '', /setup-output\.txt/);
-  assert.match(review?.prompt ?? '', /person\.txt/);
+  expect(review?.prompt ?? '').not.toMatch(/setup-output\.txt/);
+  expect(review?.prompt ?? '').toMatch(/person\.txt/);
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt', 'person.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt', 'person.txt']);
 });

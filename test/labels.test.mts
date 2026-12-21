@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { type CommandRecord, setCommandObserver } from '../src/shared/exec.mts';
 import {
   ensureLabel,
@@ -18,17 +17,17 @@ import { tempDir } from './temp-dir.mts';
 const MANAGED = ['status:todo', 'status:in-progress', 'status:in-review', 'status:done'];
 
 test('the worker removes only a label that is present', () => {
-  assert.deepEqual(staleLabels('status:in-review', MANAGED, ['status:todo', 'type: bug']), [
+  expect(staleLabels('status:in-review', MANAGED, ['status:todo', 'type: bug'])).toStrictEqual([
     'status:todo',
   ]);
 });
 
 test('the worker removes a present label held in another case by its own name', () => {
-  assert.deepEqual(staleLabels('status:in-review', MANAGED, ['Status:Todo']), ['Status:Todo']);
+  expect(staleLabels('status:in-review', MANAGED, ['Status:Todo'])).toStrictEqual(['Status:Todo']);
 });
 
 test('the worker never removes the label it adds', () => {
-  assert.deepEqual(staleLabels('status:done', MANAGED, ['status:done', 'status:in-review']), [
+  expect(staleLabels('status:done', MANAGED, ['status:done', 'status:in-review'])).toStrictEqual([
     'status:in-review',
   ]);
 });
@@ -56,29 +55,30 @@ test('the worker creates a missing label once and records no failed command', as
   const dir = await fakeGh(t);
   const seen: CommandRecord[] = [];
   setCommandObserver((record) => seen.push(record));
-  t.after(() => setCommandObserver(() => undefined));
+  t.onTestFinished(async () => {
+    await setCommandObserver(() => undefined);
+  });
   const repo = { owner: 'acme', name: 'labels', root: dir };
   await setLabel(repo, 1, 'status:todo', []);
   await setLabel(repo, 1, 'status:new', []);
-  assert.deepEqual(
-    seen.filter((record) => record.code !== 0),
-    [],
-  );
-  assert.equal(await readFile(join(dir, 'labels'), 'utf8'), 'status:todo\nstatus:new\n');
+  expect(seen.filter((record) => record.code !== 0)).toStrictEqual([]);
+  expect(await readFile(join(dir, 'labels'), 'utf8')).toBe('status:todo\nstatus:new\n');
 });
 
 test('the worker tries a label create again when it failed', async (t) => {
   const dir = await fakeGh(t, '');
   const seen: CommandRecord[] = [];
   setCommandObserver((record) => seen.push(record));
-  t.after(() => setCommandObserver(() => undefined));
+  t.onTestFinished(async () => {
+    await setCommandObserver(() => undefined);
+  });
   const repo = { owner: 'acme', name: 'retry', root: dir };
   await setLabel(repo, 1, 'status:todo', []);
   await setLabel(repo, 1, 'status:todo', []);
   const creates = seen.filter(
     (record) => record.args[0] === 'label' && record.args[1] === 'create',
   );
-  assert.equal(creates.length, 2);
+  expect(creates.length).toBe(2);
 });
 
 test('the worker creates a label again when a person deleted it after the worker read the labels', async (t) => {
@@ -99,7 +99,7 @@ esac
   await setLabel(repo, 1, 'status:todo', []);
   await writeFile(labels, '');
   await setLabel(repo, 1, 'status:todo', []);
-  assert.equal(await readFile(labels, 'utf8'), 'status:todo\n');
+  expect(await readFile(labels, 'utf8')).toBe('status:todo\n');
 });
 
 test('the worker shows the create error when the label create fails twice', async (t) => {
@@ -115,7 +115,9 @@ esac
 `;
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'forbidden', root: dir };
-  await assert.rejects(setLabel(repo, 1, 'status:todo', []), /label create .*permission denied/);
+  await expect(setLabel(repo, 1, 'status:todo', [])).rejects.toThrow(
+    /label create .*permission denied/,
+  );
 });
 
 test('the worker creates a missing label and leaves a known one alone', async (t) => {
@@ -123,7 +125,7 @@ test('the worker creates a missing label and leaves a known one alone', async (t
   const repo = { owner: 'acme', name: 'ensure', root: dir };
   await ensureLabel(repo, 'status:todo');
   await ensureLabel(repo, 'source:hunt');
-  assert.equal(await readFile(join(dir, 'labels'), 'utf8'), 'status:todo\nsource:hunt\n');
+  expect(await readFile(join(dir, 'labels'), 'utf8')).toBe('status:todo\nsource:hunt\n');
 });
 
 test('the worker accepts an existing label listed after the first 1,000 labels of the repository', async (t) => {
@@ -143,7 +145,7 @@ esac
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'many', root: dir };
   await ensureLabel(repo, 'source:hunt');
-  assert.equal(await readFile(labels, 'utf8'), `${others}source:hunt\n`);
+  expect(await readFile(labels, 'utf8')).toBe(`${others}source:hunt\n`);
 });
 
 async function issueLabelsGh(t: TestContext, failAdd: boolean): Promise<string> {
@@ -178,19 +180,19 @@ esac
 test('the worker keeps the old status label on an issue when GitHub fails to add the new one', async (t) => {
   const dir = await issueLabelsGh(t, true);
   const repo = { owner: 'acme', name: 'add-fails', root: dir };
-  await assert.rejects(setLabel(repo, 1, 'status:in-review', MANAGED), /forbidden/);
-  assert.equal(await readFile(join(dir, 'held'), 'utf8'), 'status:in-progress\n');
+  await expect(setLabel(repo, 1, 'status:in-review', MANAGED)).rejects.toThrow(/forbidden/);
+  expect(await readFile(join(dir, 'held'), 'utf8')).toBe('status:in-progress\n');
 });
 
 test('the worker replaces the old status label on an issue with the new one', async (t) => {
   const dir = await issueLabelsGh(t, false);
   const repo = { owner: 'acme', name: 'add-works', root: dir };
   await setLabel(repo, 1, 'status:in-review', MANAGED);
-  assert.equal(await readFile(join(dir, 'held'), 'utf8'), 'status:in-review\n');
+  expect(await readFile(join(dir, 'held'), 'utf8')).toBe('status:in-review\n');
 });
 
 test('the worker derives the machine label from the hostname in lower case', () => {
-  assert.equal(machineLabel('Ravshans-MacBook-Pro.local'), 'machine:ravshans-macbook-pro.local');
+  expect(machineLabel('Ravshans-MacBook-Pro.local')).toBe('machine:ravshans-macbook-pro.local');
 });
 
 async function machineGh(t: TestContext): Promise<string> {
@@ -228,8 +230,11 @@ test('the worker that claims an untagged issue adds its own machine label, creat
   await setLabel(repo, 1, 'status:in-progress', MANAGED);
   await setMachineLabel(repo, 1);
   const own = `machine:${hostname().toLowerCase()}`;
-  assert.deepEqual(lines(await readFile(join(dir, 'held'), 'utf8')), ['status:in-progress', own]);
-  assert.deepEqual(lines(await readFile(join(dir, 'labels'), 'utf8')).at(-1), own);
+  expect(lines(await readFile(join(dir, 'held'), 'utf8'))).toStrictEqual([
+    'status:in-progress',
+    own,
+  ]);
+  expect(lines(await readFile(join(dir, 'labels'), 'utf8')).at(-1)).toStrictEqual(own);
 });
 
 test('the worker keeps the machine label when the issue moves on to in-review and done', async (t) => {
@@ -239,7 +244,7 @@ test('the worker keeps the machine label when the issue moves on to in-review an
   await setMachineLabel(repo, 1);
   await setLabel(repo, 1, 'status:in-review', MANAGED);
   await setLabel(repo, 1, 'status:done', MANAGED);
-  assert.deepEqual(lines(await readFile(join(dir, 'held'), 'utf8')), [
+  expect(lines(await readFile(join(dir, 'held'), 'utf8'))).toStrictEqual([
     `machine:${hostname().toLowerCase()}`,
     'status:done',
   ]);

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { type TestContext } from 'vitest';
 import { tempDir } from './temp-dir.mts';
 
 const JQ_WRAPPER = `#!/bin/sh
@@ -22,7 +22,7 @@ export async function installGh(t: TestContext, dir: string, script: string): Pr
   await writeFile(join(dir, 'gh'), JQ_WRAPPER, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${dir}:${path}`;
-  t.after(() => {
+  t.onTestFinished(() => {
     process.env.PATH = process.env.PATH?.replace(`${dir}:`, '');
   });
 }

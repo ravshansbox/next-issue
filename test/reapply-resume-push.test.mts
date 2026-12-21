@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { BranchConflict } from '../src/worker/git-land.mts';
 import { harness, ISSUE } from './harness.mts';
 
@@ -9,7 +8,7 @@ test('a user whose run stops during a revert gets the reapply commit pushed to t
     baseChecks: ['fail'],
     revertLandsAndStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
   const resumed = await harness(t, {
     saved,
@@ -20,10 +19,10 @@ test('a user whose run stops during a revert gets the reapply commit pushed to t
     sha === saved?.reverting;
   resumed.context.ports.reapplyRevert = async () => true;
   const report = await resumed.run();
-  assert.equal(report.reason, 'revert stopped');
-  assert.notDeepEqual(resumed.pushed, []);
-  assert.equal(resumed.pushed.at(-1)?.branch, '7');
-  assert.equal((await resumed.state())?.branchHead, resumed.head());
+  expect(report.reason).toBe('revert stopped');
+  expect(resumed.pushed).not.toStrictEqual([]);
+  expect(resumed.pushed.at(-1)?.branch).toBe('7');
+  expect((await resumed.state())?.branchHead).toBe(resumed.head());
 });
 
 test('a user whose issue branch conflicts with the reapply of a revert gets the confirmed revert and the branch conflict named in the hand-over, with no halt saved', async (t) => {
@@ -33,24 +32,23 @@ test('a user whose issue branch conflicts with the reapply of a revert gets the 
     reapplyConflicts: true,
   });
   const report = await first.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'check budget');
-  assert.equal(report.halt, true);
-  assert.equal(first.reverts.length, 1);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('check budget');
+  expect(report.halt).toBe(true);
+  expect(first.reverts.length).toBe(1);
   const comment = first.comments.at(-1)!;
-  assert.match(
-    comment,
+  expect(comment).toMatch(
     /The harness reverted the change on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\./,
   );
-  assert.match(comment, /The unlanded work stays on branch 7 for a person to recover\./);
-  assert.doesNotMatch(comment, /revert may be on/);
-  assert.doesNotMatch(comment, /The run halts/);
+  expect(comment).toMatch(/The unlanded work stays on branch 7 for a person to recover\./);
+  expect(comment).not.toMatch(/revert may be on/);
+  expect(comment).not.toMatch(/The run halts/);
   const saved = await first.state();
-  assert.equal(saved?.halted, undefined);
-  assert.equal(saved?.reverting, undefined);
-  assert.equal(saved?.reverted, undefined);
-  assert.equal(saved?.landed, undefined);
-  assert.equal(saved?.phase, 'review');
+  expect(saved?.halted).toBe(undefined);
+  expect(saved?.reverting).toBe(undefined);
+  expect(saved?.reverted).toBe(undefined);
+  expect(saved?.landed).toBe(undefined);
+  expect(saved?.phase).toBe('review');
 });
 
 test('a person whose issue branch conflicted with the reapply of a revert gets no repeated merge and no second revert on a resume, and the issue lands again', async (t) => {
@@ -68,9 +66,9 @@ test('a person whose issue branch conflicted with the reapply of a revert gets n
     throw new Error('the failing merge ran again');
   };
   const done = await resumed.run();
-  assert.equal(done.outcome, 'done');
-  assert.deepEqual(resumed.reverts, []);
-  assert.deepEqual(resumed.reapplies, []);
+  expect(done.outcome).toBe('done');
+  expect(resumed.reverts).toStrictEqual([]);
+  expect(resumed.reapplies).toStrictEqual([]);
 });
 
 test('a user whose run stops after the revert reached the base and whose branch then conflicts with the reapply gets one hand-over that names the conflict, and a later resume proceeds', async (t) => {
@@ -79,29 +77,28 @@ test('a user whose run stops after the revert reached the base and whose branch 
     baseChecks: ['fail'],
     reapplyStops: true,
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = await first.state();
-  assert.equal(saved?.reverting, undefined);
-  assert.notEqual(saved?.reverted, undefined);
+  expect(saved?.reverting).toBe(undefined);
+  expect(saved?.reverted).not.toBe(undefined);
   const resumed = await harness(t, { saved, issue: { ...ISSUE, labels: [] } });
   resumed.context.ports.reapplyRevert = async () => {
     throw new BranchConflict(['a.txt']);
   };
   const report = await resumed.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'reapply conflict');
-  assert.equal(report.halt, true);
-  assert.match(
-    resumed.comments.at(-1)!,
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('reapply conflict');
+  expect(report.halt).toBe(true);
+  expect(resumed.comments.at(-1)!).toMatch(
     /The harness reverted the change on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\./,
   );
-  assert.equal((await resumed.state())?.halted, undefined);
-  assert.equal((await resumed.state())?.reverted, undefined);
+  expect((await resumed.state())?.halted).toBe(undefined);
+  expect((await resumed.state())?.reverted).toBe(undefined);
   const third = await harness(t, {
     saved: await resumed.state(),
     issue: { ...ISSUE, labels: [] },
   });
   const done = await third.run();
-  assert.equal(done.outcome, 'done');
-  assert.deepEqual(third.reverts, []);
+  expect(done.outcome).toBe('done');
+  expect(third.reverts).toStrictEqual([]);
 });

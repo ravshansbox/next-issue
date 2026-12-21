@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
 import { failDiscard, landedNames, remoteMain, useGit, writeFiles } from './real-git.mts';
@@ -21,7 +20,7 @@ async function stoppedReview(t: TestContext): Promise<{ root: string; other: str
     }
     return runAgent(recorder, request);
   };
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   return { root: repo.root, other };
 }
 
@@ -34,7 +33,7 @@ test('a person who adds a commit to an issue handed over after a stop during the
     setupCode: 1,
   });
   useGit(failed, async () => undefined);
-  assert.equal((await failed.run()).reason, 'setup failed');
+  expect((await failed.run()).reason).toBe('setup failed');
   const worktree = await tempDir();
   await git(root, 'worktree', 'add', '-q', worktree, '7');
   await writeFiles(worktree, { 'person.txt': 'person\n' });
@@ -43,22 +42,22 @@ test('a person who adds a commit to an issue handed over after a stop during the
   await git(root, 'worktree', 'remove', worktree);
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
-  assert.equal((await retry.run()).outcome, 'done');
+  expect((await retry.run()).outcome).toBe('done');
   const review = retry.prompts.find((entry) => entry.role === 'reviewer');
-  assert.match(review?.prompt ?? '', /person\.txt/);
+  expect(review?.prompt ?? '').toMatch(/person\.txt/);
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt', 'person.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt', 'person.txt']);
 });
 
 test('a user who stops a run during the review and resumes it gets the reviewer commit thrown away and only the change landed', async (t) => {
   const { root, other } = await stoppedReview(t);
   const resumed = await harness(t, { root, issue: { ...ISSUE, labels: ['status:in-review'] } });
   useGit(resumed, async () => undefined);
-  assert.equal((await resumed.run()).outcome, 'done');
+  expect((await resumed.run()).outcome).toBe('done');
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt']);
 });
 
 test('a user who answers a hand-over after a failed cleanup of the reviewer commit gets no reviewer edits landed', async (t) => {
@@ -67,8 +66,8 @@ test('a user who answers a hand-over after a failed cleanup of the reviewer comm
   useGit(failed, async () => undefined);
   failDiscard(failed, 1);
   const report = await failed.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(report.reason, 'git reset --hard failed');
+  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe('git reset --hard failed');
   const worktree = await tempDir();
   await git(root, 'worktree', 'add', '-q', worktree, '7');
   await writeFiles(worktree, { 'person.txt': 'person\n' });
@@ -77,13 +76,13 @@ test('a user who answers a hand-over after a failed cleanup of the reviewer comm
   await git(root, 'worktree', 'remove', worktree);
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
-  assert.equal((await retry.run()).outcome, 'done');
+  expect((await retry.run()).outcome).toBe('done');
   const review = retry.prompts.find((entry) => entry.role === 'reviewer');
-  assert.doesNotMatch(review?.prompt ?? '', /reviewer\.txt/);
-  assert.match(review?.prompt ?? '', /person\.txt/);
+  expect(review?.prompt ?? '').not.toMatch(/reviewer\.txt/);
+  expect(review?.prompt ?? '').toMatch(/person\.txt/);
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt', 'person.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt', 'person.txt']);
 });
 
 test('a user who answers a hand-over whose reviewer edits stayed on the branch gets nothing landed until the branch is back at the saved commit', async (t) => {
@@ -91,7 +90,7 @@ test('a user who answers a hand-over whose reviewer edits stayed on the branch g
   const failed = await harness(t, { root, issue: { ...ISSUE, labels: ['status:in-review'] } });
   useGit(failed, async () => undefined);
   failDiscard(failed, 2);
-  assert.equal((await failed.run()).outcome, 'error');
+  expect((await failed.run()).outcome).toBe('error');
   const worktree = await tempDir();
   await git(root, 'worktree', 'add', '-q', worktree, '7');
   await writeFiles(worktree, { 'person.txt': 'person\n' });
@@ -101,19 +100,19 @@ test('a user who answers a hand-over whose reviewer edits stayed on the branch g
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
   const report = await retry.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason ?? '', /Put the branch back at/);
-  assert.deepEqual(await landedNames(other), ['a.txt']);
+  expect(report.outcome).toBe('error');
+  expect(report.reason ?? '').toMatch(/Put the branch back at/);
+  expect(await landedNames(other)).toStrictEqual(['a.txt']);
   const branch = (await git(root, 'ls-tree', '--name-only', '7')).split('\n');
-  assert.ok(branch.includes('reviewer.txt'));
-  assert.ok(branch.includes('person.txt'));
+  expect(branch.includes('reviewer.txt')).toBeTruthy();
+  expect(branch.includes('person.txt')).toBeTruthy();
   const back = (await retry.state())?.reviewing;
-  assert.notEqual(back, undefined);
+  expect(back).not.toBe(undefined);
   await git(root, 'branch', '-f', '7', back!);
   const again = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(again, async () => undefined);
-  assert.equal((await again.run()).outcome, 'done');
+  expect((await again.run()).outcome).toBe('done');
   const landed = await remoteMain(other);
   const files = (await git(other, 'ls-tree', '--name-only', landed)).split('\n');
-  assert.deepEqual(files, ['a.txt', 'implementer.txt']);
+  expect(files).toStrictEqual(['a.txt', 'implementer.txt']);
 });

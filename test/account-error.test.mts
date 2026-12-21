@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { runAgent as runClaude } from '../src/worker/agents.mts';
 import { message } from '../src/shared/errors.mts';
 import { runIssues } from '../src/worker/loop.mts';
@@ -19,7 +18,7 @@ type Failing = { role: string; call?: number; issue?: number; error?: string };
 async function failAgent(t: TestContext, target: Harness, failing: Failing): Promise<void> {
   const { role, call = 1, issue = ISSUE.number, error = NO_CREDIT } = failing;
   const claude = await fakeClaude([{ error }]);
-  t.after(claude.close);
+  t.onTestFinished(claude.close);
   const { ports } = target.context;
   const fakeAgent = ports.runAgent;
   let calls = 0;
@@ -44,68 +43,65 @@ function accountError(role: string): RegExp {
 }
 
 function assertNoHandOver(target: Harness): void {
-  assert.equal(
-    target.labels.some(({ label }) => label === 'status:needs-human'),
-    false,
-  );
-  assert.equal(
-    target.comments.some((body) => body.startsWith(HAND_OVER)),
-    false,
-  );
-  assert.equal(
-    target.events.some((record) => record.kind === 'hand-over'),
-    false,
-  );
+  expect(target.labels.some(({ label }) => label === 'status:needs-human')).toBe(false);
+  expect(target.comments.some((body) => body.startsWith(HAND_OVER))).toBe(false);
+  expect(target.events.some((record) => record.kind === 'hand-over')).toBe(false);
 }
 
 test('a user whose implementer fails with the account error billing_error gets no hand-over, and the issue keeps its state file, branch, worktree and status label', async (t) => {
   const target = await harness(t);
   await failAgent(t, target, { role: 'implementer' });
-  await assert.rejects(target.run(), { message: accountError('implementer') });
+  await expect(target.run()).rejects.toThrow(
+    expect.objectContaining({ message: expect.stringMatching(accountError('implementer')) }),
+  );
   assertNoHandOver(target);
   const state = (await target.state())!;
-  assert.equal(state.phase, 'claimed');
-  assert.equal(state.handedOver, undefined);
-  assert.equal(state.pendingHandOver, undefined);
-  assert.deepEqual(target.deleted, []);
-  assert.deepEqual(target.remoteDeleted, []);
+  expect(state.phase).toBe('claimed');
+  expect(state.handedOver).toBe(undefined);
+  expect(state.pendingHandOver).toBe(undefined);
+  expect(target.deleted).toStrictEqual([]);
+  expect(target.remoteDeleted).toStrictEqual([]);
   const { ports, repo } = target.context;
-  assert.notEqual(await ports.findWorktree(repo, ISSUE.number, state.branch), undefined);
-  assert.equal(target.labels.at(-1)?.label, 'status:in-progress');
+  expect(await ports.findWorktree(repo, ISSUE.number, state.branch)).not.toBe(undefined);
+  expect(target.labels.at(-1)?.label).toBe('status:in-progress');
   const stopped = target.events.find((record) => record.kind === 'issue.stop');
-  assert.match(String(stopped?.reason), accountError('implementer'));
+  expect(String(stopped?.reason)).toMatch(accountError('implementer'));
 });
 
 test('a user whose reviewer fails with an account error in the last review round gets the round given back, and the next run resumes the issue at that review', async (t) => {
   const config = { maxReviewRounds: 1 };
   const first = await harness(t, { config });
   await failAgent(t, first, { role: 'reviewer' });
-  await assert.rejects(first.run(), { message: accountError('reviewer') });
+  await expect(first.run()).rejects.toThrow(
+    expect.objectContaining({ message: expect.stringMatching(accountError('reviewer')) }),
+  );
   assertNoHandOver(first);
   const saved = (await first.state())!;
-  assert.equal(saved.phase, 'review');
-  assert.equal(saved.reviewRounds, 0);
-  assert.equal(first.labels.at(-1)?.label, 'status:in-review');
+  expect(saved.phase).toBe('review');
+  expect(saved.reviewRounds).toBe(0);
+  expect(first.labels.at(-1)?.label).toBe('status:in-review');
   const next = await harness(t, {
     saved,
     issue: { ...ISSUE, labels: ['status:in-review'] },
     config,
   });
   const report = await next.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(next), ['reviewer']);
-  assert.deepEqual(next.closed, [7]);
+  expect(report.outcome).toBe('done');
+  expect(roles(next)).toStrictEqual(['reviewer']);
+  expect(next.closed).toStrictEqual([7]);
 });
 
 test('a user whose fixer of the failed checks on main fails with an account error gets the check fix given back and no revert, and the next run fixes the checks', async (t) => {
   const config = { maxCiFixes: 1 };
   const first = await harness(t, { config, baseChecks: ['fail'] });
   await failAgent(t, first, { role: 'fixer' });
-  await assert.rejects(first.run(), { message: accountError('fixer') });
+  await expect(first.run()).rejects.toThrow(
+    expect.objectContaining({ message: expect.stringMatching(accountError('fixer')) }),
+  );
   assertNoHandOver(first);
   const saved = (await first.state())!;
-  assert.equal(saved.ciFixes, 0);
-  assert.deepEqual(first.reverts, []);
+  expect(saved.ciFixes).toBe(0);
+  expect(first.reverts).toStrictEqual([]);
   const next = await harness(t, {
     saved,
     issue: { ...ISSUE, labels: ['status:in-review'] },
@@ -114,8 +110,8 @@ test('a user whose fixer of the failed checks on main fails with an account erro
     baseChecks: ['fail', 'pass'],
   });
   const report = await next.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(next), ['fixer']);
+  expect(report.outcome).toBe('done');
+  expect(roles(next)).toStrictEqual(['fixer']);
   assertNoHandOver(next);
 });
 
@@ -123,10 +119,12 @@ test('a user whose commit fix agent fails with an account error in the last allo
   const config = { maxCommitFixes: 1 };
   const first = await harness(t, { config, commits: ['lint fails'] });
   await failAgent(t, first, { role: 'fixer' });
-  await assert.rejects(first.run(), { message: accountError('fixer') });
+  await expect(first.run()).rejects.toThrow(
+    expect.objectContaining({ message: expect.stringMatching(accountError('fixer')) }),
+  );
   assertNoHandOver(first);
   const saved = (await first.state())!;
-  assert.equal(saved.commitFixes ?? 0, 0);
+  expect(saved.commitFixes ?? 0).toBe(0);
   const next = await harness(t, {
     saved,
     issue: { ...ISSUE, labels: ['status:in-progress'] },
@@ -134,8 +132,8 @@ test('a user whose commit fix agent fails with an account error in the last allo
     commits: ['lint fails', true],
   });
   const report = await next.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(next).slice(0, 2), ['implementer', 'fixer']);
+  expect(report.outcome).toBe('done');
+  expect(roles(next).slice(0, 2)).toStrictEqual(['implementer', 'fixer']);
   assertNoHandOver(next);
 });
 
@@ -172,18 +170,16 @@ test('a user with concurrency 2 whose implementer fails with an account error ge
     stop: () => false,
     concurrency: 2,
   });
-  assert.match(message(result.crash?.failure), accountError('implementer'));
-  assert.deepEqual(
-    result.reports.map((report) => [report.issue, report.outcome]),
-    [[8, 'done']],
-  );
-  assert.deepEqual(
+  expect(message(result.crash?.failure)).toMatch(accountError('implementer'));
+  expect(result.reports.map((report) => [report.issue, report.outcome])).toStrictEqual([
+    [8, 'done'],
+  ]);
+  expect(
     target.events
       .filter((record) => record.kind === 'issue.start')
       .map((record) => record.issue)
       .sort((left, right) => Number(left) - Number(right)),
-    [7, 8],
-  );
+  ).toStrictEqual([7, 8]);
   assertNoHandOver(target);
 });
 
@@ -191,10 +187,10 @@ test('a user whose implementer fails with the error invalid_request still gets t
   const target = await harness(t);
   await failAgent(t, target, { role: 'implementer', error: PROMPT_TOO_LONG });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.equal(report.handedOver, true);
-  assert.match(String(report.reason), /^The implementer agent failed: Prompt is too long/);
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.equal(target.comments.filter((body) => body.startsWith(HAND_OVER)).length, 1);
-  assert.equal((await target.state())?.handedOver, true);
+  expect(report.outcome).toBe('error');
+  expect(report.handedOver).toBe(true);
+  expect(String(report.reason)).toMatch(/^The implementer agent failed: Prompt is too long/);
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(target.comments.filter((body) => body.startsWith(HAND_OVER)).length).toBe(1);
+  expect((await target.state())?.handedOver).toBe(true);
 });

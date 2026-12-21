@@ -32,7 +32,7 @@
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "start": "node src/cli.mts",
-    "test": "node --test \"test/**/*.test.mts\"",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
@@ -44,7 +44,8 @@
     "@types/ws": "^8.18.2",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "ws": "^8.23.2"

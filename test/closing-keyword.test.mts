@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
 import { remoteMain, useGit } from './real-git.mts';
@@ -25,28 +24,28 @@ for (const location of ['subject', 'body']) {
     const target = await harness(t, { root: repo.root, baseChecks: ['cancelled'] });
     useGit(target, async () => undefined);
 
-    assert.equal((await target.run()).reason, 'main checks cancelled');
+    expect((await target.run()).reason).toBe('main checks cancelled');
     const landed = await remoteMain(other);
     const message = await git(other, 'show', '-s', '--format=%B', landed);
-    assert.doesNotMatch(message, CLOSING);
-    assert.equal(message, 'fix: work on #7 (#7)');
+    expect(message).not.toMatch(CLOSING);
+    expect(message).toBe('fix: work on #7 (#7)');
   });
 }
 
 test('an implementer whose subject closes the issue lands a commit that closes no issue', async (t) => {
   const target = await harness(t, { implementerText: ['commit: fix: x (closes #7)'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.ok(target.messages.length > 0);
+  expect(report.outcome).toBe('done');
+  expect(target.messages.length > 0).toBeTruthy();
   for (const message of target.messages) {
-    assert.doesNotMatch(message, CLOSING);
+    expect(message).not.toMatch(CLOSING);
   }
-  assert.match(target.messages.at(-1)!, /^fix: x \(#7\)$/);
+  expect(target.messages.at(-1)!).toMatch(/^fix: x \(#7\)$/);
 });
 
 test('an implementer whose subject has letters right after an issue number lands the subject unchanged', async (t) => {
   const target = await harness(t, { implementerText: ['commit: fix: resolve #1password sync'] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.match(target.messages.at(-1)!, /^fix: resolve #1password sync \(#7\)$/);
+  expect(report.outcome).toBe('done');
+  expect(target.messages.at(-1)!).toMatch(/^fix: resolve #1password sync \(#7\)$/);
 });

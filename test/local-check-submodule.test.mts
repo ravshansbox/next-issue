@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, commit, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -48,8 +47,8 @@ test('a user whose setup generates a file inside a submodule gets the local chec
   Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
 
   const report = await target.run();
-  assert.equal(report.outcome, 'done', report.reason);
-  assert.ok((await landedNames(other)).includes('implementer.txt'));
+  expect(report.outcome, report.reason).toBe('done');
+  expect((await landedNames(other)).includes('implementer.txt')).toBeTruthy();
 });
 
 test('a worker whose setup refreshes a submodule rejects a change that fails against the pinned dependency', async (t) => {
@@ -94,13 +93,12 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
 
   const report = await target.run();
   const names = await landedNames(other);
-  assert.equal(await git(other, 'rev-parse', 'origin/main:vendor'), pinned);
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(
-    report.reason,
+  expect(await git(other, 'rev-parse', 'origin/main:vendor')).toBe(pinned);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe(
     'local checks failed: test ! -f implementer.txt || test -f vendor/new-api.txt',
   );
-  assert.ok(!names.includes('implementer.txt'));
+  expect(!names.includes('implementer.txt')).toBeTruthy();
 });
 
 test('a worker discards tracked submodule edits between local checks and hands over when the next check fails', async (t) => {
@@ -122,12 +120,12 @@ test('a worker discards tracked submodule edits between local checks and hands o
   Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
 
   const report = await target.run();
-  assert.ok(
+  expect(
     !(await landedNames(other)).includes('implementer.txt'),
     `Worker incorrectly pushed the change and reported ${report.outcome}`,
-  );
-  assert.equal(report.outcome, 'needs-human');
-  assert.match(report.reason ?? '', /^local checks failed: grep/);
+  ).toBeTruthy();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason ?? '').toMatch(/^local checks failed: grep/);
 });
 
 test('a worker discards the reviewer’s tracked submodule edits and hands over when the local check fails', async (t) => {
@@ -161,10 +159,10 @@ test('a worker discards the reviewer’s tracked submodule edits and hands over 
   });
 
   const report = await target.run();
-  assert.ok(
+  expect(
     !(await landedNames(other)).includes('implementer.txt'),
     `Worker incorrectly pushed the change and reported ${report.outcome}`,
-  );
-  assert.equal(report.outcome, 'needs-human');
-  assert.match(report.reason ?? '', /^local checks failed:/);
+  ).toBeTruthy();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason ?? '').toMatch(/^local checks failed:/);
 });

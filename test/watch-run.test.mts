@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test, type TestContext } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import { AccountError } from '../src/worker/agents.mts';
 import { type Args, parseArgs } from '../src/shared/args.mts';
 import { message } from '../src/shared/errors.mts';
@@ -85,7 +84,9 @@ async function startWatch(t: TestContext, args: Args, options: Options = {}): Pr
     wake();
     return result;
   };
-  t.after(end);
+  t.onTestFinished(async () => {
+    await end();
+  });
   return {
     target,
     hunts: () => roles(target).filter((role) => role === 'hunter').length,
@@ -102,7 +103,7 @@ test('a worker client who turns hunting on for a run started with --watch alone 
   const hunting = onOff(false);
   const run = await startWatch(t, parseArgs(['start', '--watch', 'on']), { hunting });
   await delay(50);
-  assert.equal(run.hunts(), 0);
+  expect(run.hunts()).toBe(0);
   hunting.set(true);
   await until(() => run.hunts() === 1, 'the first hunt');
   await run.end();
@@ -113,7 +114,7 @@ test('a worker client who turns hunting off for a run started with --hunt sees t
   const run = await startWatch(t, parseArgs(['start', '--hunt', 'on']), { hunting });
   hunting.set(false);
   await delay(50);
-  assert.equal(run.hunts(), 0);
+  expect(run.hunts()).toBe(0);
   await run.end();
 });
 
@@ -126,7 +127,7 @@ test('a worker client who turns hunting off and on after a hunt that filed nothi
   hunting.set(false);
   hunting.set(true);
   await until(() => logged('hunt.skip'), 'the skipped hunt');
-  assert.equal(run.hunts(), 1);
+  expect(run.hunts()).toBe(1);
   await run.end();
 });
 
@@ -148,14 +149,14 @@ test('a user who watches with hunting on sees a hunt while a dependency chain is
 
   hunting.set(true);
   await until(() => waits() === 1, 'the hunt wait with the blocked chain');
-  assert.equal(run.hunts(), 1);
+  expect(run.hunts()).toBe(1);
 
   open[2]!.labels = ['status:todo'];
   hunting.set(false);
   hunting.set(true);
   await until(() => waits() === 2, 'the hunt wait with the movable chain');
-  assert.equal(run.hunts(), 1);
-  assert.ok(!run.target.events.some((record) => record.kind === 'hunt.skip'));
+  expect(run.hunts()).toBe(1);
+  expect(!run.target.events.some((record) => record.kind === 'hunt.skip')).toBeTruthy();
   await run.end();
 });
 
@@ -173,13 +174,13 @@ test('a user who enables hunting with a full ready queue sees no hunt when issue
 
   hunting.set(true);
   await until(() => waits() === 1, 'the hunt wait with the full ready queue');
-  assert.equal(run.hunts(), 0);
+  expect(run.hunts()).toBe(0);
 
   open.splice(2);
   hunting.set(false);
   hunting.set(true);
   await until(() => waits() === 2, 'the hunt wait with room in the ready queue');
-  assert.equal(run.hunts(), 1);
+  expect(run.hunts()).toBe(1);
   await run.end();
 });
 
@@ -192,7 +193,7 @@ test('a user who runs with --hunt and no worker switch sees the run hunt', async
 test('a user who runs with --watch alone and no worker switch sees the run never hunt', async (t) => {
   const run = await startWatch(t, parseArgs(['start', '--watch', 'on']));
   await delay(50);
-  assert.equal(run.hunts(), 0);
+  expect(run.hunts()).toBe(0);
   await run.end();
 });
 
@@ -202,10 +203,10 @@ test('a person who takes the label off an issue that a watch handed over after a
     issues: async () => [ISSUE],
   });
   await until(() => run.sleeps.length === 1, 'the first wait');
-  assert.equal(run.runs(), 1);
+  expect(run.runs()).toBe(1);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  assert.equal(run.runs(), 2);
+  expect(run.runs()).toBe(2);
   await run.end();
 });
 
@@ -215,10 +216,10 @@ test('a user whose watch fails on an issue before the claim sees no later pass o
     issues: async () => [ISSUE],
   });
   await until(() => run.sleeps.length === 1, 'the first wait');
-  assert.equal(run.runs(), 1);
+  expect(run.runs()).toBe(1);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  assert.equal(run.runs(), 1);
+  expect(run.runs()).toBe(1);
   await run.end();
 });
 
@@ -227,8 +228,8 @@ test('a worker client whose run does not watch sees it end after one pass with n
     watching: onOff(false),
   });
   await until(run.ended, 'the run end');
-  assert.equal(run.passes(), 1);
-  assert.deepEqual(run.sleeps, []);
+  expect(run.passes()).toBe(1);
+  expect(run.sleeps).toStrictEqual([]);
 });
 
 test('a worker client who turns watching on during the pass of a run sees it wait for new issues after that pass', async (t) => {
@@ -257,8 +258,8 @@ test('a worker client who turns watching off during a wait sees the run end at o
   await until(() => run.sleeps.length === 1, 'the first wait');
   watching.set(false);
   await until(run.ended, 'the run end');
-  assert.equal(run.passes(), 1);
-  assert.deepEqual(run.sleeps, [1]);
+  expect(run.passes()).toBe(1);
+  expect(run.sleeps).toStrictEqual([1]);
 });
 
 test('a user who reads the status of a watch run sees it wait to look again during the wait, then look for an issue once the wait ends', async (t) => {
@@ -278,10 +279,10 @@ test('a user who reads the status of a watch run sees it wait to look again duri
   const status = (): string =>
     statusText('1.0.0', '1.0.0', events.reduce(applyEvent, startProgress())).split('\n')[5]!;
   await until(() => run.sleeps.length === 1, 'the first wait');
-  assert.equal(status(), 'issues: none, next look in 1 minute');
+  expect(status()).toBe('issues: none, next look in 1 minute');
   run.elapse();
   await until(() => run.passes() === 2, 'the second pass');
-  assert.equal(status(), 'issues: none, looking for one');
+  expect(status()).toBe('issues: none, looking for one');
   release();
   await run.end();
 });
@@ -308,8 +309,8 @@ test('a person who runs start on a watching run that waits between passes sees i
   await until(() => run.sleeps.length === 2, 'the second wait');
   await start('look');
   await until(() => run.sleeps.length === 3, 'the third wait');
-  assert.equal(run.passes(), 3);
-  assert.deepEqual(run.sleeps, [1, 2, 1]);
+  expect(run.passes()).toBe(3);
+  expect(run.sleeps).toStrictEqual([1, 2, 1]);
   await run.end();
 });
 
@@ -334,8 +335,8 @@ test('a person who runs start on a watching run during a pass sees the run still
   release();
   await until(() => run.sleeps.length === 2, 'the second wait');
   await delay(50);
-  assert.equal(run.passes(), 2);
-  assert.deepEqual(run.sleeps, [1, 2]);
+  expect(run.passes()).toBe(2);
+  expect(run.sleeps).toStrictEqual([1, 2]);
   await run.end();
 });
 
@@ -357,8 +358,8 @@ test('a worker whose npm check before a hunt stops the run sees that run check n
   const ended = run.end();
   answerNpm();
   await ended;
-  assert.equal(checks, 1);
-  assert.equal(run.hunts(), 0);
+  expect(checks).toBe(1);
+  expect(run.hunts()).toBe(0);
 });
 
 test('a worker client who turns hunting off during the npm check before a hunt sees that run start no hunt', async (t) => {
@@ -381,11 +382,8 @@ test('a worker client who turns hunting off during the npm check before a hunt s
   hunting.set(false);
   answerNpm();
   await delay(50);
-  assert.equal(run.hunts(), 0);
-  assert.equal(
-    run.target.events.some((record) => record.kind === 'hunt.start'),
-    false,
-  );
+  expect(run.hunts()).toBe(0);
+  expect(run.target.events.some((record) => record.kind === 'hunt.start')).toBe(false);
   await run.end();
 });
 
@@ -407,18 +405,9 @@ function statusLine(target: Harness): string {
 }
 
 function assertNoHandOver(target: Harness): void {
-  assert.equal(
-    target.labels.some(({ label }) => label === 'status:needs-human'),
-    false,
-  );
-  assert.equal(
-    target.comments.some((body) => body.includes('Hand-over: needs help')),
-    false,
-  );
-  assert.equal(
-    target.events.some((record) => record.kind === 'hand-over'),
-    false,
-  );
+  expect(target.labels.some(({ label }) => label === 'status:needs-human')).toBe(false);
+  expect(target.comments.some((body) => body.includes('Hand-over: needs help'))).toBe(false);
+  expect(target.events.some((record) => record.kind === 'hand-over')).toBe(false);
 }
 
 function unavailableEvents(target: Harness): unknown[][] {
@@ -434,25 +423,25 @@ test('a user of a watching run whose implementer fails with the account error ra
   });
   const { target } = run;
   await until(() => run.sleeps.length === 1, 'the first wait');
-  assert.deepEqual(run.sleeps, [1]);
-  assert.equal(run.ended(), false);
-  assert.deepEqual(unavailableEvents(target), [[7, 'implementer', 'rate_limit']]);
+  expect(run.sleeps).toStrictEqual([1]);
+  expect(run.ended()).toBe(false);
+  expect(unavailableEvents(target)).toStrictEqual([[7, 'implementer', 'rate_limit']]);
   const kinds = target.events.map((record) => record.kind);
-  assert.ok(kinds.indexOf('watch.wait') > kinds.indexOf('agent.unavailable'));
-  assert.equal(statusLine(target), 'issues: none, next look in 1 minute');
+  expect(kinds.indexOf('watch.wait') > kinds.indexOf('agent.unavailable')).toBeTruthy();
+  expect(statusLine(target)).toBe('issues: none, next look in 1 minute');
   const progress = target.events.reduce(applyEvent, startProgress());
-  assert.equal(progress.status, 'running');
-  assert.equal(progress.error, undefined);
+  expect(progress.status).toBe('running');
+  expect(progress.error).toBe(undefined);
   assertNoHandOver(target);
   const state = (await target.state())!;
-  assert.equal(state.phase, 'claimed');
-  assert.equal(state.handedOver, undefined);
-  assert.equal(target.labels.at(-1)?.label, 'status:in-progress');
-  assert.deepEqual(target.deleted, []);
+  expect(state.phase).toBe('claimed');
+  expect(state.handedOver).toBe(undefined);
+  expect(target.labels.at(-1)?.label).toBe('status:in-progress');
+  expect(target.deleted).toStrictEqual([]);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  assert.deepEqual(roles(target), ['implementer', 'implementer', 'reviewer']);
-  assert.deepEqual(target.closed, [7]);
+  expect(roles(target)).toStrictEqual(['implementer', 'implementer', 'reviewer']);
+  expect(target.closed).toStrictEqual([7]);
   assertNoHandOver(target);
 });
 
@@ -466,14 +455,14 @@ test('a user of a watching run whose reviewer fails with the account error overl
   });
   const { target } = run;
   await until(() => run.sleeps.length === 1, 'the first wait');
-  assert.deepEqual(unavailableEvents(target), [[7, 'reviewer', 'overloaded']]);
+  expect(unavailableEvents(target)).toStrictEqual([[7, 'reviewer', 'overloaded']]);
   const state = (await target.state())!;
-  assert.equal(state.phase, 'review');
-  assert.equal(state.reviewRounds, 0);
+  expect(state.phase).toBe('review');
+  expect(state.reviewRounds).toBe(0);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'reviewer']);
-  assert.deepEqual(target.closed, [7]);
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'reviewer']);
+  expect(target.closed).toStrictEqual([7]);
   assertNoHandOver(target);
 });
 
@@ -493,9 +482,9 @@ test('a user of a watching run whose agent keeps failing with rate_limit sees th
     run.elapse();
   }
   await until(() => run.sleeps.length === 7, 'the wait after the reviewer failed');
-  assert.deepEqual(run.sleeps, [1, 2, 3, 5, 10, 10, 1]);
-  assert.deepEqual(roles(run.target).slice(-2), ['implementer', 'reviewer']);
-  assert.equal(run.ended(), false);
+  expect(run.sleeps).toStrictEqual([1, 2, 3, 5, 10, 10, 1]);
+  expect(roles(run.target).slice(-2)).toStrictEqual(['implementer', 'reviewer']);
+  expect(run.ended()).toBe(false);
 });
 
 test('a worker client whose run does not watch and whose implementer fails with rate_limit sees the run end with that error and no wait', async (t) => {
@@ -506,9 +495,9 @@ test('a worker client whose run does not watch and whose implementer fails with 
   });
   await until(run.ended, 'the run end');
   const result = await run.end();
-  assert.match(message(result.crash?.failure), UNAVAILABLE);
-  assert.deepEqual(run.sleeps, []);
-  assert.deepEqual(unavailableEvents(run.target), []);
+  expect(message(result.crash?.failure)).toMatch(UNAVAILABLE);
+  expect(run.sleeps).toStrictEqual([]);
+  expect(unavailableEvents(run.target)).toStrictEqual([]);
   assertNoHandOver(run.target);
 });
 
@@ -523,8 +512,8 @@ test('a worker client who turns watching off during the wait after a rate_limit 
   watching.set(false);
   await until(run.ended, 'the run end');
   const result = await run.end();
-  assert.match(message(result.crash?.failure), UNAVAILABLE);
-  assert.equal(run.runs(), 1);
+  expect(message(result.crash?.failure)).toMatch(UNAVAILABLE);
+  expect(run.runs()).toBe(1);
 });
 
 test('a user who stops a watching run during the wait after a rate_limit failure sees the run end at once with no error, and the issue keep its state file', async (t) => {
@@ -534,9 +523,9 @@ test('a user who stops a watching run during the wait after a rate_limit failure
   });
   await until(() => run.sleeps.length === 1, 'the first wait');
   const result = await run.end();
-  assert.equal(result.crash, undefined);
-  assert.equal(run.runs(), 1);
-  assert.equal((await run.target.state())?.phase, 'claimed');
+  expect(result.crash).toBe(undefined);
+  expect(run.runs()).toBe(1);
+  expect((await run.target.state())?.phase).toBe('claimed');
   assertNoHandOver(run.target);
 });
 
@@ -547,10 +536,9 @@ test('a user of a watching run whose implementer fails with the account error bi
   });
   await until(run.ended, 'the run end');
   const result = await run.end();
-  assert.match(
-    message(result.crash?.failure),
+  expect(message(result.crash?.failure)).toMatch(
     /^The implementer agent failed with the account error billing_error: /,
   );
-  assert.deepEqual(run.sleeps, []);
-  assert.deepEqual(unavailableEvents(run.target), []);
+  expect(run.sleeps).toStrictEqual([]);
+  expect(unavailableEvents(run.target)).toStrictEqual([]);
 });

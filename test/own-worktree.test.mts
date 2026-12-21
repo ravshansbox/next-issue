@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { clones, commit, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
 import { landedFiles, useGit } from './real-git.mts';
@@ -27,23 +26,23 @@ async function claim(t: TestContext, root: string, labels: string[]) {
 test('a person whose clean worktree at .worktrees/7 holds branch 7 keeps it and the branch when a run claims issue 7 and hands it over', async (t) => {
   const { root, mine, head } = await personWorktree();
   const { target, report } = await claim(t, root, ['status:todo']);
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason ?? '', new RegExp(`worktree at ${mine} has branch 7 checked out`));
-  assert.deepEqual(target.prompts, []);
-  assert.equal(existsSync(mine), true);
-  assert.equal(await git(mine, 'branch', '--show-current'), '7');
-  assert.equal(await git(mine, 'rev-parse', 'HEAD'), head);
+  expect(report.outcome).toBe('error');
+  expect(report.reason ?? '').toMatch(new RegExp(`worktree at ${mine} has branch 7 checked out`));
+  expect(target.prompts).toStrictEqual([]);
+  expect(existsSync(mine)).toBe(true);
+  expect(await git(mine, 'branch', '--show-current')).toBe('7');
+  expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('a person who answers the hand-over of issue 7 without moving their worktree off branch 7 gets it refused again, with the worktree kept', async (t) => {
   const { root, mine, head } = await personWorktree();
   await claim(t, root, ['status:todo']);
   const { target, report } = await claim(t, root, []);
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason ?? '', new RegExp(`worktree at ${mine} has branch 7 checked out`));
-  assert.deepEqual(target.prompts, []);
-  assert.equal(existsSync(mine), true);
-  assert.equal(await git(mine, 'rev-parse', 'HEAD'), head);
+  expect(report.outcome).toBe('error');
+  expect(report.reason ?? '').toMatch(new RegExp(`worktree at ${mine} has branch 7 checked out`));
+  expect(target.prompts).toStrictEqual([]);
+  expect(existsSync(mine)).toBe(true);
+  expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('a person who closes issue 7 after it was refused for their worktree on branch 7 keeps the worktree and branch while the next run removes the state file', async (t) => {
@@ -55,15 +54,12 @@ test('a person who closes issue 7 after it was refused for their worktree on bra
   for (const issue of await pendingIssues(target.context)) {
     reports.push(await processIssue(target.context, issue));
   }
-  assert.deepEqual(
-    reports.map((report) => report.outcome),
-    ['skipped'],
-  );
-  assert.equal(await target.state(), undefined);
-  assert.deepEqual(target.deleted, []);
-  assert.equal(existsSync(mine), true);
-  assert.equal(await git(mine, 'branch', '--show-current'), '7');
-  assert.equal(await git(mine, 'rev-parse', 'HEAD'), head);
+  expect(reports.map((report) => report.outcome)).toStrictEqual(['skipped']);
+  expect(await target.state()).toBe(undefined);
+  expect(target.deleted).toStrictEqual([]);
+  expect(existsSync(mine)).toBe(true);
+  expect(await git(mine, 'branch', '--show-current')).toBe('7');
+  expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 test('a person whose worktree holds branch 7 keeps it and the branch when a run finds issue 7 closed right before the claim with no saved state', async (t) => {
@@ -71,12 +67,12 @@ test('a person whose worktree holds branch 7 keeps it and the branch when a run 
   const target = await harness(t, { root, closed: [ISSUE], disputes: ['7-dispute-1'] });
   useGit(target, async () => undefined);
   const report = await target.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.equal(await target.state(), undefined);
-  assert.deepEqual(target.deleted, []);
-  assert.equal(existsSync(mine), true);
-  assert.equal(await git(mine, 'branch', '--show-current'), '7');
-  assert.equal(await git(mine, 'rev-parse', 'HEAD'), head);
+  expect(report.outcome).toBe('skipped');
+  expect(await target.state()).toBe(undefined);
+  expect(target.deleted).toStrictEqual([]);
+  expect(existsSync(mine)).toBe(true);
+  expect(await git(mine, 'branch', '--show-current')).toBe('7');
+  expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
 });
 
 async function keptBranches(root: string): Promise<string[]> {
@@ -89,9 +85,9 @@ test('a person who moves their worktree off branch 7 and answers the hand-over k
   await claim(t, root, ['status:todo']);
   await git(mine, 'checkout', '-q', '--detach');
   await claim(t, root, []);
-  assert.deepEqual(await keptBranches(root), [`7-kept-${head.slice(0, 7)}`]);
-  assert.equal(await git(root, 'rev-parse', `7-kept-${head.slice(0, 7)}`), head);
-  assert.equal(await git(root, 'rev-parse', '7'), await git(root, 'rev-parse', 'origin/main'));
+  expect(await keptBranches(root)).toStrictEqual([`7-kept-${head.slice(0, 7)}`]);
+  expect(await git(root, 'rev-parse', `7-kept-${head.slice(0, 7)}`)).toBe(head);
+  expect(await git(root, 'rev-parse', '7')).toBe(await git(root, 'rev-parse', 'origin/main'));
 });
 
 test('a person who pushed branch 7, moves their worktree off it and answers the hand-over keeps their unpushed commit on a 7-kept branch while issue 7 starts from the remote branch', async (t) => {
@@ -101,18 +97,18 @@ test('a person who pushed branch 7, moves their worktree off it and answers the 
   await claim(t, root, ['status:todo']);
   await git(mine, 'checkout', '-q', '--detach');
   await claim(t, root, []);
-  assert.deepEqual(await keptBranches(root), [`7-kept-${head.slice(0, 7)}`]);
-  assert.equal(await git(root, 'rev-parse', `7-kept-${head.slice(0, 7)}`), head);
+  expect(await keptBranches(root)).toStrictEqual([`7-kept-${head.slice(0, 7)}`]);
+  expect(await git(root, 'rev-parse', `7-kept-${head.slice(0, 7)}`)).toBe(head);
   const files = (await git(root, 'ls-tree', '--name-only', '7')).split('\n');
-  assert.equal(files.includes('mine.txt'), true);
-  assert.equal(files.includes('unpushed.txt'), false);
+  expect(files.includes('mine.txt')).toBe(true);
+  expect(files.includes('unpushed.txt')).toBe(false);
 });
 
 test('a run that claims issue 7 with a local branch 7 that has no commits beyond the remote base makes no 7-kept branch', async (t) => {
   const { repo } = await clones();
   await git(repo.root, 'branch', '7', 'origin/main');
   await claim(t, repo.root, ['status:todo']);
-  assert.deepEqual(await keptBranches(repo.root), []);
+  expect(await keptBranches(repo.root)).toStrictEqual([]);
 });
 
 async function resumeWithPersonWorktree(t: TestContext) {
@@ -139,14 +135,14 @@ async function resumeWithPersonWorktree(t: TestContext) {
 test('a person whose worktree at ../fix-7 holds branch 7 with a commit and uncommitted files keeps it all when a run resumes issue 7 and hands it over', async (t) => {
   const { mine, head, resume } = await resumeWithPersonWorktree(t);
   const { target, report } = await resume();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason ?? '', new RegExp(`worktree at ${mine} has branch 7 checked out`));
-  assert.deepEqual(target.prompts, []);
-  assert.deepEqual(target.deleted, []);
-  assert.equal(await git(mine, 'branch', '--show-current'), '7');
-  assert.equal(await git(mine, 'rev-parse', 'HEAD'), head);
-  assert.equal(await readFile(join(mine, 'mine.txt'), 'utf8'), 'edited\n');
-  assert.equal(await readFile(join(mine, 'scratch.txt'), 'utf8'), 'scratch\n');
+  expect(report.outcome).toBe('error');
+  expect(report.reason ?? '').toMatch(new RegExp(`worktree at ${mine} has branch 7 checked out`));
+  expect(target.prompts).toStrictEqual([]);
+  expect(target.deleted).toStrictEqual([]);
+  expect(await git(mine, 'branch', '--show-current')).toBe('7');
+  expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await readFile(join(mine, 'mine.txt'), 'utf8')).toBe('edited\n');
+  expect(await readFile(join(mine, 'scratch.txt'), 'utf8')).toBe('scratch\n');
 });
 
 test('a person who moves their worktree at ../fix-7 off branch 7 gets issue 7 resumed and their commit landed without their uncommitted files', async (t) => {
@@ -154,9 +150,9 @@ test('a person who moves their worktree at ../fix-7 off branch 7 gets issue 7 re
   await resume();
   await git(mine, 'checkout', '-q', '--detach');
   const { report } = await resume();
-  assert.equal(report.outcome, 'done');
+  expect(report.outcome).toBe('done');
   const landed = await landedFiles(other);
-  assert.equal(landed['mine.txt'], 'mine.txt');
-  assert.equal(landed['scratch.txt'], undefined);
-  assert.equal(await readFile(join(mine, 'scratch.txt'), 'utf8'), 'scratch\n');
+  expect(landed['mine.txt']).toBe('mine.txt');
+  expect(landed['scratch.txt']).toBe(undefined);
+  expect(await readFile(join(mine, 'scratch.txt'), 'utf8')).toBe('scratch\n');
 });

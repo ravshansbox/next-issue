@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { pushBranch } from '../src/worker/git-land.mts';
 import { clones, git } from './clones.mts';
 import { changes, harness } from './harness.mts';
@@ -16,14 +15,11 @@ test('a worker that resumes an issue after its remote branch was deleted backs u
   });
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { pushBranch });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   await git(other, 'push', '-q', 'origin', '--delete', '7');
   const resumed = await harness(t, { root: repo.root, saved: await first.state() });
   useGit(resumed, async () => undefined);
   Object.assign(resumed.context.ports, { pushBranch });
-  assert.equal((await resumed.run()).outcome, 'done');
-  assert.deepEqual(
-    resumed.events.filter((record) => record.kind === 'branch.push-fail'),
-    [],
-  );
+  expect((await resumed.run()).outcome).toBe('done');
+  expect(resumed.events.filter((record) => record.kind === 'branch.push-fail')).toStrictEqual([]);
 });

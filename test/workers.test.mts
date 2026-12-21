@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { daemonPaths } from '../src/shared/worker-paths.mts';
@@ -18,7 +17,7 @@ const workersToClose: (() => Promise<void>)[] = [];
 async function userHome(t: TestContext): Promise<string> {
   const home = await tempDir();
   process.env['HOME'] = home;
-  t.after(async () => {
+  t.onTestFinished(async () => {
     await Promise.all(workersToClose.splice(0).map((close) => close()));
     const pid = await daemonPid(home);
     if (pid !== undefined) {
@@ -48,7 +47,7 @@ function alive(pid: number): boolean {
 async function reportingWorker(root: string, fake = fakeRuns()) {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
-  const started = await startWorker({
+  const started = (await startWorker({
     root,
     socketPath,
     lockPath: join(dir, 'w.lock'),
@@ -58,8 +57,8 @@ async function reportingWorker(root: string, fake = fakeRuns()) {
     idleMs: 60_000,
     daemonLaunch: { command: process.execPath, args: [CLI, 'daemon'] },
     daemonRetryMs: 100,
-  });
-  assert.ok(started);
+  }))!;
+  expect(started).toBeTruthy();
   workersToClose.push(started.close);
   return { socketPath, worker: started, fake };
 }
@@ -81,7 +80,7 @@ async function listedAs(home: string, expected: string): Promise<void> {
     }
     await sleep(50);
   }
-  assert.equal(last, expected);
+  expect(last).toBe(expected);
 }
 
 function block(root: string, lines: string[]): string {
@@ -90,7 +89,7 @@ function block(root: string, lines: string[]): string {
 
 test('a user who runs workers outside a repository with no worker running sees an empty list', async (t) => {
   const home = await userHome(t);
-  assert.equal(await workersCommand(home), 'no worker is running\n');
+  expect(await workersCommand(home)).toBe('no worker is running\n');
 });
 
 async function twoRepositories(t: TestContext) {
@@ -135,8 +134,8 @@ test('a user who runs workers after a worker closes no longer sees that worker',
   await listedAs(home, listed);
   await idle.worker.close();
   await listedAs(home, `${listed.split('\n').slice(0, 7).join('\n')}\n`);
-  assert.equal(listed.split('\n')[0], first);
-  assert.equal(busy.fake.calls.length, 1);
+  expect(listed.split('\n')[0]).toBe(first);
+  expect(busy.fake.calls.length).toBe(1);
 });
 
 test('a user who runs workers after the daemon restarts sees both workers again with the same run', async (t) => {
@@ -148,7 +147,7 @@ test('a user who runs workers after the daemon restarts sees both workers again 
     await sleep(25);
   }
   await listedAs(home, listed);
-  assert.equal(busy.fake.calls.length, 1);
+  expect(busy.fake.calls.length).toBe(1);
 });
 
 test('a user who runs workers while a worker reports a malformed run sees only the workers with a well-formed report', async (t) => {

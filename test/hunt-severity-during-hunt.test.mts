@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { onOff } from '../src/worker/switch.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 
@@ -51,6 +50,6 @@ test('a user who lowers the hunt severity while a hunt runs gets the next hunter
       },
     },
   });
-  assert.equal(hunts, 3);
-  assert.deepEqual(waits, [1, 1]);
+  expect(hunts).toBe(3);
+  expect(waits).toStrictEqual([1, 1]);
 });

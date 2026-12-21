@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
 import { must } from '../src/shared/exec.mts';
@@ -59,43 +58,43 @@ test('a user who starts a run with an unsorted config file finds its keys sorted
     models: { reviewer: 'r', fixer: null },
   };
   const root = await repoWithConfig(t, JSON.stringify(written));
-  assert.equal(await start(root), 0);
+  expect(await start(root)).toBe(0);
   const text = await readFile(join(root, CONFIG_FILE), 'utf8');
-  assert.deepEqual(Object.keys(JSON.parse(text)), [
+  expect(Object.keys(JSON.parse(text))).toStrictEqual([
     'commands',
     'ignoredChecks',
     'labels',
     'models',
     'remote',
   ]);
-  assert.ok(keysSorted(JSON.parse(text)));
-  assert.deepEqual(JSON.parse(text), {
+  expect(keysSorted(JSON.parse(text))).toBeTruthy();
+  expect(JSON.parse(text)).toStrictEqual({
     ...written,
     ignoredChecks: ['deploy', 'release'],
   });
-  assert.match(text, /\n {2}"ignoredChecks": \[\n {4}"deploy",\n {4}"release"\n {2}\],\n/);
+  expect(text).toMatch(/\n {2}"ignoredChecks": \[\n {4}"deploy",\n {4}"release"\n {2}\],\n/);
 });
 
 test('a user who starts a run with a sorted config file finds the file untouched', async (t) => {
   const text = `{"commands": ${SORTED_COMMANDS}, "ignoredChecks": ["deploy", "release"],   "labels": {"ready": "todo", "skip": "blocked"}}`;
   const root = await repoWithConfig(t, text);
-  assert.equal(await start(root), 0);
-  assert.equal(await readFile(join(root, CONFIG_FILE), 'utf8'), text);
+  expect(await start(root)).toBe(0);
+  expect(await readFile(join(root, CONFIG_FILE), 'utf8')).toBe(text);
 });
 
 test('a user who starts a run with a config file that has an error gets the error and finds the file untouched', async (t) => {
   const text = `{"remote": "origin", "commands": ${SORTED_COMMANDS}, "maxCiFixes": -1}`;
   const root = await repoWithConfig(t, text);
-  await assert.rejects(start(root), /maxCiFixes/);
-  assert.equal(await readFile(join(root, CONFIG_FILE), 'utf8'), text);
+  await expect(start(root)).rejects.toThrow(/maxCiFixes/);
+  expect(await readFile(join(root, CONFIG_FILE), 'utf8')).toBe(text);
 });
 
 test('a user who starts a run finds the keys of the run summary sorted at every level', async (t) => {
   const root = await repoWithConfig(t, `{"commands": ${SORTED_COMMANDS}}`);
-  assert.equal(await start(root), 0);
+  expect(await start(root)).toBe(0);
   const files = await readdir(runsDir(root));
   const summaryFile = files.find((name) => name.endsWith('.summary.json'))!;
   const summary = JSON.parse(await readFile(join(runsDir(root), summaryFile), 'utf8'));
-  assert.ok(Object.keys(summary).length > 1);
-  assert.ok(keysSorted(summary));
+  expect(Object.keys(summary).length > 1).toBeTruthy();
+  expect(keysSorted(summary)).toBeTruthy();
 });

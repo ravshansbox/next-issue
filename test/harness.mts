@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { vi, type TestContext } from 'vitest';
 import type { AgentRequest, AgentResult, Profile } from '../src/worker/agents.mts';
 import type { CheckState } from '../src/worker/check-poll.mts';
 import {
@@ -197,7 +197,7 @@ export type Harness = {
 };
 
 export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness> {
-  t.mock.method(process.stderr, 'write', () => true);
+  vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const root = plan.root ?? (await tempDir());
   const repo = { owner: 'acme', name: 'tool', root };
   const config = { ...parseConfig({ commands: HARNESS_COMMANDS }), ...plan.config };
@@ -640,7 +640,9 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     },
     plan.runLogFails === true ? fullDisk : undefined,
   );
-  t.after(() => recorder.close());
+  t.onTestFinished(async () => {
+    await recorder.close();
+  });
   state.context = {
     repo,
     config,

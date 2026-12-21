@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -41,7 +40,7 @@ test('a user who retries after a setup failure that committed a fixture gets onl
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const report = await first.run();
-  assert.equal(report.reason, 'setup failed');
+  expect(report.reason).toBe('setup failed');
 
   const next = await harness(t, {
     root: repo.root,
@@ -52,8 +51,8 @@ test('a user who retries after a setup failure that committed a fixture gets onl
   useGit(next, async () => undefined);
   Object.assign(next.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const second = await next.run();
-  assert.equal(second.outcome, 'done');
-  assert.equal('fixture.txt' in (await landedFiles(other)), false);
+  expect(second.outcome).toBe('done');
+  expect('fixture.txt' in (await landedFiles(other))).toBe(false);
 });
 
 test('a user who retries after the setup before local checks failed with a commit gets only the issue change landed', async (t) => {
@@ -73,7 +72,7 @@ test('a user who retries after the setup before local checks failed with a commi
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const report = await first.run();
-  assert.equal(report.reason, 'setup failed');
+  expect(report.reason).toBe('setup failed');
 
   const next = await harness(t, {
     root: repo.root,
@@ -84,6 +83,6 @@ test('a user who retries after the setup before local checks failed with a commi
   useGit(next, async () => undefined);
   Object.assign(next.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const second = await next.run();
-  assert.equal(second.outcome, 'done');
-  assert.equal('fixture.txt' in (await landedFiles(other)), false);
+  expect(second.outcome).toBe('done');
+  expect('fixture.txt' in (await landedFiles(other))).toBe(false);
 });

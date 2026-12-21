@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -35,7 +34,7 @@ test('a user who answers an implementer question on a fresh issue does not land 
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const firstReport = await first.run();
-  assert.equal(firstReport.reason, 'questions', firstReport.reason);
+  expect(firstReport.reason, firstReport.reason).toBe('questions');
 
   const second = await harness(t, {
     root: repo.root,
@@ -46,7 +45,7 @@ test('a user who answers an implementer question on a fresh issue does not land 
   useGit(second, async () => undefined);
   Object.assign(second.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   const secondReport = await second.run();
-  assert.equal(secondReport.outcome, 'done', secondReport.reason);
+  expect(secondReport.outcome, secondReport.reason).toBe('done');
   const names = await landedNames(other);
-  assert.equal(names.includes('fixture.txt'), false, `landed: ${names.join(',')}`);
+  expect(names.includes('fixture.txt'), `landed: ${names.join(',')}`).toBe(false);
 });

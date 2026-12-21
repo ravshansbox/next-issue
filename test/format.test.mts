@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { expect, type TestContext, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { PORTS } from '../src/worker/ports.mts';
@@ -20,14 +19,16 @@ import { pushBase, remoteMain, useGit } from './real-git.mts';
 test('a fixer repairing the implementer’s work gets the format output, and the harness formats and commits its fix', async (t) => {
   const target = await harness(t, { formatCodes: [1] });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'fixer', 'reviewer']);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'fixer', 'reviewer']);
   const prompt = target.prompts[1]!.prompt;
-  assert.match(prompt, /^You are the fixer\. The harness could not commit the implementer’s work/m);
-  assert.match(prompt, /the format command `npm run format` failed with code 1/);
-  assert.match(prompt, /npm run format: syntax error in src\/a\.ts/);
-  assert.doesNotMatch(prompt, /git hook/);
-  assert.equal(target.landed.length, 1);
+  expect(prompt).toMatch(
+    /^You are the fixer\. The harness could not commit the implementer’s work/m,
+  );
+  expect(prompt).toMatch(/the format command `npm run format` failed with code 1/);
+  expect(prompt).toMatch(/npm run format: syntax error in src\/a\.ts/);
+  expect(prompt).not.toMatch(/git hook/);
+  expect(target.landed.length).toBe(1);
 });
 
 test('a fixer whose work the format command fails on gets the format output, and the harness formats and commits its fix', async (t) => {
@@ -36,9 +37,9 @@ test('a fixer whose work the format command fails on gets the format output, and
     formatCodes: [0, 1],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target), ['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
-  assert.match(target.prompts[3]!.prompt, /the format command `npm run format` failed/);
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
+  expect(target.prompts[3]!.prompt).toMatch(/the format command `npm run format` failed/);
 });
 
 test('a fixer repairing a format timeout gets the timeout named in its prompt', async (t) => {
@@ -47,10 +48,9 @@ test('a fixer repairing a format timeout gets the timeout named in its prompt', 
     formatCodes: ['timeout'],
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  assert.deepEqual(roles(target).slice(0, 2), ['implementer', 'fixer']);
-  assert.match(
-    target.prompts[1]!.prompt,
+  expect(report.outcome).toBe('done');
+  expect(roles(target).slice(0, 2)).toStrictEqual(['implementer', 'fixer']);
+  expect(target.prompts[1]!.prompt).toMatch(
     /the format command `npm run format` did not finish in 2 minutes/,
   );
 });
@@ -58,11 +58,11 @@ test('a fixer repairing a format timeout gets the timeout named in its prompt', 
 test('the worker hands the issue to a person once maxCommitFixes runs out on work the format command keeps failing on', async (t) => {
   const target = await harness(t, { config: { maxCommitFixes: 1 }, formatCodes: [1, 1] });
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /syntax error in src\/a\.ts/);
-  assert.deepEqual(roles(target), ['implementer', 'fixer']);
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.deepEqual(target.landed, []);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/syntax error in src\/a\.ts/);
+  expect(roles(target)).toStrictEqual(['implementer', 'fixer']);
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(target.landed).toStrictEqual([]);
 });
 
 const UPPERCASE =
@@ -102,16 +102,16 @@ async function formatted(
 
 test('an implementer whose code is not formatted gets its commit formatted by the format command', async (t) => {
   const { target, reviewed } = await formatted(t, UPPERCASE);
-  assert.equal((await target.run()).outcome, 'done');
-  assert.equal(reviewed[1], 'IMPLEMENTER');
+  expect((await target.run()).outcome).toBe('done');
+  expect(reviewed[1]).toBe('IMPLEMENTER');
 });
 
 test('a fixer whose code is not formatted gets its commit formatted by the format command', async (t) => {
   const { target, reviewed } = await formatted(t, UPPERCASE, {
     verdicts: [changes('Rename it.'), APPROVE],
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.equal(reviewed[2], 'FIXER');
+  expect((await target.run()).outcome).toBe('done');
+  expect(reviewed[2]).toBe('FIXER');
 });
 
 test('a user whose change lands gets the squashed commit formatted by the format command', async (t) => {
@@ -126,10 +126,9 @@ test('a user whose change lands gets the squashed commit formatted by the format
       return agent(recorder, request);
     },
   });
-  assert.equal((await target.run()).outcome, 'done');
+  expect((await target.run()).outcome).toBe('done');
   const landed = await remoteMain(other);
-  assert.equal(
-    await git(other, 'show', `${landed}:formatted.txt`),
+  expect(await git(other, 'show', `${landed}:formatted.txt`)).toBe(
     await git(other, 'rev-parse', `${landed}^`),
   );
 });
@@ -147,10 +146,10 @@ test('an implementer whose only change the format command undoes takes the no-ch
     return realFormat(command, cwd, timeoutMs, tailChars);
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'no implementation commit');
-  assert.deepEqual(target.formats, ['git clean -fdq']);
-  assert.equal(await git(repo.root, 'rev-parse', '7'), await remoteMain(other));
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('no implementation commit');
+  expect(target.formats).toStrictEqual(['git clean -fdq']);
+  expect(await git(repo.root, 'rev-parse', '7')).toBe(await remoteMain(other));
 });
 
 test('an implementer that changes nothing in a base that is not formatted gets no commit and no format run', async (t) => {
@@ -160,7 +159,7 @@ test('an implementer that changes nothing in a base that is not formatted gets n
   useGit(target, async () => undefined);
   target.context.ports.runAgent = agent;
   const report = await target.run();
-  assert.equal(report.reason, 'no implementation commit');
-  assert.deepEqual(target.formats, []);
-  assert.equal(await git(repo.root, 'rev-parse', '7'), await remoteMain(other));
+  expect(report.reason).toBe('no implementation commit');
+  expect(target.formats).toStrictEqual([]);
+  expect(await git(repo.root, 'rev-parse', '7')).toBe(await remoteMain(other));
 });

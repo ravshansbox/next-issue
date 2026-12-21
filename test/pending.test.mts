@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { Issue } from '../src/shared/github.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
@@ -23,28 +22,19 @@ test('a user with one open issue and two closed issues to resume sees an open co
   });
   await writeState(target.context.repo, { ...LANDED, issue: 8 });
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((entry) => [entry.number, entry.closed === true]),
-    [
-      [3, false],
-      [7, true],
-      [8, true],
-    ],
-  );
+  expect(issues.map((entry) => [entry.number, entry.closed === true])).toStrictEqual([
+    [3, false],
+    [7, true],
+    [8, true],
+  ]);
   const counts = target.events.filter((record) => record.kind === 'issues');
-  assert.deepEqual(
-    counts.map((record) => record.open),
-    [1],
-  );
+  expect(counts.map((record) => record.open)).toStrictEqual([1]);
 });
 
 test('a user whose open issues arrive out of order gets them oldest first', async (t) => {
   const target = await harness(t, { open: [LATER, OLDER] });
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((entry) => entry.number),
-    [3, 9],
-  );
+  expect(issues.map((entry) => entry.number)).toStrictEqual([3, 9]);
 });
 
 test('a user whose closed issue has a saved state with a landed change gets the run to drop that state with no revert', async (t) => {
@@ -55,10 +45,10 @@ test('a user whose closed issue has a saved state with a landed change gets the 
   });
   const issues = await pendingIssues(target.context);
   const report = await processIssue(target.context, issues[0]!);
-  assert.equal(report.outcome, 'skipped');
-  assert.equal(await target.state(), undefined);
-  assert.deepEqual(target.reverts, []);
-  assert.deepEqual(target.landed, []);
+  expect(report.outcome).toBe('skipped');
+  expect(await target.state()).toBe(undefined);
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
 });
 
 test('a user whose closed issue has a corrupt state file gets it back in the list with an error that names the file', async (t) => {
@@ -67,17 +57,14 @@ test('a user whose closed issue has a corrupt state file gets it back in the lis
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, '7.json'), '{ "issue": 7');
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((entry) => entry.number),
-    [7],
-  );
-  const unreadable = target.events.find((record) => record.kind === 'state.unreadable');
-  assert.ok(unreadable);
-  assert.match(String(unreadable.error), /7\.json is not valid JSON/);
+  expect(issues.map((entry) => entry.number)).toStrictEqual([7]);
+  const unreadable = target.events.find((record) => record.kind === 'state.unreadable')!;
+  expect(unreadable).toBeTruthy();
+  expect(String(unreadable.error)).toMatch(/7\.json is not valid JSON/);
   const report = await processIssue(target.context, issues[0]!);
-  assert.equal(report.outcome, 'error');
-  assert.match(report.reason!, /7\.json is not valid JSON/);
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('error');
+  expect(report.reason!).toMatch(/7\.json is not valid JSON/);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a user whose open issue has a saved state but lost its status label gets it back in the list', async (t) => {
@@ -87,10 +74,7 @@ test('a user whose open issue has a saved state but lost its status label gets i
     unlisted: [{ ...ISSUE, labels: [] }],
   });
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((entry) => entry.number),
-    [7],
-  );
+  expect(issues.map((entry) => entry.number)).toStrictEqual([7]);
 });
 
 test('a user whose saved issue can no longer be read gets the other issues and a logged error for that issue', async (t) => {
@@ -100,15 +84,9 @@ test('a user whose saved issue can no longer be read gets the other issues and a
     fail: 'viewIssue',
   });
   const issues = await pendingIssues(target.context);
-  assert.deepEqual(
-    issues.map((entry) => entry.number),
-    [9],
-  );
+  expect(issues.map((entry) => entry.number)).toStrictEqual([9]);
   const unreadable = target.events.filter((record) => record.kind === 'issue.unreadable');
-  assert.deepEqual(
-    unreadable.map((record) => record.issue),
-    [7],
-  );
+  expect(unreadable.map((record) => record.issue)).toStrictEqual([7]);
 });
 
 const WAITING = ['status:todo', 'status:needs-human'];
@@ -131,13 +109,13 @@ test('a user with a ready label whose run reads two issues that wait for a perso
     { ...ISSUE, labels: WAITING },
   ]);
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), 'waiting for a person: #7, #9');
+  expect(waitingLine(target)).toBe('waiting for a person: #7, #9');
 });
 
 test('a user whose run reads no issue that waits for a person sees no waiting line in the status', async (t) => {
   const target = await harness(t, { open: [OLDER, LATER] });
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), undefined);
+  expect(waitingLine(target)).toBe(undefined);
 });
 
 test('a user who answers one waiting issue and closes the other sees them leave the status after the next read of the open issues', async (t) => {
@@ -148,13 +126,13 @@ test('a user who answers one waiting issue and closes the other sees them leave 
   ];
   answerWaiting(target, () => waiting);
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), 'waiting for a person: #7, #9');
+  expect(waitingLine(target)).toBe('waiting for a person: #7, #9');
   waiting = [{ ...LATER, labels: WAITING }];
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), 'waiting for a person: #9');
+  expect(waitingLine(target)).toBe('waiting for a person: #9');
   waiting = [];
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), undefined);
+  expect(waitingLine(target)).toBe(undefined);
 });
 
 test('a user with no ready label sees every open needs-human issue in the status, and none that also holds the skip label', async (t) => {
@@ -168,15 +146,15 @@ test('a user with no ready label sees every open needs-human issue in the status
   });
   target.context.config.labels.ready = '';
   await pendingIssues(target.context);
-  assert.equal(waitingLine(target), 'waiting for a person: #7, #9');
+  expect(waitingLine(target)).toBe('waiting for a person: #7, #9');
 });
 
 test('a user whose handed-over issue lost its ready label still sees it in the status, and no longer once a person closed it', async (t) => {
   const handedOver: Issue = { ...ISSUE, labels: ['status:needs-human'] };
   const open = await harness(t, { saved: SAVED, open: [], unlisted: [handedOver] });
   await pendingIssues(open.context);
-  assert.equal(waitingLine(open), 'waiting for a person: #7');
+  expect(waitingLine(open)).toBe('waiting for a person: #7');
   const closed = await harness(t, { saved: SAVED, open: [], closed: [handedOver] });
   await pendingIssues(closed.context);
-  assert.equal(waitingLine(closed), undefined);
+  expect(waitingLine(closed)).toBe(undefined);
 });

@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test, type TestContext } from 'vitest';
 import type { IssueState } from '../src/shared/state.mts';
 import { APPROVE, changes, commentFails, harness, ISSUE, roles, SAVED } from './harness.mts';
 
@@ -34,7 +33,7 @@ test('the worker leaves an implementer commit untouched on retry when the hand-o
     thread: OLD_THREAD,
   });
   labelFails(first);
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const retry = {
     issue: { ...ISSUE, labels: ['status:in-progress'] },
     saved: (await first.state())!,
@@ -44,11 +43,11 @@ test('the worker leaves an implementer commit untouched on retry when the hand-o
     writers: ['owner', 'bot'],
   };
   const next = await harness(t, { ...retry, thread: OLD_THREAD });
-  assert.equal((await next.run()).outcome, 'skipped');
-  assert.deepEqual(roles(next), []);
-  assert.deepEqual(next.pushed, []);
-  assert.deepEqual(next.landed, []);
-  assert.equal(next.head(), first.head());
+  expect((await next.run()).outcome).toBe('skipped');
+  expect(roles(next)).toStrictEqual([]);
+  expect(next.pushed).toStrictEqual([]);
+  expect(next.landed).toStrictEqual([]);
+  expect(next.head()).toBe(first.head());
 
   const answer = {
     author: 'owner',
@@ -56,9 +55,8 @@ test('the worker leaves an implementer commit untouched on retry when the hand-o
     createdAt: '2026-01-04T00:00:00Z',
   };
   const answered = await harness(t, { ...retry, thread: [...OLD_THREAD, answer] });
-  assert.equal((await answered.run()).outcome, 'done');
-  assert.match(
-    answered.prompts[0]!.prompt,
+  expect((await answered.run()).outcome).toBe('done');
+  expect(answered.prompts[0]!.prompt).toMatch(
     /Answer of a person to the hand-over\n\n[^]*I inspected the commit/,
   );
 });
@@ -66,14 +64,14 @@ test('the worker leaves an implementer commit untouched on retry when the hand-o
 test('the worker names the implementer and changed HEAD in a new hand-over instead of posting the pending reason', async (t) => {
   const first = await harness(t, { commits: [false] });
   labelFails(first);
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const next = await harness(t, {
     saved: (await first.state())!,
     commits: [false],
     selfCommit: 'implementer',
   });
-  assert.equal((await next.run()).outcome, 'needs-human');
-  assert.match(next.comments.at(-1)!, /The implementer changed HEAD/);
+  expect((await next.run()).outcome).toBe('needs-human');
+  expect(next.comments.at(-1)!).toMatch(/The implementer changed HEAD/);
 });
 
 function firstCommentFails(target: Target) {
@@ -88,13 +86,13 @@ function firstCommentFails(target: Target) {
   };
 }
 
-async function assertResumedWithBudgets(t: test.TestContext, saved: unknown) {
+async function assertResumedWithBudgets(t: TestContext, saved: unknown) {
   const kept = saved as typeof BEFORE;
-  assert.equal(kept.handedOver, undefined);
-  assert.equal(kept.ciFixes, BEFORE.ciFixes);
-  assert.equal(kept.commitFixes, BEFORE.commitFixes);
-  assert.equal(kept.reviewRounds, BEFORE.reviewRounds);
-  assert.deepEqual(kept.reviewLog, BEFORE.reviewLog);
+  expect(kept.handedOver).toBe(undefined);
+  expect(kept.ciFixes).toBe(BEFORE.ciFixes);
+  expect(kept.commitFixes).toBe(BEFORE.commitFixes);
+  expect(kept.reviewRounds).toBe(BEFORE.reviewRounds);
+  expect(kept.reviewLog).toStrictEqual(BEFORE.reviewLog);
   const next = await harness(t, {
     issue: IN_REVIEW,
     saved: kept,
@@ -104,9 +102,9 @@ async function assertResumedWithBudgets(t: test.TestContext, saved: unknown) {
   });
   await next.run();
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  assert.doesNotMatch(reviewer, /Answer of a person to the hand-over/);
-  assert.match(reviewer, /- old/);
-  assert.equal(next.prompts.filter((entry) => entry.role === 'reviewer').length, 1);
+  expect(reviewer).not.toMatch(/Answer of a person to the hand-over/);
+  expect(reviewer).toMatch(/- old/);
+  expect(next.prompts.filter((entry) => entry.role === 'reviewer').length).toBe(1);
 }
 
 test('a user whose hand-over fails to set the needs-human label gets the next run to resume the issue with its budgets, findings and no hand-over reply', async (t) => {
@@ -117,7 +115,7 @@ test('a user whose hand-over fails to set the needs-human label gets the next ru
   });
   labelFails(target);
   const report = await target.run();
-  assert.equal(report.outcome, 'error');
+  expect(report.outcome).toBe('error');
   await assertResumedWithBudgets(t, await target.state());
 });
 
@@ -129,7 +127,7 @@ test('a user who stops a run now during a hand-over gets the issue stopped, and 
     stopNowOnLabel: 'status:needs-human',
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'stopped');
+  expect(report.outcome).toBe('stopped');
   await assertResumedWithBudgets(t, await target.state());
 });
 
@@ -142,9 +140,9 @@ test('a user whose hand-over comment fails sees the original reason in the hand-
   firstCommentFails(target);
   await target.run();
   const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
-  assert.equal(handOvers.length, 1);
-  assert.match(handOvers[0]!, /The limit of 1 review rounds was reached\./);
-  assert.equal((await target.state())?.handedOver, true);
+  expect(handOvers.length).toBe(1);
+  expect(handOvers[0]!).toMatch(/The limit of 1 review rounds was reached\./);
+  expect((await target.state())?.handedOver).toBe(true);
 });
 
 test('a user whose hand-over posts its label and comment gets the next run to reset the budgets and pass on the reply of a person', async (t) => {
@@ -153,9 +151,9 @@ test('a user whose hand-over posts its label and comment gets the next run to re
     saved: BEFORE,
     config: { maxReviewRounds: 1 },
   });
-  assert.equal((await target.run()).outcome, 'needs-human');
+  expect((await target.run()).outcome).toBe('needs-human');
   const saved = (await target.state())!;
-  assert.equal(saved.handedOver, true);
+  expect(saved.handedOver).toBe(true);
   const next = await harness(t, {
     issue: { ...ISSUE, labels: [] },
     saved,
@@ -166,7 +164,7 @@ test('a user whose hand-over posts its label and comment gets the next run to re
   });
   await next.run();
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  assert.doesNotMatch(reviewer, /- old/);
+  expect(reviewer).not.toMatch(/- old/);
   const answered = next.prompts.filter(
     (entry) =>
       entry.role === 'fixer' &&
@@ -174,12 +172,12 @@ test('a user whose hand-over posts its label and comment gets the next run to re
         entry.prompt,
       ),
   );
-  assert.notEqual(answered.length, 0);
+  expect(answered.length).not.toBe(0);
   const resumed = await next.state();
-  assert.equal(resumed?.ciFixes ?? 0, 0);
+  expect(resumed?.ciFixes ?? 0).toBe(0);
 });
 
-async function labelledWithoutComment(t: test.TestContext) {
+async function labelledWithoutComment(t: TestContext) {
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
@@ -188,8 +186,8 @@ async function labelledWithoutComment(t: test.TestContext) {
     config: { maxReviewRounds: 1 },
   });
   commentFails(target, 'gh: HTTP 502');
-  assert.equal((await target.run()).outcome, 'error');
-  assert.ok(target.labels.some((entry) => entry.label === 'status:needs-human'));
+  expect((await target.run()).outcome).toBe('error');
+  expect(target.labels.some((entry) => entry.label === 'status:needs-human')).toBeTruthy();
   return target;
 }
 
@@ -204,11 +202,11 @@ test('a writer whose answer belongs to an earlier hand-over sees the next pass s
     writers: ['owner', 'bot'],
   });
   const report = await next.run();
-  assert.equal(report.outcome, 'skipped');
-  assert.ok(
+  expect(report.outcome).toBe('skipped');
+  expect(
     next.events.some((record) => record.kind === 'issue.skip' && record.reason === 'stop-label'),
-  );
-  assert.deepEqual(roles(next), []);
+  ).toBeTruthy();
+  expect(roles(next)).toStrictEqual([]);
 });
 
 test('a writer who answers after a hand-over whose comment failed gets the next pass to claim the issue, reset the budgets and pass that answer to the fixer', async (t) => {
@@ -226,12 +224,12 @@ test('a writer who answers after a hand-over whose comment failed gets the next 
   });
   await next.run();
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  assert.doesNotMatch(reviewer, /- old/);
+  expect(reviewer).not.toMatch(/- old/);
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  expect(fixer).toMatch(/## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
   const answer = fixer.split('## Answer of a person to the hand-over')[1]!;
-  assert.doesNotMatch(answer, /Use the fixture in test\/data\./);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(answer).not.toMatch(/Use the fixture in test\/data\./);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 test('a user whose hand-over cannot read the issue thread still gets the needs-human label and comment', async (t) => {
@@ -249,9 +247,9 @@ test('a user whose hand-over cannot read the issue thread still gets the needs-h
     }
     return threadComments(...args);
   };
-  assert.equal((await target.run()).outcome, 'needs-human');
-  assert.ok(target.labels.some((entry) => entry.label === 'status:needs-human'));
-  assert.equal((await target.state())?.handedOver, true);
+  expect((await target.run()).outcome).toBe('needs-human');
+  expect(target.labels.some((entry) => entry.label === 'status:needs-human')).toBeTruthy();
+  expect((await target.state())?.handedOver).toBe(true);
 });
 
 const RETRIED = { ...ISSUE, labels: [] };
@@ -266,11 +264,11 @@ test('a person who takes the label off a hand-over whose comment failed gets the
     config: { maxReviewRounds: 1 },
   });
   const report = await next.run();
-  assert.notEqual(report.outcome, 'needs-human');
+  expect(report.outcome).not.toBe('needs-human');
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')?.prompt;
-  assert.ok(reviewer !== undefined);
-  assert.doesNotMatch(reviewer, /- old/);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(reviewer !== undefined).toBeTruthy();
+  expect(reviewer).not.toMatch(/- old/);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 test('a writer who answers a hand-over whose comment failed and then takes the label off gets that answer passed to the agents as the hand-over answer', async (t) => {
@@ -288,12 +286,12 @@ test('a writer who answers a hand-over whose comment failed and then takes the l
   });
   await next.run();
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  expect(fixer).toMatch(/## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
   const answer = fixer.split('## Answer of a person to the hand-over')[1]!;
-  assert.doesNotMatch(answer, /Use the fixture in test\/data\./);
+  expect(answer).not.toMatch(/Use the fixture in test\/data\./);
 });
 
-async function labelledThenRetryFails(t: test.TestContext, threadFails: boolean) {
+async function labelledThenRetryFails(t: TestContext, threadFails: boolean) {
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
@@ -323,8 +321,8 @@ async function labelledThenRetryFails(t: test.TestContext, threadFails: boolean)
     }
     return threadComments(...args);
   };
-  assert.equal((await target.run()).outcome, 'error');
-  assert.ok(target.labels.some((entry) => entry.label === 'status:needs-human'));
+  expect((await target.run()).outcome).toBe('error');
+  expect(target.labels.some((entry) => entry.label === 'status:needs-human')).toBeTruthy();
   return target;
 }
 
@@ -338,12 +336,12 @@ test('a person who takes the label off a hand-over whose comment and retried lab
     config: { maxReviewRounds: 1 },
   });
   const report = await next.run();
-  assert.notEqual(report.reason, 'review budget');
-  assert.notEqual(report.outcome, 'needs-human');
+  expect(report.reason).not.toBe('review budget');
+  expect(report.outcome).not.toBe('needs-human');
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')?.prompt;
-  assert.ok(reviewer !== undefined);
-  assert.doesNotMatch(reviewer, /- old/);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(reviewer !== undefined).toBeTruthy();
+  expect(reviewer).not.toMatch(/- old/);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 test('a writer who answers a hand-over whose comment, retried label edit and retried thread read failed gets the next pass to claim the issue and pass that answer to the fixer', async (t) => {
@@ -361,18 +359,18 @@ test('a writer who answers a hand-over whose comment, retried label edit and ret
   });
   await next.run();
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  assert.doesNotMatch(reviewer, /- old/);
+  expect(reviewer).not.toMatch(/- old/);
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  expect(fixer).toMatch(/## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
   const answer = fixer.split('## Answer of a person to the hand-over')[1]!;
-  assert.doesNotMatch(answer, /Use the fixture in test\/data\./);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(answer).not.toMatch(/Use the fixture in test\/data\./);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 test('a user whose failed hand-over is resumed and fails later with a new reason sees the first reason in the hand-over comment and in the saved state before the comment', async (t) => {
   const first = await labelledWithoutComment(t);
   const saved = (await first.state())!;
-  assert.equal(saved.pendingHandOver?.reason, 'The limit of 1 review rounds was reached.');
+  expect(saved.pendingHandOver?.reason).toBe('The limit of 1 review rounds was reached.');
   const next = await harness(t, {
     issue: { ...ISSUE, labels: [] },
     saved,
@@ -395,19 +393,17 @@ test('a user whose failed hand-over is resumed and fails later with a new reason
     }
     return commentOnIssue(repo, issue, body);
   };
-  assert.equal((await next.run()).outcome, 'needs-human');
-  assert.equal(
+  expect((await next.run()).outcome).toBe('needs-human');
+  expect(
     (atLabel as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
-    'The limit of 1 review rounds was reached.',
-  );
-  assert.equal(
+  ).toBe('The limit of 1 review rounds was reached.');
+  expect(
     (atComment as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
-    'The limit of 1 review rounds was reached.',
-  );
+  ).toBe('The limit of 1 review rounds was reached.');
   const handOvers = next.comments.filter((comment) => comment.includes('needs help'));
-  assert.equal(handOvers.length, 1);
-  assert.match(handOvers[0]!, /The limit of 1 review rounds was reached\./);
-  assert.doesNotMatch(handOvers[0]!, /check fixes/);
+  expect(handOvers.length).toBe(1);
+  expect(handOvers[0]!).toMatch(/The limit of 1 review rounds was reached\./);
+  expect(handOvers[0]!).not.toMatch(/check fixes/);
 });
 
 test('a user who stops a run after saving a pending hand-over and resumes it sees the first reason kept before the later hand-over label step', async (t) => {
@@ -417,9 +413,9 @@ test('a user who stops a run after saving a pending hand-over and resumes it see
     config: { maxReviewRounds: 1 },
     stopNowOnLabel: 'status:needs-human',
   });
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const saved = (await first.state())!;
-  assert.equal(saved.pendingHandOver?.reason, 'The limit of 1 review rounds was reached.');
+  expect(saved.pendingHandOver?.reason).toBe('The limit of 1 review rounds was reached.');
   const next = await harness(t, {
     issue: IN_REVIEW,
     saved,
@@ -428,9 +424,8 @@ test('a user who stops a run after saving a pending hand-over and resumes it see
     verdicts: [APPROVE],
     stopNowOnLabel: 'status:needs-human',
   });
-  assert.equal((await next.run()).outcome, 'stopped');
-  assert.equal(
-    (await next.state())?.pendingHandOver?.reason,
+  expect((await next.run()).outcome).toBe('stopped');
+  expect((await next.state())?.pendingHandOver?.reason).toBe(
     'The limit of 1 review rounds was reached.',
   );
 });
@@ -467,12 +462,12 @@ test('a writer who answers a hand-over whose thread read and label edit failed g
   });
   threadFailsAfterFirstRead(first);
   needsHumanLabelFails(first);
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const saved = (await first.state())!;
-  assert.ok(saved.pendingHandOver !== undefined);
-  assert.equal(saved.pendingHandOver.since, undefined);
-  assert.ok(first.labels.some((entry) => entry.label === 'status:todo'));
-  assert.ok(!first.labels.some((entry) => entry.label === 'status:needs-human'));
+  expect(saved.pendingHandOver !== undefined).toBeTruthy();
+  expect(saved.pendingHandOver!.since).toBe(undefined);
+  expect(first.labels.some((entry) => entry.label === 'status:todo')).toBeTruthy();
+  expect(!first.labels.some((entry) => entry.label === 'status:needs-human')).toBeTruthy();
   const next = await harness(t, {
     issue: { ...ISSUE, labels: ['status:todo'] },
     saved,
@@ -486,9 +481,9 @@ test('a writer who answers a hand-over whose thread read and label edit failed g
   });
   await next.run();
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')?.prompt;
-  assert.ok(fixer !== undefined);
-  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(fixer !== undefined).toBeTruthy();
+  expect(fixer).toMatch(/## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 test('a writer who answers a hand-over whose thread read and comment failed while the issue keeps the needs-human label gets the next pass to claim the issue and pass that answer to the fixer', async (t) => {
@@ -501,11 +496,11 @@ test('a writer who answers a hand-over whose thread read and comment failed whil
   });
   threadFailsAfterFirstRead(first);
   commentFails(first, 'gh: HTTP 502');
-  assert.equal((await first.run()).outcome, 'error');
+  expect((await first.run()).outcome).toBe('error');
   const saved = (await first.state())!;
-  assert.ok(saved.pendingHandOver !== undefined);
-  assert.equal(saved.pendingHandOver.since, undefined);
-  assert.ok(first.labels.some((entry) => entry.label === 'status:needs-human'));
+  expect(saved.pendingHandOver !== undefined).toBeTruthy();
+  expect(saved.pendingHandOver!.since).toBe(undefined);
+  expect(first.labels.some((entry) => entry.label === 'status:needs-human')).toBeTruthy();
   const next = await harness(t, {
     issue: WAITING,
     saved,
@@ -519,9 +514,9 @@ test('a writer who answers a hand-over whose thread read and comment failed whil
   });
   await next.run();
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')?.prompt;
-  assert.ok(fixer !== undefined);
-  assert.match(fixer, /## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
-  assert.equal((await next.state())?.ciFixes ?? 0, 0);
+  expect(fixer !== undefined).toBeTruthy();
+  expect(fixer).toMatch(/## Answer of a person to the hand-over\n\n[^]*Try the other fixture\./);
+  expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
 function stopAfterClaimBeforeReply(target: Target) {
@@ -542,7 +537,7 @@ function stopAfterClaimBeforeReply(target: Target) {
 }
 
 async function assertAnswerAfterClaimStop(
-  t: test.TestContext,
+  t: TestContext,
   saved: IssueState,
   thread: Array<{ author: string; body: string; createdAt?: string }>,
 ) {
@@ -553,7 +548,7 @@ async function assertAnswerAfterClaimStop(
     writers: ['owner', 'bot'],
   });
   stopAfterClaimBeforeReply(first);
-  assert.equal((await first.run()).outcome, 'stopped');
+  expect((await first.run()).outcome).toBe('stopped');
   const next = await harness(t, {
     issue: { ...ISSUE, labels: [] },
     saved: (await first.state())!,
@@ -566,8 +561,7 @@ async function assertAnswerAfterClaimStop(
   const implementer = next.prompts.find((entry) => entry.role === 'implementer')!.prompt;
   const fixer = next.prompts.find((entry) => entry.role === 'fixer')!.prompt;
   for (const prompt of [implementer, fixer]) {
-    assert.match(
-      prompt,
+    expect(prompt).toMatch(
       /## Answer of a person to the hand-over\n\n[^]*Use the fixture in test\/data\./,
     );
   }

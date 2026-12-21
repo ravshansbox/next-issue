@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+import { expect } from 'vitest';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
@@ -81,12 +81,12 @@ export async function personWorktree(
   }
   const head = await must('git', ['rev-parse', '42'], { cwd: root });
   const assertKept = async () => {
-    assert.equal(await must('git', ['branch', '--show-current'], { cwd: path }), '42');
-    assert.equal(await must('git', ['rev-parse', '42'], { cwd: root }), head);
+    expect(await must('git', ['branch', '--show-current'], { cwd: path })).toBe('42');
+    expect(await must('git', ['rev-parse', '42'], { cwd: root })).toBe(head);
     for (const [name, text] of Object.entries(files)) {
-      assert.equal(await readFile(join(path, name), 'utf8'), text);
+      expect(await readFile(join(path, name), 'utf8')).toBe(text);
     }
-    assert.equal(await must('git', ['branch', '--list', '42-detached-*'], { cwd: root }), '');
+    expect(await must('git', ['branch', '--list', '42-detached-*'], { cwd: root })).toBe('');
   };
   return { path, assertKept };
 }

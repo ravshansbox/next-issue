@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict';
 import { hostname } from 'node:os';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { harness, ISSUE, roles, runLoop, SAVED } from './harness.mts';
 
 const LOCAL = `MACHINE:${hostname().toUpperCase()}`;
@@ -13,14 +12,11 @@ for (const source of ['search', 'fresh read'] as const) {
       open: [source === 'search' ? { ...ISSUE, labels } : ISSUE],
       viewedLabels: labels,
     });
-    assert.deepEqual(await runLoop(target), []);
-    assert.deepEqual(target.labels, []);
-    assert.deepEqual(target.machines, []);
-    assert.deepEqual(roles(target), []);
-    assert.deepEqual(
-      target.events.filter((record) => record.issue === ISSUE.number),
-      [],
-    );
+    expect(await runLoop(target)).toStrictEqual([]);
+    expect(target.labels).toStrictEqual([]);
+    expect(target.machines).toStrictEqual([]);
+    expect(roles(target)).toStrictEqual([]);
+    expect(target.events.filter((record) => record.issue === ISSUE.number)).toStrictEqual([]);
   });
 }
 
@@ -34,9 +30,9 @@ test('the worker leaves an answered hand-over untouched when another machine own
       { author: 'maintainer', body: 'Ready, take it.' },
     ],
   });
-  assert.deepEqual(await runLoop(target), []);
-  assert.deepEqual(target.labels, []);
-  assert.deepEqual(roles(target), []);
+  expect(await runLoop(target)).toStrictEqual([]);
+  expect(target.labels).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('the owning worker resumes a tagged issue and closes it after its saved checks pass', async (t) => {
@@ -45,13 +41,10 @@ test('the owning worker resumes a tagged issue and closes it after its saved che
     open: [issue],
     saved: { ...SAVED, landed: ['0'] },
   });
-  assert.deepEqual(
-    (await runLoop(target)).map((report) => report.outcome),
-    ['done'],
-  );
-  assert.deepEqual(target.baseWaits, ['0']);
-  assert.deepEqual(target.closed, [ISSUE.number]);
-  assert.deepEqual(roles(target), []);
+  expect((await runLoop(target)).map((report) => report.outcome)).toStrictEqual(['done']);
+  expect(target.baseWaits).toStrictEqual(['0']);
+  expect(target.closed).toStrictEqual([ISSUE.number]);
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a user whose issue the worker claims sees the machine label set once at the claim, after the in-progress label and before the native status', async (t) => {
@@ -75,11 +68,8 @@ test('a user whose issue the worker claims sees the machine label set once at th
     order.push('close');
     return closeIssue(repo, number);
   };
-  assert.deepEqual(
-    (await runLoop(target)).map((report) => report.outcome),
-    ['done'],
-  );
-  assert.deepEqual(order, [
+  expect((await runLoop(target)).map((report) => report.outcome)).toStrictEqual(['done']);
+  expect(order).toStrictEqual([
     'label status:in-progress',
     'machine',
     'status In progress',
@@ -88,5 +78,5 @@ test('a user whose issue the worker claims sees the machine label set once at th
     'label status:done',
     'close',
   ]);
-  assert.deepEqual(target.machines, [7]);
+  expect(target.machines).toStrictEqual([7]);
 });

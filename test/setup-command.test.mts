@@ -1,20 +1,19 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { HARNESS_COMMANDS, harness, ISSUE, roles, SAVED } from './harness.mts';
 
 test('the worker runs commands.setup of the config in the new worktree, again after the merge of the base and again before the local checks', async (t) => {
   const target = await harness(t, {
     config: { commands: { ...HARNESS_COMMANDS, setup: 'make deps' } },
   });
-  assert.equal((await target.run()).outcome, 'done');
-  assert.deepEqual(target.setups, ['make deps', 'make deps', 'make deps']);
+  expect((await target.run()).outcome).toBe('done');
+  expect(target.setups).toStrictEqual(['make deps', 'make deps', 'make deps']);
 });
 
 test('the worker hands the issue to a person when the setup command fails', async (t) => {
   const target = await harness(t, { setupCode: 1 });
   const report = await target.run();
-  assert.equal(report.reason, 'setup failed');
-  assert.deepEqual(roles(target), []);
+  expect(report.reason).toBe('setup failed');
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('the worker hands the issue to a person when the setup command does not finish', async (t) => {
@@ -24,10 +23,10 @@ test('the worker hands the issue to a person when the setup command does not fin
     setupTimedOut: true,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'setup timeout');
-  assert.equal(target.labels.at(-1)?.label, 'status:needs-human');
-  assert.deepEqual(roles(target), []);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('setup timeout');
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(roles(target)).toStrictEqual([]);
 });
 
 test('a user who resumes an issue with a change landed on main and whose setup command fails gets the issue handed over and the run halted', async (t) => {
@@ -37,12 +36,11 @@ test('a user who resumes an issue with a change landed on main and whose setup c
     setupCode: 1,
   });
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'setup failed');
-  assert.equal(report.halt, true);
-  assert.deepEqual((await target.state())?.landed, ['0']);
-  assert.match(
-    target.comments.at(-1) ?? '',
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('setup failed');
+  expect(report.halt).toBe(true);
+  expect((await target.state())?.landed).toStrictEqual(['0']);
+  expect(target.comments.at(-1) ?? '').toMatch(
     /landed commit is on `main`.*checks were not awaited/s,
   );
 });
@@ -55,8 +53,8 @@ test('a user who resumes an issue with a push to main saved and whose setup comm
     setupTimedOut: true,
   });
   const report = await target.run();
-  assert.equal(report.reason, 'setup timeout');
-  assert.equal(report.halt, true);
+  expect(report.reason).toBe('setup timeout');
+  expect(report.halt).toBe(true);
 });
 
 test('a user who resumes an issue whose saved revert reached main and whose setup command fails gets the run halted before main is read', async (t) => {
@@ -71,10 +69,10 @@ test('a user who resumes an issue whose saved revert reached main and whose setu
     return true;
   };
   const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  assert.equal(report.reason, 'setup failed');
-  assert.equal(report.halt, true);
-  assert.deepEqual(target.reverts, []);
-  assert.equal(baseReads, 0);
-  assert.match(target.comments.at(-1) ?? '', /revert may be on `main`/);
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('setup failed');
+  expect(report.halt).toBe(true);
+  expect(target.reverts).toStrictEqual([]);
+  expect(baseReads).toBe(0);
+  expect(target.comments.at(-1) ?? '').toMatch(/revert may be on `main`/);
 });
