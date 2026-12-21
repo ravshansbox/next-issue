@@ -19,6 +19,7 @@ import { AgentChangedHead, type Context, type Run } from './job.mts';
 import type { IssueResult } from './loop.mts';
 import type { Recorder } from './observe.mts';
 import { openJob } from './open-job.mts';
+import { prepareQa, verifyImplementer } from './qa.mts';
 import { reviewRound, settleReview } from './review.mts';
 import { closedReport, silentSkip, skipReport, unclaimedError } from './skip.mts';
 import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
@@ -170,9 +171,19 @@ async function work(
 
   try {
     if (state.phase === 'claimed') {
+      const prepared = await prepareQa(job);
+      if (prepared !== undefined) {
+        return prepared.report;
+      }
       const implemented = await implement(job);
       if (implemented.done) {
         return implemented.report;
+      }
+    }
+    if (state.phase === 'implemented') {
+      const verified = await verifyImplementer(job);
+      if (verified !== undefined) {
+        return verified.report;
       }
     }
     if (context.stopAfterRound()) {

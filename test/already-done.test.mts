@@ -115,8 +115,11 @@ async function doneThenReviewer(
   useGit(first, async () => undefined);
   const real = ports.runAgent;
   ports.runAgent = async (recorder, request) => {
-    if (request.name === 'implementer') {
+    if (request.name === 'implementer' || request.name === 'qa') {
       return fake(recorder, request);
+    }
+    if (request.name !== 'reviewer') {
+      return real(recorder, request);
     }
     await writeFiles(request.cwd, { 'a.txt': 'reviewer\n', 'reviewer.txt': 'reviewer\n' });
     await git(request.cwd, 'add', 'reviewer.txt');

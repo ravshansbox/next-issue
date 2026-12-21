@@ -34,7 +34,7 @@ test('a user whose issue title and body were last changed by people with write a
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
 });
 
 test('a user whose issue body a person with write access changed after the worker listed it gets the agent the checked body, not the listed one', async (t) => {

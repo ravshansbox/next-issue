@@ -13,7 +13,7 @@ test('the worker implements, reviews and finishes a clean issue', async (t) => {
   expect(report.reason).toBe(undefined);
   expect(report.reviewRounds).toBe(1);
   expect(report.ciFixes).toBe(0);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.pushed.some(({ head }) => head === '1')).toBeTruthy();
   expect(target.landed).toStrictEqual(['2']);
   expect(target.closed).toStrictEqual([7]);

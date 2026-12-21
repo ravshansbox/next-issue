@@ -37,92 +37,84 @@ async function snapshot(worktree: string): Promise<Record<string, string>> {
   };
 }
 
-test(
-  'a user whose local check switches to another branch gets that branch kept at its tip and the issue branch restored with the setup output for the next check and removed after cleanup',
-  { timeout: 120_000 },
-  async (t) => {
-    const { repoRoot, otherTip } = await switchingRepo();
-    const observed = join(await tempDir(), 'observed.txt');
-    const target = await harness(t, {
-      root: repoRoot,
-      config: {
-        commands: {
-          setup: SETUP_OUTPUT,
-          format: 'true',
-          typecheck: 'git checkout -q other',
-          lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-          test: 'test -f setup-output.txt && echo temp > check-temp.txt',
-        },
+test('a user whose local check switches to another branch gets that branch kept at its tip and the issue branch restored with the setup output for the next check and removed after cleanup', async (t) => {
+  const { repoRoot, otherTip } = await switchingRepo();
+  const observed = join(await tempDir(), 'observed.txt');
+  const target = await harness(t, {
+    root: repoRoot,
+    config: {
+      commands: {
+        setup: SETUP_OUTPUT,
+        format: 'true',
+        typecheck: 'git checkout -q other',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+        test: 'test -f implementer.txt && { [ ! -f setup-output.txt ] || echo temp > check-temp.txt; }',
       },
-    });
-    useGit(target, async () => undefined);
-    Object.assign(target.context.ports, {
-      runSetup: PORTS.runSetup,
-      runCheck: PORTS.runCheck,
-    });
-    let afterCleanup: Record<string, string> | undefined;
-    const pushToBase = target.context.ports.pushToBase;
-    target.context.ports.pushToBase = async (worktree, remote, base) => {
-      afterCleanup = await snapshot(worktree);
-      return pushToBase(worktree, remote, base);
-    };
-    const report = await target.run();
-    expect(report.outcome).toBe('done');
-    const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-    expect(branch).toBe('7');
-    expect(setupState).toBe('setup');
-    expect(afterCleanup).toStrictEqual({
-      branch: '7',
-      head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
-      setup: 'no-setup',
-      temp: 'no-temp',
-      changes: '',
-    });
-    expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
-  },
-);
+    },
+  });
+  useGit(target, async () => undefined);
+  Object.assign(target.context.ports, {
+    runSetup: PORTS.runSetup,
+    runCheck: PORTS.runCheck,
+  });
+  let afterCleanup: Record<string, string> | undefined;
+  const pushToBase = target.context.ports.pushToBase;
+  target.context.ports.pushToBase = async (worktree, remote, base) => {
+    afterCleanup = await snapshot(worktree);
+    return pushToBase(worktree, remote, base);
+  };
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+  expect(branch).toBe('7');
+  expect(setupState).toBe('setup');
+  expect(afterCleanup).toStrictEqual({
+    branch: '7',
+    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+    setup: 'no-setup',
+    temp: 'no-temp',
+    changes: '',
+  });
+  expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
+});
 
-test(
-  'a user whose local check switches to another branch and fails gets that branch kept at its tip and the issue branch restored with the setup output removed before the fixer',
-  { timeout: 120_000 },
-  async (t) => {
-    const { repoRoot, otherTip } = await switchingRepo();
-    const observed = join(await tempDir(), 'observed.txt');
-    const target = await harness(t, {
-      root: repoRoot,
-      config: {
-        commands: {
-          setup: SETUP_OUTPUT,
-          format: 'true',
-          typecheck: 'git checkout -q other',
-          lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-          test: 'git checkout -q other && echo temp > check-temp.txt && exit 1',
-        },
+test('a user whose local check switches to another branch and fails gets that branch kept at its tip and the issue branch restored with the setup output removed before the fixer', async (t) => {
+  const { repoRoot, otherTip } = await switchingRepo();
+  const observed = join(await tempDir(), 'observed.txt');
+  const target = await harness(t, {
+    root: repoRoot,
+    config: {
+      commands: {
+        setup: SETUP_OUTPUT,
+        format: 'true',
+        typecheck: 'git checkout -q other',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+        test: 'if [ -f setup-output.txt ]; then git checkout -q other && echo temp > check-temp.txt && exit 1; fi',
       },
-    });
-    let fixerState: Record<string, string> | undefined;
-    useGit(target, async (worktree) => {
-      fixerState = await snapshot(worktree);
-    });
-    Object.assign(target.context.ports, {
-      runSetup: PORTS.runSetup,
-      runCheck: PORTS.runCheck,
-    });
-    const report = await target.run();
-    expect(report.outcome).toBe('needs-human');
-    const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-    expect(branch).toBe('7');
-    expect(setupState).toBe('setup');
-    expect(fixerState).toStrictEqual({
-      branch: '7',
-      head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
-      setup: 'no-setup',
-      temp: 'no-temp',
-      changes: '',
-    });
-    expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
-  },
-);
+    },
+  });
+  let fixerState: Record<string, string> | undefined;
+  useGit(target, async (worktree) => {
+    fixerState = await snapshot(worktree);
+  });
+  Object.assign(target.context.ports, {
+    runSetup: PORTS.runSetup,
+    runCheck: PORTS.runCheck,
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+  expect(branch).toBe('7');
+  expect(setupState).toBe('setup');
+  expect(fixerState).toStrictEqual({
+    branch: '7',
+    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+    setup: 'no-setup',
+    temp: 'no-temp',
+    changes: '',
+  });
+  expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
+});
 
 test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
   const commands = {
@@ -137,13 +129,14 @@ test('a user with commands in the config and no package.json gets the setup run 
   expect(report.outcome).toBe('done');
   expect(target.setups).toStrictEqual([commands.setup, commands.setup, commands.setup]);
   expect(target.checks).toStrictEqual([
+    { command: commands.test, head: '1' },
     { command: commands.typecheck, head: '2' },
     { command: commands.lint, head: '2' },
     { command: commands.test, head: '2' },
   ]);
   expect(
     target.events.filter((record) => record.kind === 'check.end').map((record) => record.cmd),
-  ).toStrictEqual([commands.typecheck, commands.lint, commands.test]);
+  ).toStrictEqual([commands.test, commands.typecheck, commands.lint, commands.test]);
   expect(target.landed).toStrictEqual(['2']);
   expect(report.ciFixes).toBe(0);
 });
@@ -161,6 +154,7 @@ test('a user whose config sets commands.testChanged gets testChanged run as the 
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    commands.testChanged,
     commands.typecheck,
     commands.lint,
     commands.testChanged,
@@ -169,19 +163,19 @@ test('a user whose config sets commands.testChanged gets testChanged run as the 
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
-    checkCodes: [0, 0, 1],
+    checkCodes: [0, 0, 0, 1],
     implementerText: ['Done.\ncommit: feat: add the flag'],
     fixerText: 'commit: fix: make the test pass',
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   const fix = target.prompts.at(-1)!.prompt;
   expect(fix).toMatch(/`npm run test` failed/);
   expect(fix).toMatch(/npm run test broke/);
   expect(target.checks.map((entry) => `${entry.command}@${entry.head}`)).toStrictEqual(
-    ['typecheck', 'lint', 'test', 'typecheck', 'lint', 'test'].map(
-      (script, index) => `npm run ${script}@${index < 3 ? 2 : 4}`,
+    ['test', 'typecheck', 'lint', 'test', 'typecheck', 'lint', 'test'].map(
+      (script, index) => `npm run ${script}@${[1, 2, 2, 2, 4, 4, 4][index]}`,
     ),
   );
   expect(target.baseMerges).toBe(2);
@@ -194,14 +188,14 @@ test('a user whose check fails gets the fixer with the command and its output, a
 test('a user whose check keeps failing gets the issue handed over with the command named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 1 },
-    checkCodes: [0, 0, 1, 0, 0, 1],
+    checkCodes: [0, 0, 0, 1, 0, 0, 1],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('local checks failed: npm run test');
   expect(target.landed).toStrictEqual([]);
   expect(target.reverts).toStrictEqual([]);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.comments.at(-1)!).toMatch(/`npm run test` failed/);
   expect(target.comments.at(-1)!).toMatch(/npm run test broke/);
   expect(target.labels.at(-1)!.label).toBe('status:needs-human');
@@ -210,20 +204,20 @@ test('a user whose check keeps failing gets the issue handed over with the comma
 test('a user whose check does not finish in time gets the issue handed over with the timeout named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 0, checksTimeoutMinutes: 7 },
-    checkCodes: ['timeout'],
+    checkCodes: [0, 'timeout'],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('local checks failed: npm run typecheck');
   expect(target.landed).toStrictEqual([]);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.comments.at(-1)!).toMatch(/`npm run typecheck` did not finish in 7 minutes/);
   expect(target.comments.at(-1)!).toMatch(/npm run typecheck hung/);
 });
 
 test('a user whose fixer calls the failed check unrelated gets the issue handed over and nothing pushed', async (t) => {
   const target = await harness(t, {
-    checkCodes: [1],
+    checkCodes: [0, 1],
     fixerText: 'unrelated: the test is broken on main',
   });
   const report = await target.run();
@@ -234,7 +228,16 @@ test('a user whose fixer calls the failed check unrelated gets the issue handed 
 });
 
 test('a user who stops the run while a check runs gets nothing pushed, and the next run checks again before the push', async (t) => {
-  const first = await harness(t, { stopNowDuringCheck: true });
+  const first = await harness(t, {});
+  const runCheck = first.context.ports.runCheck;
+  let started = 0;
+  first.context.ports.runCheck = async (...args) => {
+    started += 1;
+    if (started === 2) {
+      first.stopNow();
+    }
+    return runCheck(...args);
+  };
   const report = await first.run();
   expect(report.outcome).toBe('stopped');
   expect(first.landed).toStrictEqual([]);

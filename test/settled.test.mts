@@ -8,7 +8,7 @@ test('a fixer that settles every finding with no code change keeps the round goi
   const target = await harness(t, { ...SETTLED });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.comments[2]!).toMatch(
     /### next-issue · Fixer: settled with no change\n\nthe new test failed with the fix reverted/,
   );
@@ -50,5 +50,12 @@ test('a reviewer that repeats a settled finding sends it back to the fixer until
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('review budget');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'fixer',
+    'reviewer',
+    'fixer',
+  ]);
 });

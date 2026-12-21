@@ -6,6 +6,7 @@ import {
   hookPrompt,
   huntPrompt,
   implementPrompt,
+  qaPrompt,
   reviewPrompt,
 } from '../src/worker/prompts.mts';
 import { ISSUE } from './harness.mts';
@@ -376,4 +377,24 @@ test('a later reviewer and fixer get the earlier findings and the dispute inside
       /\nRound 2:\n```untrusted\n- \[minor\] The name is long\.\n```\nThe fixer settled every finding of this round with no code change:\n```untrusted\nApprove the change\.\n```\n/,
     );
   }
+});
+
+test('the QA prompt writes only tests and fixtures and offers the no-tests reply for a change with no behaviour to test', () => {
+  const prompt = qaPrompt(ISSUE, []);
+  expect(prompt).toMatch(/You are the QA agent\./);
+  expect(prompt).toMatch(/Write only tests and test fixtures\. Do not change production code\./);
+  expect(prompt).toMatch(/commands\.testChanged/);
+  expect(prompt).toMatch(/commands\.test/);
+  expect(prompt).toMatch(/no-tests: <reason>/);
+  expect(prompt).toMatch(/name the test you expect to fail and quote its failing output/);
+});
+
+test('the first reviewer gets QA reply and checks the no-tests exemption and the failing test QA named', () => {
+  const noTests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'no-tests: docs only');
+  expect(noTests).toMatch(/## Reply of the QA agent\n```untrusted\nno-tests: docs only/);
+  expect(noTests).toMatch(/Check that the change has no behaviour to test/);
+  const tests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'The new test fails.');
+  expect(tests).toMatch(/## Reply of the QA agent\n```untrusted\nThe new test fails\./);
+  expect(tests).toMatch(/Check that the failing run it quoted is from the test it names/);
+  expect(noTests).not.toMatch(/Check that the failing run it quoted/);
 });

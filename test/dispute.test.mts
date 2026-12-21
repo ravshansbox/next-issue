@@ -25,7 +25,7 @@ test('a fixer that disputes a finding keeps the round going', async (t) => {
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.comments[2]!).toMatch(
     /### next-issue · Fixer: no change\n\nthe count follows the convention/,
   );
@@ -39,7 +39,7 @@ test('a fixer that disputes and leaves a change hands the issue to a person', as
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('dispute with changes');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.comments.at(-1)!).toMatch(
     /disputed the findings: the count follows the convention in CONTRIBUTING.md The fixer left a change behind;/,
   );
@@ -53,7 +53,7 @@ test('a fixer that fixes the finding and writes a placeholder unrelated line kee
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.asides).toStrictEqual([]);
 });
 
@@ -65,7 +65,7 @@ test('a fixer that fixes the finding and writes a placeholder resolved line keep
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.asides).toStrictEqual([]);
 });
 
@@ -111,7 +111,14 @@ test('a reviewer that holds to a disputed finding sends it back to the fixer unt
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('review budget');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'fixer',
+    'reviewer',
+    'fixer',
+  ]);
 });
 
 test('a check fixer that reports an unrelated failure on main and leaves edits gets them saved in a dispute branch that the hand-over names', async (t) => {

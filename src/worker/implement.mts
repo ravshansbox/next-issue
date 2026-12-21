@@ -87,7 +87,14 @@ async function addQuestions(job: Run, questions: string[]): Promise<void> {
 
 async function useEarlierCommit(job: Run): Promise<Round | undefined> {
   const { context, log, state, worktree } = job;
-  const earlier = await context.ports.latestSubject(worktree, context.base, context.config.remote);
+  const head = await context.ports.revision(worktree);
+  const end = state.qaHead !== undefined && head === state.qaHead ? `${state.qaHead}^` : 'HEAD';
+  const earlier = await context.ports.latestSubject(
+    worktree,
+    context.base,
+    context.config.remote,
+    end,
+  );
   if (earlier === undefined) {
     const evidence = parseDone(state.implementerReply ?? '');
     if (evidence !== undefined) {

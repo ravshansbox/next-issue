@@ -21,7 +21,8 @@ import { useGit } from ${JSON.stringify(modules.realGit)};
 
 const root = process.argv[1];
 const marker = process.argv[2];
-const testChanged = 'if [ ! -f ' + JSON.stringify(marker) + ' ]; then touch ' + JSON.stringify(marker) + '; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done; fi';
+const gate = marker + '.gate';
+const testChanged = 'if [ ! -f ' + JSON.stringify(gate) + ' ]; then touch ' + JSON.stringify(gate) + '; exit 0; fi; if [ ! -f ' + JSON.stringify(marker) + ' ]; then touch ' + JSON.stringify(marker) + '; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done; fi';
 const t = { onTestFinished: () => undefined };
 const target = await harness(t, {
   root,

@@ -46,8 +46,14 @@ test('a worker rejects a stale lockfile even when setup commits a repair and lea
   useGit(target, async () => undefined);
   const ports = target.context.ports;
   const runAgent = ports.runAgent;
+  let checks = 0;
   Object.assign(ports, {
-    runCheck: PORTS.runCheck,
+    runCheck: async (command: string, cwd: string, timeoutMs: number, tailChars?: number) => {
+      checks += 1;
+      return checks === 1
+        ? { code: 0, output: '', timedOut: false }
+        : PORTS.runCheck(command, cwd, timeoutMs, tailChars);
+    },
     runSetup: PORTS.runSetup,
     runAgent: (async (log, request) => {
       if (request.name === 'implementer') {

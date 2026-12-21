@@ -41,11 +41,12 @@ test('a user who sets role CLIs sees those CLIs run with their model and thinkin
   expect(report.outcome, report.reason).toBe('done');
   await hunt(target.context, 1);
   const invoked = (await readFile(calls, 'utf8')).trim().split('\n');
-  expect(invoked.length).toBe(4);
+  expect(invoked.length).toBe(5);
   expect(invoked[0]!).toMatch(/^pi .*--model claude-opus-5-5 --thinking medium$/);
-  expect(invoked[1]!).toMatch(/^claude .*--model opus --effort high$/);
-  expect(invoked[2]!).toMatch(/^codex .*--model gpt-5 --config model_reasoning_effort="xhigh" -$/);
-  expect(invoked[3]!).toMatch(/^pi .*--model provider:model --thinking low$/);
+  expect(invoked[1]!).toMatch(/^pi .*--model claude-opus-5-5 --thinking medium$/);
+  expect(invoked[2]!).toMatch(/^claude .*--model opus --effort high$/);
+  expect(invoked[3]!).toMatch(/^codex .*--model gpt-5 --config model_reasoning_effort="xhigh" -$/);
+  expect(invoked[4]!).toMatch(/^pi .*--model provider:model --thinking low$/);
 
   target.context.config.models.hunter = 'provider:model:high';
   target.context.claimCli = () => 'codex';
@@ -90,6 +91,7 @@ test('a user who sets a hunter model sees the hunter run with that model', async
 test('a user who sets models.default sees each agent without its own model run with the default model', async (t) => {
   const used = await modelsOf(t, { default: 'opus', reviewer: 'fable' });
   expect(used).toStrictEqual({
+    qa: 'opus',
     implementer: 'opus',
     reviewer: 'fable',
     hunter: 'opus',
@@ -98,12 +100,18 @@ test('a user who sets models.default sees each agent without its own model run w
 
 test('a user who sets no model sees each agent run with the default model of Claude Code', async (t) => {
   const used = await modelsOf(t, {});
-  expect(used).toStrictEqual({ implementer: undefined, reviewer: undefined, hunter: undefined });
+  expect(used).toStrictEqual({
+    qa: undefined,
+    implementer: undefined,
+    reviewer: undefined,
+    hunter: undefined,
+  });
 });
 
 test('a user who sets models.default with a thinking level sees each agent without its own model use both, and an agent with its own model use only its own', async (t) => {
   const used = await modelsOf(t, { default: 'opus:high', reviewer: 'fable' });
   expect(used).toStrictEqual({
+    qa: 'opus:high',
     implementer: 'opus:high',
     reviewer: 'fable',
     hunter: 'opus:high',

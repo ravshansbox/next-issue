@@ -19,13 +19,14 @@ test('a person who switches the CLI from pi to claude while an issue runs sees t
     config: { cli: 'pi' },
     verdicts: [changes('Add a test.'), APPROVE, changes('Add a test.'), APPROVE],
     merges: [['src/a.ts']],
-    checkCodes: [0, 0, 1],
+    checkCodes: [0, 0, 0, 1],
   });
   const used = agentClis(target, () => {
     target.context.claimCli = () => 'claude';
   });
   expect((await target.run()).outcome).toBe('done');
   expect(used.splice(0)).toStrictEqual([
+    'qa pi',
     'implementer pi',
     'reviewer pi',
     'fixer pi',
@@ -35,6 +36,7 @@ test('a person who switches the CLI from pi to claude while an issue runs sees t
   ]);
   expect((await processIssue(target.context, { ...ISSUE, number: 8 })).outcome).toBe('done');
   expect(used).toStrictEqual([
+    'qa claude',
     'implementer claude',
     'reviewer claude',
     'fixer claude',

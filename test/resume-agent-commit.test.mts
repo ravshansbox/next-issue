@@ -31,6 +31,9 @@ test('a user who resumes after the implementer committed and changed HEAD keeps 
   useGit(first, async () => undefined);
   Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
   first.context.ports.runAgent = async (_recorder, request) => {
+    if (request.name === 'qa') {
+      return result('no-tests: no behaviour to test');
+    }
     if (request.name === 'implementer') {
       await writeFile(join(request.cwd, 'agent.txt'), 'agent work\n');
       await git(request.cwd, 'add', 'agent.txt');

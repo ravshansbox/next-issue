@@ -23,6 +23,10 @@ export type IssueState = {
   title?: string;
   changeTitle?: string;
   implementerReply?: string;
+  qaReply?: string;
+  qaHead?: string;
+  qaRed?: boolean;
+  testedHead?: string;
   unpostedQuestions?: string[];
   fixerReply?: string;
   ciFixes: number;
@@ -129,6 +133,10 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.title, 'string') &&
     isOptional(value.changeTitle, 'string') &&
     isOptional(value.implementerReply, 'string') &&
+    isOptional(value.qaReply, 'string') &&
+    isOptional(value.qaHead, 'string') &&
+    isOptional(value.qaRed, 'boolean') &&
+    isOptional(value.testedHead, 'string') &&
     (value.unpostedQuestions === undefined || isStrings(value.unpostedQuestions)) &&
     isOptional(value.fixerReply, 'string') &&
     typeof value.ciFixes === 'number' &&
@@ -177,6 +185,7 @@ export function resetState(state: IssueState): IssueState {
     closing: _closing,
     doneNote: _doneNote,
     approvedHead: _approvedHead,
+    testedHead: _testedHead,
     ...rest
   } = state;
   const phase = rest.phase === 'approved' ? 'review' : rest.phase;

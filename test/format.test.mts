@@ -20,8 +20,8 @@ test('a fixer repairing the implementer’s work gets the format output, and the
   const target = await harness(t, { formatCodes: [1] });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'fixer', 'reviewer']);
-  const prompt = target.prompts[1]!.prompt;
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer', 'reviewer']);
+  const prompt = target.prompts[2]!.prompt;
   expect(prompt).toMatch(
     /^You are the fixer\. The harness could not commit the implementer’s work/m,
   );
@@ -38,8 +38,15 @@ test('a fixer whose work the format command fails on gets the format output, and
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
-  expect(target.prompts[3]!.prompt).toMatch(/the format command `npm run format` failed/);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'fixer',
+    'fixer',
+    'reviewer',
+  ]);
+  expect(target.prompts[4]!.prompt).toMatch(/the format command `npm run format` failed/);
 });
 
 test('a fixer repairing a format timeout gets the timeout named in its prompt', async (t) => {
@@ -49,8 +56,8 @@ test('a fixer repairing a format timeout gets the timeout named in its prompt', 
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target).slice(0, 2)).toStrictEqual(['implementer', 'fixer']);
-  expect(target.prompts[1]!.prompt).toMatch(
+  expect(roles(target).slice(0, 3)).toStrictEqual(['qa', 'implementer', 'fixer']);
+  expect(target.prompts[2]!.prompt).toMatch(
     /the format command `npm run format` did not finish in 2 minutes/,
   );
 });
@@ -60,7 +67,7 @@ test('the worker hands the issue to a person once maxCommitFixes runs out on wor
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason!).toMatch(/syntax error in src\/a\.ts/);
-  expect(roles(target)).toStrictEqual(['implementer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer']);
   expect(target.labels.at(-1)?.label).toBe('status:needs-human');
   expect(target.landed).toStrictEqual([]);
 });

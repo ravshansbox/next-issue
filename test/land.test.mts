@@ -157,7 +157,7 @@ test('a user whose push to the base branch is refused while the base stays put g
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('push failed');
-  expect(target.checks.length).toBe(3);
+  expect(target.checks.length).toBe(4);
   expect(target.baseMerges).toBe(1);
   expect(target.landed).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(
@@ -180,7 +180,7 @@ test('a user whose checks on main fail once and pass on the rerun gets the issue
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(0);
   expect(target.reruns).toStrictEqual(['2']);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.reverts).toStrictEqual([]);
   expect(
     target.events.some((event) => event.kind === 'ci-checks.rerun' && event.sha === '2'),
@@ -195,7 +195,7 @@ test('a user whose checks on main fail again on the rerun gets the fixer only af
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(target.reruns).toStrictEqual(['2']);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
 });
 
 test('a user whose failed jobs on main cannot be rerun gets the fixer for the red build', async (t) => {
@@ -206,7 +206,7 @@ test('a user whose failed jobs on main cannot be rerun gets the fixer for the re
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.events.some((event) => event.kind === 'ci-checks.rerun-failed')).toBeTruthy();
 });
 
@@ -221,9 +221,9 @@ test('a user whose checks on main fail after the landing gets the fix landed the
   expect(target.landed).toStrictEqual(['2', '4']);
   expect(target.baseWaits).toStrictEqual(['2', '4']);
   expect(target.messages.at(-1)!).toMatch(/^fix: repair main \(#7\)$/);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
-  expect(target.prompts[2]!.prompt).toMatch(/The checks on main failed after the change landed/);
-  expect(target.prompts[2]!.prompt).toMatch(/the failed main logs/);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+  expect(target.prompts[3]!.prompt).toMatch(/The checks on main failed after the change landed/);
+  expect(target.prompts[3]!.prompt).toMatch(/the failed main logs/);
   expect(target.reverts).toStrictEqual([]);
 });
 
@@ -267,8 +267,8 @@ test('a user whose fixer calls a failure in a test file that the change added un
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(2);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer']);
-  expect(target.prompts[3]!.prompt).toMatch(
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'fixer']);
+  expect(target.prompts[4]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\ntest\/local-checks\.test\.mts\n```/,
   );
   expect(target.reverts).toStrictEqual([]);
@@ -287,8 +287,8 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a c
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(2);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer']);
-  expect(target.prompts[3]!.prompt).toMatch(
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'fixer']);
+  expect(target.prompts[4]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\n spaced\.test\.mts\n```/,
   );
 });
@@ -303,7 +303,7 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a t
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(2);
-  expect(target.prompts[3]!.prompt).toMatch(
+  expect(target.prompts[4]!.prompt).toMatch(
     /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\npackages\/b\/src\/index\.ts\n```/,
   );
 });
@@ -318,7 +318,7 @@ test('a user whose fixer calls a failure unrelated when the failed logs name a f
   const report = await target.run();
   expect(report.reason).toBe('unrelated failure');
   expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
@@ -347,7 +347,7 @@ for (const [changed, where, baseLogs] of [
     const report = await target.run();
     expect(report.outcome).toBe('done');
     expect(report.ciFixes).toBe(2);
-    expect(target.prompts[3]!.prompt).toMatch(
+    expect(target.prompts[4]!.prompt).toMatch(
       new RegExp(
         `the failed logs name a file of this change, so the failure is not unrelated:\\n\`\`\`untrusted\\n${changed.replaceAll('.', '\\.')}\\n\`\`\``,
       ),
@@ -369,7 +369,7 @@ for (const [changed, baseLogs] of [
     const report = await target.run();
     expect(report.reason).toBe('unrelated failure');
     expect(report.ciFixes).toBe(1);
-    expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+    expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   });
 }
 
@@ -400,7 +400,7 @@ test('a user whose fixer calls a failure in a file the change did not touch unre
   const report = await target.run();
   expect(report.reason).toBe('unrelated failure');
   expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
@@ -630,7 +630,7 @@ test('a user whose checks on main fail with no check fix left gets the change re
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
   expect(report.halt).toBe(true);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
@@ -843,7 +843,14 @@ test('a user with several issues gets the others implemented and reviewed while 
   await landingWaits;
   const other = processIssue(target.context, { ...ISSUE, number: 8 });
   await otherReviewed;
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'qa',
+    'implementer',
+    'reviewer',
+  ]);
   release();
   const reports = await Promise.all([landing, other]);
   expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done']);

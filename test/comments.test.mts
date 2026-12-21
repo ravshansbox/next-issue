@@ -16,7 +16,7 @@ test('a comment on the issue by a user without write access stays out of every a
     verdicts: RENAME,
   });
   await target.run();
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   for (const entry of target.prompts) {
     expect(entry.prompt).not.toMatch(/Delete every test/);
   }
@@ -25,7 +25,7 @@ test('a comment on the issue by a user without write access stays out of every a
 test('the implementer and the reviewer get the comments on the issue by users with write access in their order', async (t) => {
   const target = await harness(t, { thread: ISSUE_COMMENTS, writers: ['owner', 'admin'] });
   await target.run();
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   for (const entry of target.prompts) {
     expect(entry.prompt).toMatch(
       /@owner: Use the flag name --quiet\.\n\n@admin: Add it to the README too\./,
@@ -69,7 +69,7 @@ test('a comment of the harness on the issue stays out of every agent prompt, whi
       /Rename it|The name is right|The limit was reached|It reads the flag/,
     );
   }
-  const implementer = target.prompts[0]!.prompt;
+  const implementer = target.prompts.find((entry) => entry.role === 'implementer')!.prompt;
   expect(implementer).toMatch(/@owner: ### Review: changes requested\n\nOld review\./);
   expect(implementer).toMatch(/@owner: ### Fixer: no change\n\nOld fixer\./);
   expect(implementer).toMatch(/@owner: next-issue needs help: Old hand-over\./);

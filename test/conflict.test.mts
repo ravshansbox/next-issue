@@ -25,7 +25,7 @@ test('a user whose base branch moved without a conflict gets the base merged wit
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(0);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.messages.at(-1)!).toMatch(/^fix: work on #7 \(#7\)$/);
 });
 
@@ -40,7 +40,7 @@ test('a user whose change conflicts with the base branch gets the fixer to resol
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
   expect(fixer).toMatch(/src\/a\.ts\nREADME\.md/);
   expect(fixer).toMatch(/conflict markers/);
@@ -52,7 +52,7 @@ test('a user whose change conflicts with the base branch after the check budget 
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('merge conflict');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.mergeAborts).toStrictEqual(['1']);
   expect(target.landed).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(/conflicts with main, and the limit of 0 check fixes/);
@@ -331,7 +331,7 @@ for (const [who, conflict, file] of MARKERLESS) {
     const before = await git(base, 'rev-parse', 'HEAD');
     expect(report.outcome).toBe('needs-human');
     expect(report.reason).toBe('merge conflict');
-    expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+    expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
     expect(await remoteMain(base)).toBe(before);
     const root = target.context.repo.root;
     expect(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH)).toBe(undefined);
@@ -385,7 +385,7 @@ test('a user whose base deletes a file with a non-ASCII name that the branch cha
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('merge conflict');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   const comment = target.comments.at(-1)!;
   expect(comment).toMatch(/no conflict marker.*café\.txt/s);
   expect(comment).not.toMatch(/\\303/);

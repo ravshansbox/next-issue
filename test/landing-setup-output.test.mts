@@ -5,6 +5,7 @@ import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { harness } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
+import { tempDir } from './temp-dir.mts';
 
 test('a worker checks a fixture committed by setup and lands only the issue change despite a rejecting checkout hook', async (t) => {
   const { repo, other } = await clones();
@@ -18,6 +19,7 @@ test('a worker checks a fixture committed by setup and lands only the issue chan
     { mode: 0o755 },
   );
   await git(repo.root, 'config', 'core.hooksPath', hooks);
+  const marker = join(await tempDir(), 'after-merge');
   const target = await harness(t, {
     root: repo.root,
     config: {
@@ -30,12 +32,23 @@ test('a worker checks a fixture committed by setup and lands only the issue chan
         format: 'true',
         typecheck: 'rm fixture.txt',
         lint: 'rm fixture.txt',
-        test: 'test -f fixture.txt',
+        test: `test ! -f ${marker} || test -f fixture.txt`,
       },
     },
   });
   useGit(target, async () => undefined);
-  Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  let setups = 0;
+  Object.assign(target.context.ports, {
+    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+      const result = await PORTS.runSetup(command, cwd, timeoutMs);
+      setups += 1;
+      if (setups > 1) {
+        await writeFile(marker, '');
+      }
+      return result;
+    },
+    runCheck: PORTS.runCheck,
+  });
 
   const report = await target.run();
   const names = await landedNames(other);

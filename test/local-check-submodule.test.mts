@@ -6,6 +6,7 @@ import { clones, commit, git } from './clones.mts';
 import { harness } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
+import { writeFile as writeText } from 'node:fs/promises';
 
 async function repositoryWithSubmodule() {
   const dependency = await tempDir();
@@ -71,6 +72,7 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
   await git(repo.root, 'push', '-q', 'origin', 'main');
   await commit(dependency, 'new-api.txt');
 
+  const marker = join(await tempDir(), 'after-merge');
   const target = await harness(t, {
     root: repo.root,
     config: {
@@ -84,25 +86,37 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
         format: 'true',
         typecheck: 'test -f vendor/generated.conf',
         lint: 'true',
-        test: 'test ! -f implementer.txt || test -f vendor/new-api.txt',
+        test: `test ! -f ${marker} || test ! -f implementer.txt || test -f vendor/new-api.txt`,
       },
     },
   });
   useGit(target, async () => undefined);
-  Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  let setups = 0;
+  Object.assign(target.context.ports, {
+    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+      const result = await PORTS.runSetup(command, cwd, timeoutMs);
+      setups += 1;
+      if (setups > 1) {
+        await writeText(marker, '');
+      }
+      return result;
+    },
+    runCheck: PORTS.runCheck,
+  });
 
   const report = await target.run();
   const names = await landedNames(other);
   expect(await git(other, 'rev-parse', 'origin/main:vendor')).toBe(pinned);
   expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe(
-    'local checks failed: test ! -f implementer.txt || test -f vendor/new-api.txt',
+  expect(report.reason ?? '').toMatch(
+    /^local checks failed: test ! -f .*after-merge.*test ! -f implementer\.txt || test -f vendor\/new-api\.txt$/,
   );
   expect(!names.includes('implementer.txt')).toBeTruthy();
 });
 
 test('a worker discards tracked submodule edits between local checks and hands over when the next check fails', async (t) => {
   const { repo, other } = await repositoryWithSubmodule();
+  const marker = join(await tempDir(), 'after-merge');
   const target = await harness(t, {
     root: repo.root,
     config: {
@@ -112,12 +126,23 @@ test('a worker discards tracked submodule edits between local checks and hands o
         format: 'true',
         typecheck: 'true',
         lint: 'echo updated > vendor/source.txt',
-        test: 'grep -qx updated vendor/source.txt',
+        test: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
       },
     },
   });
   useGit(target, async () => undefined);
-  Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  let setups = 0;
+  Object.assign(target.context.ports, {
+    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+      const result = await PORTS.runSetup(command, cwd, timeoutMs);
+      setups += 1;
+      if (setups > 1) {
+        await writeText(marker, '');
+      }
+      return result;
+    },
+    runCheck: PORTS.runCheck,
+  });
 
   const report = await target.run();
   expect(
@@ -125,11 +150,14 @@ test('a worker discards tracked submodule edits between local checks and hands o
     `Worker incorrectly pushed the change and reported ${report.outcome}`,
   ).toBeTruthy();
   expect(report.outcome).toBe('needs-human');
-  expect(report.reason ?? '').toMatch(/^local checks failed: grep/);
+  expect(report.reason ?? '').toMatch(
+    /^local checks failed: .*grep -qx updated vendor\/source\.txt$/,
+  );
 });
 
 test('a worker discards the reviewer’s tracked submodule edits and hands over when the local check fails', async (t) => {
   const { repo, other } = await repositoryWithSubmodule();
+  const marker = join(await tempDir(), 'after-merge');
   const target = await harness(t, {
     root: repo.root,
     config: {
@@ -139,15 +167,23 @@ test('a worker discards the reviewer’s tracked submodule edits and hands over 
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'grep -qx updated vendor/source.txt',
+        test: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
       },
     },
   });
   useGit(target, async () => undefined);
   const { ports } = target.context;
   const runAgent = ports.runAgent;
+  let setups = 0;
   Object.assign(ports, {
-    runSetup: PORTS.runSetup,
+    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+      const result = await PORTS.runSetup(command, cwd, timeoutMs);
+      setups += 1;
+      if (setups > 1) {
+        await writeText(marker, '');
+      }
+      return result;
+    },
     runCheck: PORTS.runCheck,
     runAgent: async (...args: Parameters<typeof runAgent>) => {
       const [, request] = args;

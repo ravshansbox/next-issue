@@ -42,7 +42,7 @@ test('a user who asks to stop during the implementation gets the run stopped bef
   const target = await harness(t, { pressDuring: 'implementer' });
   const report = await target.run();
   expect(report.outcome).toBe('stopped');
-  expect(roles(target)).toStrictEqual(['implementer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer']);
   expect(target.landed).toStrictEqual([]);
   expect((await target.state())?.phase).toBe('implemented');
   expect(target.labels.at(-1)?.label).toBe('status:in-progress');
@@ -52,7 +52,7 @@ test('a user who asks to stop during the fix of main gets the fix landed first',
   const target = await harness(t, { pressDuring: 'fixer', baseChecks: ['fail', 'pass'] });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect(target.landed).toStrictEqual(['2', '4']);
 });
 
@@ -63,7 +63,7 @@ test('a user who asks to stop during a review round gets the fix and no next rev
   });
   const report = await target.run();
   expect(report.outcome).toBe('stopped');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   expect((await target.state())?.reviewRounds).toBe(1);
   expect(target.labels.at(-1)?.label).toBe('status:in-review');
 });

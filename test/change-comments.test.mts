@@ -69,7 +69,7 @@ test('a user whose fixer commits a fix for failed checks on the base gets a comm
 
 test('a user whose fixer commits a fix for failed local checks gets a comment on the issue with the linked commit and the summary of the fixer', async (t) => {
   const target = await harness(t, {
-    checkCodes: [0, 0, 1],
+    checkCodes: [0, 0, 0, 1],
     fixerText: 'summary: Makes the test pass.\ncommit: fix: make the test pass',
   });
   expect((await target.run()).outcome).toBe('done');

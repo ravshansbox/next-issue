@@ -194,3 +194,25 @@ test('a user whose implementer fails with the error invalid_request still gets t
   expect(target.comments.filter((body) => body.startsWith(HAND_OVER)).length).toBe(1);
   expect((await target.state())?.handedOver).toBe(true);
 });
+
+test('a user whose fixer of a failed test after the implementer fails with an account error gets the check fix given back and the next run fixes the test', async (t) => {
+  const config = { maxCiFixes: 1 };
+  const first = await harness(t, { config, checkCodes: [1] });
+  await failAgent(t, first, { role: 'fixer' });
+  await expect(first.run()).rejects.toThrow(
+    expect.objectContaining({ message: expect.stringMatching(accountError('fixer')) }),
+  );
+  const saved = (await first.state())!;
+  expect(saved.ciFixes).toBe(0);
+  const next = await harness(t, {
+    root: first.context.repo.root,
+    saved,
+    issue: { ...ISSUE, labels: ['status:in-progress'] },
+    config,
+    checkCodes: [1, 0],
+  });
+  const report = await next.run();
+  expect(report.outcome).toBe('done');
+  expect(report.ciFixes).toBe(1);
+  expect(roles(next)).toStrictEqual(['fixer', 'reviewer']);
+});

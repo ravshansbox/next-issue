@@ -6,8 +6,8 @@ test('the worker starts a fix round for a minor finding', async (t) => {
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.reviewRounds).toBe(2);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
-  expect(target.prompts[2]!.prompt).toMatch(/The name is long\./);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(target.prompts[3]!.prompt).toMatch(/The name is long\./);
   expect(target.comments[1]!).toMatch(/Review: changes requested/);
 });
 
@@ -18,7 +18,7 @@ test('the worker leaves a minor finding and approves in the last review round', 
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.closed).toStrictEqual([7]);
   expect(target.comments[1]!).toMatch(/Review: approved/);
   expect(target.comments[1]!).toMatch(/the review budget is spent/);

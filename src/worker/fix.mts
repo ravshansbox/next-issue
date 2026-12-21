@@ -40,7 +40,7 @@ export type Unfixed = {
 
 export type Fix = { committed: true } | Unfixed;
 
-type CommitRole = 'implementer' | 'fixer';
+type CommitRole = 'implementer' | 'fixer' | 'qa';
 
 export type ChangeNote = { agent: string; outcome: string; reply: string };
 
@@ -55,6 +55,7 @@ const FIX_OUTCOMES: Record<FixKind, string> = {
   review: 'fixed review',
   checks: 'fixed checks',
   local: 'fixed local checks',
+  tests: 'fixed tests',
   conflict: 'resolved conflict',
 };
 
@@ -112,7 +113,7 @@ export async function fixRound(
   const committed = await commitWork(job, before, subject, 'fixer', {
     note: fixNote(kind, text),
   });
-  if (kind === 'review' || kind === 'local') {
+  if (kind === 'review' || kind === 'local' || kind === 'tests') {
     job.state.title = title;
   }
   if (!committed) {
@@ -289,10 +290,11 @@ async function hookFix(
     config.logMaxChars,
   );
   log.event('commit.fail', { role, output });
+  const roleName = role === 'qa' ? 'QA' : role;
   const prompt =
     error instanceof FormatError
-      ? formatPrompt(issue, comments, role, error.failure, output, job.reply)
-      : hookPrompt(issue, comments, role, output, job.reply);
+      ? formatPrompt(issue, comments, roleName, error.failure, output, job.reply)
+      : hookPrompt(issue, comments, roleName, output, job.reply);
   const fix = await refundIfCut(job, 'commitFixes', () =>
     log.step('commit-fix', { role, round: state.commitFixes, limit: config.maxCommitFixes }, () =>
       runRole(job, 'fixer', prompt, CODING),

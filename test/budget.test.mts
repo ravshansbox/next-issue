@@ -18,7 +18,7 @@ test('the worker stops before the first check fix when the check budget is zero'
   const target = await harness(t, { config: { maxCiFixes: 0 }, baseChecks: ['fail'] });
   const report = await target.run();
   expect(report.reason).toBe('check budget');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
 });
 
 test('the worker hands the issue to a person once the review budget runs out', async (t) => {
@@ -30,7 +30,7 @@ test('the worker hands the issue to a person once the review budget runs out', a
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('review budget');
   expect(report.reviewRounds).toBe(1);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
 });
 
 test('a reviewer that repeats the findings of an earlier round starts another fix round until the review budget runs out', async (t) => {
@@ -42,5 +42,12 @@ test('a reviewer that repeats the findings of an earlier round starts another fi
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('review budget');
   expect(report.reviewRounds).toBe(2);
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'fixer',
+    'reviewer',
+    'fixer',
+  ]);
 });

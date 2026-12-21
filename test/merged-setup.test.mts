@@ -11,7 +11,10 @@ function commands(setup: string, check: string) {
 
 const COPY_SUMS = 'if [ -f deps.txt ]; then cat deps.txt > sums.txt; fi';
 
-const GREP_CHECKS = commands(COPY_SUMS, 'grep -q left-pad sums.txt');
+const GREP_CHECKS = commands(
+  COPY_SUMS,
+  'if git cat-file -e HEAD:deps.txt 2>/dev/null; then grep -q left-pad sums.txt; fi',
+);
 
 test('a user whose setup before the local checks writes a file that git does not ignore gets every check run on that file and the change landed without it', async (t) => {
   const { repo, other } = await clones();
@@ -63,7 +66,10 @@ test('a user whose run dies during a local check after the setup wrote a file th
   let killed: IssueState | undefined;
   let worktree = '';
   let sitting = '';
-  first.context.ports.runCheck = async (_command, cwd) => {
+  first.context.ports.runCheck = async (command, cwd, timeoutMs, tailChars) => {
+    if (setups < 3) {
+      return PORTS.runCheck(command, cwd, timeoutMs, tailChars);
+    }
     killed = await first.state();
     worktree = cwd;
     sitting = await git(cwd, 'rev-parse', 'HEAD');
@@ -138,7 +144,7 @@ for (const [failing, when] of [
       expect(report.reason).toBe(reason);
       expect(setups).toBe(failing);
       expect(target.mergeAborts).toStrictEqual([]);
-      expect(target.checks).toStrictEqual([]);
+      expect(target.checks).toStrictEqual([{ command: 'npm run test', head: '1' }]);
       expect(target.landed).toStrictEqual([]);
       expect((target.comments.at(-1) ?? '').includes(`${note} ${when}.`)).toBeTruthy();
       expect(roles(target).includes('implementer')).toBeTruthy();

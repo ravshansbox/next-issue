@@ -90,6 +90,7 @@ export type Plan = {
   selfCommit?: 'implementer' | 'fixer';
   fail?: keyof Ports;
   fixerText?: string | string[];
+  qaText?: string | string[];
   implementerText?: string[];
   saved?: IssueState;
   head?: number;
@@ -217,6 +218,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   const formatCodes = [...(plan.formatCodes ?? [])];
   let rejects = plan.pushRejects ?? 0;
   const fixerTexts = Array.isArray(plan.fixerText) ? [...plan.fixerText] : [];
+  const qaTexts = Array.isArray(plan.qaText) ? [...plan.qaText] : [];
   const implementerTexts = [...(plan.implementerText ?? [])];
   const agentFailures = [...(plan.agentFailures ?? [])];
   let head = plan.head ?? Number(plan.saved?.branchHead ?? 0);
@@ -525,6 +527,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         if (next !== undefined) {
           return result(next);
         }
+      }
+      if (request.name === 'qa') {
+        const next = Array.isArray(plan.qaText) ? qaTexts.shift() : plan.qaText;
+        return result(next ?? 'no-tests: no behaviour to test');
       }
       const implementerText = request.name === 'implementer' ? implementerTexts.shift() : undefined;
       return result(implementerText ?? `commit: fix: work on #${issue.number}`);

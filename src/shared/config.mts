@@ -28,6 +28,10 @@ export const TEST_CHANGED_NOTE =
 export type Commands = Record<(typeof COMMAND_NAMES)[number], string> &
   Partial<Record<(typeof OPTIONAL_COMMAND_NAMES)[number], string>>;
 
+export function testCommand(commands: Commands): string {
+  return commands.testChanged ?? commands.test;
+}
+
 export const CLIS = ['pi', 'claude', 'codex'] as const;
 
 export type Cli = (typeof CLIS)[number];

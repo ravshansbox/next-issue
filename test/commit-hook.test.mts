@@ -7,11 +7,11 @@ test('a fixer repairing the implementer’s commit gets the hook output and comm
   const target = await harness(t, { commits: ['oxlint: publicProcedure is never used', true] });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'fixer', 'reviewer']);
-  expect(target.prompts[1]!.prompt).toMatch(
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer', 'reviewer']);
+  expect(target.prompts[2]!.prompt).toMatch(
     /^You are the fixer\. The harness could not commit the implementer’s work/m,
   );
-  expect(target.prompts[1]!.prompt).toMatch(/oxlint: publicProcedure is never used/);
+  expect(target.prompts[2]!.prompt).toMatch(/oxlint: publicProcedure is never used/);
   expect(target.landed.length).toBe(1);
   expect(report.ciFixes).toBe(0);
 });
@@ -24,7 +24,7 @@ test('a fixer repairing a prepare-commit-msg failure gets the hook output and su
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(target.prompts[1]!.prompt).toMatch(/prepare-commit-msg: add a scope to the subject/);
+  expect(target.prompts[2]!.prompt).toMatch(/prepare-commit-msg: add a scope to the subject/);
   expect(target.messages[0]!).toMatch(/^Bad subject \(#7\)$/);
   expect(target.messages[1]!).toMatch(/^fix: count the issues \(#7\)$/);
 });
@@ -72,8 +72,15 @@ test('a fixer whose commit fails in a hook gets the hook output and commits the 
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'fixer', 'reviewer']);
-  expect(target.prompts[3]!.prompt).toMatch(/oxlint: x is never used/);
+  expect(roles(target)).toStrictEqual([
+    'qa',
+    'implementer',
+    'reviewer',
+    'fixer',
+    'fixer',
+    'reviewer',
+  ]);
+  expect(target.prompts[4]!.prompt).toMatch(/oxlint: x is never used/);
 });
 
 test('the worker hands the issue to a person once maxCommitFixes runs out on a commit that keeps failing in a hook', async (t) => {
@@ -84,7 +91,7 @@ test('the worker hands the issue to a person once maxCommitFixes runs out on a c
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason!).toMatch(/lint fails/);
-  expect(roles(target)).toStrictEqual(['implementer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer']);
   expect(target.labels.at(-1)?.label).toBe('status:needs-human');
   expect((await target.state())?.commitFixes).toBe(1);
 });
@@ -96,7 +103,7 @@ test('the worker reports an error without a commit fix when git itself refuses a
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason!).toMatch(/index\.lock exists/);
-  expect(roles(target)).toStrictEqual(['implementer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer']);
   expect((await target.state())?.commitFixes ?? 0).toBe(0);
 });
 

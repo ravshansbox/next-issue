@@ -5,6 +5,7 @@ import type { Issue } from '../shared/github.mts';
 import { ISSUE_SECTIONS, numbered } from './issue-format.mts';
 import type { ReviewRound } from '../shared/state.mts';
 import { fenceFor, joinFilled, keepLastLines, paragraphs } from '../shared/text.mts';
+import { parseNoTests } from './agent-reply.mts';
 
 const README_RULE =
   'Keep each README to what a user needs to start and use the tool. Put edge cases and internal behaviour in other docs.';
@@ -100,7 +101,26 @@ export function implementPrompt(
     DONE_RULE,
     ENGINEERING_RULES,
     'Add or update tests when the repository has a test suite.',
-    'For a behaviour change, write the test first and run it before the change. Then quote its failing output in your final message.',
+    'The QA agent adds the failing tests for a behaviour change before you start. Make them pass without weakening them. If a behaviour change has no test yet, write the test first, run it before the change and quote its failing output in your final message.',
+    COMMIT_RULES,
+  ]);
+}
+
+export function qaPrompt(issue: Issue, comments: string[], reply: string[] = []): string {
+  return paragraphs([
+    'You are the QA agent. Prepare the tests that reproduce the issue below in this worktree before the implementer writes the fix.',
+    issueBlock(issue, comments),
+    replyBlock(reply),
+    '## Rules',
+    'Read the repository conventions first. Keep the change minimal and focused on the issue.',
+    'Write only tests and test fixtures. Do not change production code.',
+    'Add or update the tests that a behaviour change needs, and cover behaviour that a user can observe.',
+    'Give each test a description that names the actor, the action and the observable outcome.',
+    'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
+    'Report only results you have observed.',
+    'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
+    'Run the test command, which is `commands.testChanged` when the config sets it and `commands.test` otherwise, and see the new test fail before you finish. In your final message, name the test you expect to fail and quote its failing output.',
+    'For an issue with no behaviour to test, such as a documentation or config change, make no change and end your final message with one line in the form `no-tests: <reason>`. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);
 }
@@ -184,11 +204,22 @@ export function capDiff(diff: string, maxChars: number): string {
     : `${diff.slice(0, maxChars)}\n... The diff is cut here, after ${maxChars} characters.`;
 }
 
-function reviewScope(earlier: string[]): string {
+function reviewScope(earlier: string[], qaReply: string | undefined): string {
+  const qaRules =
+    qaReply === undefined
+      ? []
+      : parseNoTests(qaReply) === undefined
+        ? [
+            'The QA agent added the tests. Check that the failing run it quoted is from the test it names, and that QA changed only tests and fixtures, not production code.',
+          ]
+        : [
+            'The QA agent replied `no-tests` and made no change. Check that the change has no behaviour to test, and raise a finding when it does.',
+          ];
   return earlier.length === 0
     ? [
         'Check correctness, scope, repository conventions and test cover.',
         'Raise a finding when a behaviour change has no failing run of its test in the reply of the implementer.',
+        ...qaRules,
         'Check that the change updates the documentation when it changes behaviour or adds or removes a feature, and that it removes the tests of a removed feature or behaviour.',
         'Check that each test checks behaviour that a user can observe, and that its description names the actor, the action and the observable outcome.',
         'Check that the change adds no test that checks no behaviour, such as one that matches the text of docs or config.',
@@ -215,18 +246,20 @@ export function reviewPrompt(
   earlier: string[],
   role: 'implementer' | 'fixer',
   reply?: string,
+  qaReply?: string,
 ): string {
   return paragraphs([
     'You are the reviewer. Judge whether the diff solves the issue correctly.',
     issueBlock(issue, comments),
     `## Diff\n${untrusted(diff)}`,
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
+    qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
     '## Rules',
     'Read files and run commands to prove what you say: the tests, the type check or the linter.',
     'The worktree is ready to use. Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     'The harness discards each change that you make, so a change is only lost work.',
     HARNESS_RULES,
-    reviewScope(earlier),
+    reviewScope(earlier, qaReply),
     'Give the file and line, or the command output, that supports each finding. A guess is not a finding.',
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is wrong and where>"}]}.',
@@ -249,7 +282,7 @@ export function donePrompt(issue: Issue, comments: string[], evidence: string): 
   ]);
 }
 
-export type FixKind = 'checks' | 'local' | 'review' | 'conflict';
+export type FixKind = 'checks' | 'local' | 'tests' | 'review' | 'conflict';
 
 const UNRELATED_RULE = [
   'The checks can fail for a reason this change did not cause: a test that is already broken on the base branch, one that exercises code the diff does not touch, or one that fails only under load.',
@@ -280,6 +313,7 @@ const KIND_RULES: Record<FixKind, string> = {
     'A failure in a file that this change added or changed is never unrelated. When the failed logs name such a file, the harness refuses an `unrelated` line and gives you another round.',
   ].join('\n'),
   local: UNRELATED_RULE,
+  tests: UNRELATED_RULE,
   review: [
     DISPUTE_RULE,
     'For a behaviour change, run its test before the change and quote its failing output in your final message.',

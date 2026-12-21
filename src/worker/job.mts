@@ -79,20 +79,22 @@ export class AgentChangedHead extends Error {
 
 export async function runRole(
   job: Run,
-  role: 'implementer' | 'reviewer' | 'fixer',
+  role: 'implementer' | 'reviewer' | 'fixer' | 'qa',
   prompt: string,
   profile: Profile,
 ): Promise<AgentResult> {
   const { context } = job;
   const { config, ports } = context;
-  const writable = role === 'implementer' || role === 'fixer';
+  const writable = role === 'implementer' || role === 'fixer' || role === 'qa';
+  const model =
+    (role === 'qa' ? config.models.implementer : config.models[role]) ?? config.models.default;
   const request = {
     name: role,
     cwd: job.worktree,
     prompt: await withNotes(context, prompt, writable),
     profile,
     cli: job.cli,
-    model: config.models[role] ?? config.models.default,
+    model,
     timeoutMs: minutesToMs(config.agentTimeoutMinutes),
   };
   const took = (await job.slot?.take()) === true;

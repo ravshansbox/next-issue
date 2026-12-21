@@ -32,7 +32,7 @@ test('a user whose fixer disputes with a note longer than a GitHub comment sees 
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   const body = target.comments[2]!;
   expect(body.length <= 65536).toBeTruthy();
   expect(body).toMatch(/^### next-issue · Fixer: no change\n\nyyy/);

@@ -181,15 +181,23 @@ export async function resetHard(cwd: string, target: string): Promise<void> {
   await git(cwd, ['clean', '-fd']);
 }
 
-export async function uncommit(cwd: string, commit: string): Promise<void> {
-  const base = await git(cwd, ['rev-parse', `${commit}^`]);
+export async function uncommit(
+  cwd: string,
+  commit: string,
+  base?: string,
+  remote?: string,
+): Promise<void> {
+  const target =
+    base !== undefined && remote !== undefined
+      ? await git(cwd, ['merge-base', commit, remoteRef(remote, base)])
+      : await git(cwd, ['rev-parse', `${commit}^`]);
   const branch = await currentBranch(cwd);
   const head = await revision(cwd);
   await git(cwd, ['update-ref', '--no-deref', 'HEAD', head]);
   if (branch !== undefined) {
     await git(cwd, ['update-ref', `refs/heads/${branch}`, commit]);
   }
-  await git(cwd, ['reset', '--mixed', base]);
+  await git(cwd, ['reset', '--mixed', target]);
 }
 
 export async function setAside(
@@ -234,8 +242,14 @@ export async function latestSubject(
   cwd: string,
   base: string,
   remote: string,
+  head = 'HEAD',
 ): Promise<string | undefined> {
-  const subject = await git(cwd, ['log', '-1', '--format=%s', `${remoteRef(remote, base)}..HEAD`]);
+  const subject = await git(cwd, [
+    'log',
+    '-1',
+    '--format=%s',
+    `${remoteRef(remote, base)}..${head}`,
+  ]);
   return subject === '' ? undefined : subject;
 }
 

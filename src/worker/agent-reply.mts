@@ -1,4 +1,4 @@
-const MARKER = /^(commit|summary|unrelated|resolved|done|question):[^\S\r\n]*(.*)$/i;
+const MARKER = /^(commit|summary|unrelated|resolved|done|question|no-tests):[^\S\r\n]*(.*)$/i;
 
 const FILED_ISSUE = /^issue:[^\S\r\n]*(\S+)[^\S\r\n]*$/;
 
@@ -71,6 +71,10 @@ export function parseResolved(text: string): string | undefined {
 
 export function parseDone(text: string): string | undefined {
   return parseTagged(linesOutsideFences(text), 'done');
+}
+
+export function parseNoTests(text: string): string | undefined {
+  return parseTagged(linesOutsideFences(text), 'no-tests');
 }
 
 export function parseSummary(text: string): string | undefined {

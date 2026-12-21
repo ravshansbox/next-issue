@@ -418,7 +418,7 @@ function unavailableEvents(target: Harness): unknown[][] {
 
 test('a user of a watching run whose implementer fails with the account error rate_limit sees the run write agent.unavailable and wait 1 minute with no hand-over, then resume the issue at the implementer', async (t) => {
   const run = await startWatch(t, WATCHING, {
-    plan: { agentFailures: [unavailable('implementer')] },
+    plan: { agentFailures: [undefined, unavailable('implementer')] },
     issues: async () => [ISSUE],
   });
   const { target } = run;
@@ -440,7 +440,7 @@ test('a user of a watching run whose implementer fails with the account error ra
   expect(target.deleted).toStrictEqual([]);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  expect(roles(target)).toStrictEqual(['implementer', 'implementer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'implementer', 'reviewer']);
   expect(target.closed).toStrictEqual([7]);
   assertNoHandOver(target);
 });
@@ -449,7 +449,7 @@ test('a user of a watching run whose reviewer fails with the account error overl
   const run = await startWatch(t, WATCHING, {
     plan: {
       config: { maxReviewRounds: 1 },
-      agentFailures: [undefined, unavailable('reviewer', 'overloaded')],
+      agentFailures: [undefined, undefined, unavailable('reviewer', 'overloaded')],
     },
     issues: async () => [ISSUE],
   });
@@ -461,7 +461,7 @@ test('a user of a watching run whose reviewer fails with the account error overl
   expect(state.reviewRounds).toBe(0);
   run.elapse();
   await until(() => run.sleeps.length === 2, 'the second wait');
-  expect(roles(target)).toStrictEqual(['implementer', 'reviewer', 'reviewer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'reviewer']);
   expect(target.closed).toStrictEqual([7]);
   assertNoHandOver(target);
 });
@@ -470,6 +470,7 @@ test('a user of a watching run whose agent keeps failing with rate_limit sees th
   const run = await startWatch(t, WATCHING, {
     plan: {
       agentFailures: [
+        undefined,
         ...Array.from({ length: 6 }, () => unavailable('implementer')),
         undefined,
         unavailable('reviewer'),
@@ -490,7 +491,7 @@ test('a user of a watching run whose agent keeps failing with rate_limit sees th
 test('a worker client whose run does not watch and whose implementer fails with rate_limit sees the run end with that error and no wait', async (t) => {
   const run = await startWatch(t, parseArgs(['start', '--watch', 'off']), {
     watching: onOff(false),
-    plan: { agentFailures: [unavailable('implementer')] },
+    plan: { agentFailures: [undefined, unavailable('implementer')] },
     issues: async () => [ISSUE],
   });
   await until(run.ended, 'the run end');
@@ -505,7 +506,7 @@ test('a worker client who turns watching off during the wait after a rate_limit 
   const watching = onOff(true);
   const run = await startWatch(t, WATCHING, {
     watching,
-    plan: { agentFailures: [unavailable('implementer')] },
+    plan: { agentFailures: [undefined, unavailable('implementer')] },
     issues: async () => [ISSUE],
   });
   await until(() => run.sleeps.length === 1, 'the first wait');
@@ -518,7 +519,7 @@ test('a worker client who turns watching off during the wait after a rate_limit 
 
 test('a user who stops a watching run during the wait after a rate_limit failure sees the run end at once with no error, and the issue keep its state file', async (t) => {
   const run = await startWatch(t, WATCHING, {
-    plan: { agentFailures: [unavailable('implementer')] },
+    plan: { agentFailures: [undefined, unavailable('implementer')] },
     issues: async () => [ISSUE],
   });
   await until(() => run.sleeps.length === 1, 'the first wait');
@@ -531,7 +532,9 @@ test('a user who stops a watching run during the wait after a rate_limit failure
 
 test('a user of a watching run whose implementer fails with the account error billing_error sees the run end with that error and no wait', async (t) => {
   const run = await startWatch(t, WATCHING, {
-    plan: { agentFailures: [new AccountError('implementer', 'billing_error', 'No credit.')] },
+    plan: {
+      agentFailures: [undefined, new AccountError('implementer', 'billing_error', 'No credit.')],
+    },
     issues: async () => [ISSUE],
   });
   await until(run.ended, 'the run end');

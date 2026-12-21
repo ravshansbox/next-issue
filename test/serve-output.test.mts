@@ -7,7 +7,7 @@ import type { Fields } from '../src/shared/render.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
 import { runRepo } from '../src/worker/run.mts';
 import { startWorker } from '../src/worker/serve.mts';
-import { fakeClaude, fakeClaudeForPi, type Step } from './fake-claude.mts';
+import { fakeClaude, fakeClaudeForPi, type Step, text } from './fake-claude.mts';
 import { installGh } from './fake-gh.mts';
 import { COMMANDS, serveBase } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -171,7 +171,10 @@ function useAgentApi(
 }
 
 test('a client of a run whose implementer fails with the account error billing_error gets exit code 1 and an error that names the role and the error value, also in the worker log and in the run.fail event', async (t) => {
-  await useClaude(t, [{ error: 'Your credit balance is too low to access the Anthropic API.' }]);
+  await useClaude(t, [
+    text('no-tests: no behaviour to test'),
+    { error: 'Your credit balance is too low to access the Anthropic API.' },
+  ]);
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   const written: string[] = [];
   vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
@@ -303,7 +306,10 @@ test('a client whose run is about to claim an issue while npm cannot be reached 
 });
 
 test('a client that starts a run with --cli pi while the config says claude gets the implementer run with pi and its failed message as a plain agent failure with exit code 1', async (t) => {
-  useAgentApi(t, await fakeClaudeForPi([{ error: 'pi says no' }]));
+  useAgentApi(
+    t,
+    await fakeClaudeForPi([text('no-tests: no behaviour to test'), { error: 'pi says no' }]),
+  );
   const { root, client } = await repoWorker(t, CLAIMING_GH);
   await writeFile(
     join(root, '.next-issue', 'config.json'),

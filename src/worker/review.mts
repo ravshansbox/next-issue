@@ -130,6 +130,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
           earlier,
           state.fixerReply === undefined ? 'implementer' : 'fixer',
           state.fixerReply ?? state.implementerReply,
+          state.qaReply,
         ),
         REVIEWING,
       ),
