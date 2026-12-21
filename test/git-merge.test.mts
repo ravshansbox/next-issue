@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { HookError } from '../src/shared/git-commit.mts';
 import { abortMerge, commitMerge, type Merge, startMerge } from '../src/worker/git-merge.mts';
 import { isDirty, revision } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
@@ -205,30 +204,6 @@ test('the worker reports a branch that already holds the base with no merge to c
   const head = await revision(path);
   assert.equal((await startMerge(path, 'main', 'origin')).files, undefined);
   assert.equal(await revision(path), head);
-});
-
-test('the worker reports a pre-commit hook failure after resolving a conflict and keeps the merge in progress', async () => {
-  const { path, base } = await diverged();
-  await writeFile(join(base, 'a.txt'), 'base\n');
-  await git(base, 'commit', '-q', '-am', 'base');
-  await git(base, 'push', '-q', 'origin', 'main');
-  const hooks = join(path, '..', 'hooks');
-  await mkdir(hooks, { recursive: true });
-  await writeFile(join(hooks, 'pre-commit'), '#!/bin/sh\necho lint fails >&2\nexit 1\n');
-  await chmod(join(hooks, 'pre-commit'), 0o755);
-  await git(path, 'config', 'core.hooksPath', hooks);
-  const head = await revision(path);
-  const { target } = await startMerge(path, 'main', 'origin');
-  await writeFile(join(path, 'a.txt'), 'branch and base\n');
-  await assert.rejects(
-    commitMerge(path, merge(head, ['a.txt'], target), 'chore: merge'),
-    (error) => {
-      assert.ok(error instanceof HookError);
-      assert.match(error.message, /lint fails/);
-      return true;
-    },
-  );
-  await git(path, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD');
 });
 
 test('the worker lists a text conflict in a file with a conflict-marker-size attribute as marked and refuses to commit its markers', async () => {

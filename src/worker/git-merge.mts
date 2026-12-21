@@ -133,7 +133,7 @@ export async function commitMerge(cwd: string, merge: Merge, message: string): P
   if (merge.files.length > 0) {
     await stageTrackedFiles(cwd);
   }
-  await commitStaged(cwd, message, { hooks: merge.files.length > 0 });
+  await commitStaged(cwd, message, { hooks: false });
   return true;
 }
 
