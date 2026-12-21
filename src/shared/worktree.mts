@@ -8,6 +8,7 @@ import {
   currentBranch,
   fetchBase,
   git,
+  gitFetch,
   isAncestor,
   oneFetchAtATime,
   remoteRef,
@@ -241,5 +242,109 @@ function worktreeLine(lines: string[]): string | undefined {
 }
 
 export async function removeWorktree(repo: Repo, path: string): Promise<boolean> {
-  return succeeds(repo.root, ['worktree', 'remove', path]);
+  if (await succeeds(repo.root, ['worktree', 'remove', path])) {
+    return true;
+  }
+  try {
+    return await removeCleanWorktreeWithSubmodules(repo, path);
+  } catch {
+    return false;
+  }
+}
+
+async function removeCleanWorktreeWithSubmodules(repo: Repo, path: string): Promise<boolean> {
+  const submodules = await initialisedSubmodules(path);
+  if (submodules.length === 0) {
+    return false;
+  }
+  if (!(await isClean(path))) {
+    return false;
+  }
+  for (const submodule of submodules) {
+    const location = join(path, submodule);
+    if (!(await isClean(location)) || !(await isPublished(location))) {
+      return false;
+    }
+  }
+  return succeeds(repo.root, ['worktree', 'remove', '--force', path]);
+}
+
+async function initialisedSubmodules(path: string): Promise<string[]> {
+  const status = await git(path, ['submodule', 'status', '--recursive']);
+  const paths: string[] = [];
+  for (const line of status.split('\n')) {
+    if (line === '' || line.startsWith('-')) {
+      continue;
+    }
+    const match = /^[ +U]?[0-9a-f]+ (.+)$/.exec(line);
+    if (match === null) {
+      continue;
+    }
+    const name = match[1]!;
+    const description = name.endsWith(')') ? name.lastIndexOf(' (') : -1;
+    paths.push(description === -1 ? name : name.slice(0, description));
+  }
+  return paths;
+}
+
+async function isClean(path: string): Promise<boolean> {
+  return (await git(path, ['status', '--porcelain', '--ignore-submodules=none'])) === '';
+}
+
+async function isPublished(path: string): Promise<boolean> {
+  const remotes = (await git(path, ['remote'])).split('\n').filter(Boolean);
+  const remoteRefs: string[] = [];
+  for (const remote of remotes) {
+    try {
+      await gitFetch(path, [
+        '--quiet',
+        '--prune',
+        remote,
+        `+refs/heads/*:refs/remotes/${remote}/*`,
+      ]);
+    } catch {
+      continue;
+    }
+    const refs = await git(path, [
+      'for-each-ref',
+      '--format=%(objectname)',
+      `refs/remotes/${remote}`,
+    ]);
+    remoteRefs.push(...refs.split('\n').filter(Boolean));
+  }
+  if (remoteRefs.length === 0) {
+    return false;
+  }
+  for (const commit of await localCommits(path)) {
+    if (!(await contained(path, commit, remoteRefs))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function localCommits(path: string): Promise<string[]> {
+  const refs = await git(path, ['for-each-ref', '--format=%(refname)']);
+  const names = [
+    'HEAD',
+    ...refs.split('\n').filter((name) => name !== '' && !name.startsWith('refs/remotes/')),
+  ];
+  const commits = new Set<string>();
+  for (const name of names) {
+    try {
+      commits.add(await git(path, ['rev-parse', '--verify', `--quiet`, `${name}^{commit}`]));
+    } catch {
+      continue;
+    }
+  }
+  return [...commits];
+}
+
+async function contained(path: string, commit: string, remoteRefs: string[]): Promise<boolean> {
+  for (const remoteRef of remoteRefs) {
+    if (await isAncestor(path, commit, remoteRef)) {
+      return true;
+    }
+  }
+  return false;
 }

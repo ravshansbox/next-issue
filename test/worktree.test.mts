@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { appendFile, chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { branchName, isDirty, revision } from '../src/shared/git.mts';
-import { pushBranch } from '../src/worker/git-land.mts';
+import { branchName, deleteBranch, isDirty, revision } from '../src/shared/git.mts';
+import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
 import { startMerge } from '../src/worker/git-merge.mts';
 import { huntWorktree } from '../src/worker/hunt.mts';
 import {
@@ -14,6 +14,107 @@ import {
   removeWorktree,
 } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
+import { harness } from './harness.mts';
+import { useGit } from './real-git.mts';
+import { tempDir } from './temp-dir.mts';
+
+test('the worker removes a clean issue worktree after setup initialises its submodule', async () => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'dependency.txt');
+  const { repo, other } = await clones();
+  await git(other, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
+  await git(other, 'commit', '-qm', 'Add dependency');
+  await git(other, 'push', '-q', 'origin', 'main');
+
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await git(path, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
+  assert.equal(await git(path, 'status', '--porcelain', '--ignore-submodules=none'), '');
+  assert.deepEqual(
+    { removed: await removeWorktree(repo, path), exists: existsSync(path) },
+    { removed: true, exists: false },
+  );
+});
+
+async function submoduleWorktree() {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'dependency.txt');
+  const { repo, other } = await clones();
+  await git(other, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
+  await git(other, 'commit', '-qm', 'Add dependency');
+  await git(other, 'push', '-q', 'origin', 'main');
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await git(path, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
+  return { dependency, repo, other, path };
+}
+
+test('the worker keeps a worktree whose initialised submodule has uncommitted changes', async () => {
+  const { repo, path } = await submoduleWorktree();
+  const unsaved = join(path, 'vendor', 'unsaved.txt');
+  await writeFile(unsaved, 'unsaved\n');
+  assert.equal(await removeWorktree(repo, path), false);
+  assert.equal(existsSync(path), true);
+  assert.equal(await readFile(unsaved, 'utf8'), 'unsaved\n');
+});
+
+test('the worker keeps a worktree whose initialised submodule has a commit that is only local', async () => {
+  const { repo, path } = await submoduleWorktree();
+  const vendor = join(path, 'vendor');
+  await writeFile(join(vendor, 'local.txt'), 'local\n');
+  await git(vendor, 'add', 'local.txt');
+  await git(vendor, 'commit', '-qm', 'local commit');
+  await git(path, 'add', 'vendor');
+  await git(path, 'commit', '-qm', 'record submodule');
+  assert.equal(await git(path, 'status', '--porcelain', '--ignore-submodules=none'), '');
+  assert.equal(await removeWorktree(repo, path), false);
+  assert.equal(existsSync(path), true);
+  assert.equal(await readFile(join(vendor, 'local.txt'), 'utf8'), 'local\n');
+});
+
+test('the worker keeps a worktree whose initialised submodule commit looks published only from a stale tracking ref', async () => {
+  const { repo, path } = await submoduleWorktree();
+  const vendor = join(path, 'vendor');
+  await writeFile(join(vendor, 'local.txt'), 'local\n');
+  await git(vendor, 'add', 'local.txt');
+  await git(vendor, 'commit', '-qm', 'local commit');
+  await git(path, 'add', 'vendor');
+  await git(path, 'commit', '-qm', 'record submodule');
+  await git(
+    vendor,
+    'update-ref',
+    'refs/remotes/origin/main',
+    await git(vendor, 'rev-parse', 'HEAD'),
+  );
+  assert.equal(await removeWorktree(repo, path), false);
+  assert.equal(existsSync(path), true);
+  assert.equal(await readFile(join(vendor, 'local.txt'), 'utf8'), 'local\n');
+});
+
+test('a user whose issue lands after setup initialises a clean submodule gets the issue worktree and local branch removed', async (t) => {
+  const { repo } = await submoduleWorktree();
+  const target = await harness(t, { root: repo.root });
+  useGit(target, async () => undefined);
+  target.context.ports.deleteBranch = deleteBranch;
+  target.context.ports.deleteRemoteBranch = deleteRemoteBranch;
+  target.context.ports.runSetup = async () => {
+    await git(
+      join(repo.root, '.worktrees', 'next-issue-7'),
+      '-c',
+      'protocol.file.allow=always',
+      'submodule',
+      'update',
+      '--init',
+    );
+    return { code: 0, stderr: '' };
+  };
+
+  const report = await target.run();
+
+  assert.equal(report.outcome, 'done');
+  assert.equal(existsSync(join(repo.root, '.worktrees', 'next-issue-7')), false);
+  assert.equal(await git(repo.root, 'branch', '--list', '7'), '');
+});
 
 test('the worker takes a branch that exists only on the remote for the worktree', async () => {
   const { repo, other } = await clones();
