@@ -208,9 +208,6 @@ function rerunnable(entry: BaseRun): boolean {
 }
 
 function baseState(runs: BaseRun[], external: Check[]): CheckState {
-  if (runs.some(rerunnable)) {
-    return 'fail';
-  }
   const checks = [...runs, ...external];
   if (!checks.every((entry) => entry.status === 'completed')) {
     return 'pending';

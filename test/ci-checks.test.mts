@@ -194,17 +194,6 @@ test('the worker reports the checks cancelled when the CI run on the commit was 
   );
 });
 
-test('the worker fails the checks as soon as one run on the commit fails', async (t) => {
-  const dir = await fakeRunsGh(t, [
-    { databaseId: 1, name: 'CI', status: 'completed', conclusion: 'failure' },
-    { databaseId: 2, name: 'Deploy', status: 'in_progress', conclusion: '' },
-  ]);
-  assert.equal(
-    await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
-    'fail',
-  );
-});
-
 test('the worker fails the checks when a workflow run on the commit ends waiting for someone to approve it', async (t) => {
   const dir = await fakeRunsGh(t, [
     {
@@ -986,12 +975,30 @@ const FAILED_E2E = {
 };
 const QUEUED_E2E = { ...RUNNING_E2E, status: 'queued', attempt: 2 };
 
+test('a user without rerun permission gets the remaining workflow results before the fixer runs', async (t) => {
+  const { target, dir } = await rerunHarness(t, {
+    before: [
+      [FAILED_CI, RUNNING_E2E],
+      [FAILED_CI, RUNNING_E2E],
+    ],
+    runs: [FAILED_CI, FAILED_E2E],
+    refuse: { 1: 'HTTP 403: Resource not accessible by personal access token' },
+    after: [[FAILED_CI, FAILED_E2E]],
+  });
+  await target.run();
+  const fixer = target.prompts.find((entry) => entry.role === 'fixer');
+  assert.ok(fixer);
+  assert.match(fixer.prompt, /boom in 1/);
+  assert.match(fixer.prompt, /boom in 2/);
+  assert.ok(Number(await readFile(join(dir, 'before-reads'), 'utf8')) > 2);
+});
+
 test(
   'a user whose second workflow run on main fails only after the rerun of the first started gets the second rerun too and the fixer only once both reruns end',
   { timeout: 60_000 },
   async (t) => {
     const { target, dir, fixerReads } = await rerunHarness(t, {
-      runs: [FAILED_CI, RUNNING_E2E],
+      runs: [FAILED_CI],
       after: [
         [QUEUED_CI, RUNNING_E2E],
         [QUEUED_CI, FAILED_E2E],
@@ -1033,7 +1040,7 @@ test(
   async (t) => {
     const REFAILED_CI = { ...FAILED_CI, attempt: 2 };
     const { target, dir, fixerReads } = await rerunHarness(t, {
-      runs: [FAILED_CI, RUNNING_E2E],
+      runs: [FAILED_CI],
       after: [
         [QUEUED_CI, RUNNING_E2E],
         [QUEUED_CI, RUNNING_E2E],
