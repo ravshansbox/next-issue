@@ -138,7 +138,8 @@ type Unavailable = { issue: number; failure: AccountError };
 
 async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResult> {
   const reports: IssueReport[] = [];
-  let step = 0;
+  let passStep = 0;
+  let accountStep = 0;
   let callsAtLastFailure: number | undefined;
   const watching = (): boolean => watch.watching?.on() ?? true;
   for (;;) {
@@ -172,7 +173,7 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
     if (handled(pass.reports) > 0) {
       await watch.passEnd(pass.reports);
       if (!crashed) {
-        step = 0;
+        passStep = 0;
       }
     }
     if (pass.error !== undefined) {
@@ -183,7 +184,7 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
     }
     const calls = watch.agentCalls();
     if (calls !== callsAtLastFailure) {
-      step = 0;
+      accountStep = 0;
       callsAtLastFailure = calls;
     }
     if (crashed) {
@@ -197,8 +198,12 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
     if (watch.stop() || !watching()) {
       return ended();
     }
-    const minutes = backOffMinutes(step);
-    step += 1;
+    const minutes = backOffMinutes(crashed ? accountStep : passStep);
+    if (crashed) {
+      accountStep += 1;
+    } else {
+      passStep += 1;
+    }
     const woken = AbortSignal.any(
       [watch.watching?.changed(), watch.lookNow?.()].filter(
         (signal): signal is AbortSignal => signal !== undefined,
@@ -208,7 +213,8 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
       if (!woken.aborted || watch.stop() || !watching()) {
         return ended();
       }
-      step = 0;
+      passStep = 0;
+      accountStep = 0;
     }
   }
 }
