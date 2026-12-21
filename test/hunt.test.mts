@@ -63,6 +63,9 @@ test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file 
   await hunt(target.context, 1);
   const prompt = target.prompts[0]!.prompt;
   assert.match(prompt, /File only a finding that a user hits in normal use\./);
+  assert.match(prompt, /Start with a task a user performs through a supported interface/);
+  assert.match(prompt, /Skip failures that require a test to force an internal state/);
+  assert.match(prompt, /If you cannot show a realistic path to user impact, file nothing/);
   assert.match(
     prompt,
     /Leave out a finding that needs an unusual mix of signals, timings, stops or failures\./,

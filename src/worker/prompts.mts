@@ -332,9 +332,10 @@ export function history(rounds: ReviewRound[]): string[] {
 }
 
 const HUNT_DEFAULT = [
-  'Read the whole repository and look for bugs: wrong results, unhandled errors, races, security holes and documentation that contradicts the code.',
-  'A finding is a bug that a failing test reproduces. A guess is not a finding.',
-  'File only a finding that a user hits in normal use. Name the steps of that use and what goes wrong for the user. Leave out a finding that needs an unusual mix of signals, timings, stops or failures.',
+  'Start with a task a user performs through a supported interface. Trace the steps through the code with realistic inputs and settings.',
+  'Show how those steps reach the failure that the test reproduces. Skip failures that require a test to force an internal state the user cannot reach.',
+  'File only a finding that a user hits in normal use. In the issue, give the steps, the expected result and the actual effect on the user. Leave out a finding that needs an unusual mix of signals, timings, stops or failures.',
+  'If you cannot show a realistic path to user impact, file nothing. Do not broaden the search to speculative edge cases to fill the issue limit.',
   'When the bug is in code that was added to fix an earlier issue, propose to remove or simplify that code instead of adding another guard, and name the earlier issue.',
 ].join('\n');
 
