@@ -8,11 +8,12 @@ import { keepTail } from '../shared/text.mts';
 import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function setUp(job: Run): Promise<Round> {
+  const saved = await job.context.ports.revision(job.worktree);
   const setup = await runSetup(job);
   if (succeeded(setup)) {
     return ROUND_CONTINUE;
   }
-  return setupFailed(job, setup, unsettledBase(job));
+  return failSetup(job, setup, saved, unsettledBase(job));
 }
 
 export async function setUpMergedBase(
@@ -24,8 +25,18 @@ export async function setUpMergedBase(
   if (succeeded(setup)) {
     return undefined;
   }
+  return failSetup(job, setup, saved, '', ` ${when}`);
+}
+
+async function failSetup(
+  job: Run,
+  setup: SetupResult,
+  saved: string,
+  unsettled: string,
+  when = '',
+): Promise<Finished> {
   await job.context.ports.discardChanges(job.worktree, saved, job.branch);
-  return setupFailed(job, setup, '', ` ${when}`);
+  return setupFailed(job, setup, unsettled, when);
 }
 
 async function runSetup(job: Run): Promise<SetupResult> {
