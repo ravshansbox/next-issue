@@ -193,10 +193,14 @@ export function statusText(
 
 export function runLines(progress: Progress): string[] {
   const hunting = onOffText(progress.hunting);
+  let state: string = progress.status;
+  if (progress.status === 'stopping') {
+    state = progress.upgrade === undefined ? 'stop scheduled' : 'upgrade scheduled';
+  }
   const lines = [
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
-    `state: ${progress.status === 'stopping' ? 'stop scheduled' : progress.status}`,
+    `state: ${state}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,
     ...(progress.huntSeverity === undefined ? [] : [`hunt severity: ${progress.huntSeverity}`]),
