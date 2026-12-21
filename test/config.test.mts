@@ -63,6 +63,20 @@ test('a user who sets the five commands gets each as written', async () => {
   assert.deepEqual((await parse({ commands })).commands, commands);
 });
 
+test('a user who sets commands.testChanged gets it as written, and a user who does not set it gets only the required commands', async () => {
+  const commands = {
+    setup: 'true',
+    format: 'prettier --write .',
+    typecheck: 'tsc --noEmit',
+    lint: 'oxlint',
+    test: 'vitest run',
+    testChanged: 'vitest --changed',
+  };
+  assert.deepEqual((await parse({ commands })).commands, commands);
+  const without = await parse({});
+  assert.equal('testChanged' in without.commands, false);
+});
+
 test('a user whose commands hold an unknown key, an empty command or are not an object gets an error that names it', async () => {
   await assert.rejects(
     parse({ commands: { ...COMMANDS, build: 'make' } }),
@@ -71,6 +85,10 @@ test('a user whose commands hold an unknown key, an empty command or are not an 
   await assert.rejects(
     parse({ commands: { ...COMMANDS, lint: '' } }),
     /commands\.lint must be text that is not empty/,
+  );
+  await assert.rejects(
+    parse({ commands: { ...COMMANDS, testChanged: '' } }),
+    /commands\.testChanged must be text that is not empty/,
   );
   await assert.rejects(parse({ commands: ['true'] }), /commands must be an object/);
 });
@@ -413,6 +431,30 @@ test('a user who gets huntSeverity sees medium by default, and after setting it 
   await setConfigValue(dir, 'huntSeverity', { kind: 'value', value: 'high' });
   assert.equal(await configValueText(dir, 'huntSeverity'), 'high\n');
   assert.deepEqual(await fileOf(dir), { ...SET_FILE, huntSeverity: 'high' });
+});
+
+test('a user who gets commands.testChanged when it is absent gets an error that it is not set', async () => {
+  await assert.rejects(
+    configValueText(await setRoot(), 'commands.testChanged'),
+    /`commands\.testChanged` is not set and has no default/,
+  );
+});
+
+test('a user who gets commands.testChanged when the file sets it sees its value', async () => {
+  const dir = await root(
+    JSON.stringify({ ...SET_FILE, commands: { ...COMMANDS, testChanged: 'vitest --changed' } }),
+  );
+  assert.equal(await configValueText(dir, 'commands.testChanged'), 'vitest --changed\n');
+});
+
+test('a user who sets commands.testChanged writes it, and getting it afterwards returns it', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'commands.testChanged', { kind: 'value', value: 'vitest --changed' });
+  assert.deepEqual(await fileOf(dir), {
+    ...SET_FILE,
+    commands: { ...COMMANDS, testChanged: 'vitest --changed' },
+  });
+  assert.equal(await configValueText(dir, 'commands.testChanged'), 'vitest --changed\n');
 });
 
 test('a user who gets no key sees the whole config with the defaults filled in', async () => {

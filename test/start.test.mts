@@ -17,7 +17,7 @@ import { packageVersion } from '../src/shared/version.mts';
 import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
-import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
+import { COMMANDS, repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
 
@@ -100,7 +100,11 @@ async function fakeWorker(
 function withoutSetupNotes(text: string): string {
   return text
     .replace(/^added .* to .*\/info\/exclude\n/gm, '')
-    .replace(/^wrote .*\/\.(claude|agents)\/skills\/.*\n/gm, '');
+    .replace(/^wrote .*\/\.(claude|agents)\/skills\/.*\n/gm, '')
+    .replace(
+      /^commands\.testChanged is not set; falling back to commands\.test \(the full test suite\)\n/gm,
+      '',
+    );
 }
 
 const STARTED =
@@ -119,6 +123,36 @@ test('a user who runs start sees one line that the run started naming logs and s
   await observer.next((value) => value.type === 'output' && value.text === 'after start\n');
   assert.equal(fake.calls.length, 1);
   assert.equal(fake.controls().interrupts.afterIssue(), false);
+  fake.finish();
+});
+
+test('a user who runs start without commands.testChanged sees one note that the harness falls back to commands.test', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, []);
+  assert.equal(await started.exited, 0, started.stderr());
+  const notes = started
+    .stderr()
+    .split('\n')
+    .filter((line) => line.includes('testChanged'));
+  assert.deepEqual(notes, [
+    'commands.testChanged is not set; falling back to commands.test (the full test suite)',
+  ]);
+  fake.finish();
+});
+
+test('a user who runs start with commands.testChanged sees no fallback note', async (t) => {
+  const root = await repository(ORIGIN);
+  await writeConfig(root, {
+    commands: { ...COMMANDS, testChanged: 'vitest --changed' },
+  });
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const started = startCommand(t, root, []);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.doesNotMatch(withoutSetupNotes(started.stderr()), /testChanged/);
+  assert.equal(withoutSetupNotes(started.stderr()), STARTED);
   fake.finish();
 });
 

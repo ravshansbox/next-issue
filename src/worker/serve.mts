@@ -230,8 +230,20 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   };
   const startSocketCheck = (): void => {
     let watcher: fs.FSWatcher | undefined;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const checkEvent = (): void => {
+      checkOwnership();
+      if (closing || lostOwnership) {
+        return;
+      }
+      settle ??= setTimeout(() => {
+        settle = undefined;
+        checkOwnership();
+      }, 250);
+      settle.unref();
+    };
     try {
-      watcher = fs.watch(dirname(options.socketPath), () => checkOwnership());
+      watcher = fs.watch(dirname(options.socketPath), checkEvent);
       watcher.on('error', () => {
         watcher?.close();
         watcher = undefined;
@@ -243,6 +255,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     const timer = setInterval(checkOwnership, options.socketCheckMs ?? SOCKET_CHECK_MS);
     timer.unref();
     stopSocketCheck = () => {
+      clearTimeout(settle);
+      settle = undefined;
       watcher?.close();
       watcher = undefined;
       clearInterval(timer);
@@ -613,7 +627,9 @@ export async function serve(
     killChildren();
     try {
       worker.release();
-    } catch {}
+    } catch (releaseError) {
+      process.stderr.write(`${message(releaseError)}\n`);
+    }
     process.exit(1);
   };
   process.on('uncaughtException', crash);

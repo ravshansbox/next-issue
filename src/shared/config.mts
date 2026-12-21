@@ -18,7 +18,15 @@ export const CHECKS = ['typecheck', 'lint', 'test'] as const;
 
 export const COMMAND_NAMES = ['setup', 'format', ...CHECKS] as const;
 
-export type Commands = Record<(typeof COMMAND_NAMES)[number], string>;
+export const OPTIONAL_COMMAND_NAMES = ['testChanged'] as const;
+
+const CONFIG_COMMAND_NAMES = [...COMMAND_NAMES, ...OPTIONAL_COMMAND_NAMES] as const;
+
+export const TEST_CHANGED_NOTE =
+  'commands.testChanged is not set; falling back to commands.test (the full test suite)';
+
+export type Commands = Record<(typeof COMMAND_NAMES)[number], string> &
+  Partial<Record<(typeof OPTIONAL_COMMAND_NAMES)[number], string>>;
 
 export const CLIS = ['pi', 'claude', 'codex'] as const;
 
@@ -175,8 +183,11 @@ export async function setCommands(path: string, commands: Commands): Promise<voi
   await writeJson(path, { ...file, commands });
 }
 
-function readJson(raw: string): unknown {
-  return parseJson(raw, (error) => `${CONFIG_FILE} is not valid JSON: ${message(error)}`);
+function readJson(raw: string): Record<string, unknown> {
+  return record(
+    parseJson(raw, (error) => `${CONFIG_FILE} is not valid JSON: ${message(error)}`),
+    'the file',
+  );
 }
 
 export async function moveOldConfig(root: string): Promise<string | undefined> {
@@ -261,7 +272,7 @@ export function parseConfig(value: unknown): Config {
 
 function parseCommands(value: unknown): Commands {
   const commands = value === undefined ? {} : record(value, 'commands');
-  rejectUnknown(commands, COMMAND_NAMES, 'command');
+  rejectUnknown(commands, CONFIG_COMMAND_NAMES, 'command');
   const missing = COMMAND_NAMES.filter((name) => commands[name] === undefined);
   if (missing.length > 0) {
     throw new Error(
@@ -269,7 +280,9 @@ function parseCommands(value: unknown): Commands {
     );
   }
   return Object.fromEntries(
-    COMMAND_NAMES.map((name) => [name, text(commands[name], `commands.${name}`, false)]),
+    CONFIG_COMMAND_NAMES.flatMap((name) =>
+      commands[name] === undefined ? [] : [[name, text(commands[name], `commands.${name}`, false)]],
+    ),
   ) as Commands;
 }
 
@@ -353,7 +366,7 @@ export type ConfigChange =
   | { kind: 'remove'; value: string };
 
 const GROUPS: Record<string, readonly string[]> = {
-  commands: COMMAND_NAMES,
+  commands: CONFIG_COMMAND_NAMES,
   labels: LABEL_NAMES,
   models: MODEL_ROLES,
 };
@@ -414,6 +427,9 @@ export async function configValueText(root: string, key?: string): Promise<strin
     (group, name) => (group as Record<string, unknown>)[name],
     filledConfig(file),
   );
+  if (path.length > 0 && value === undefined) {
+    throw new Error(`\`${key}\` is not set and has no default`);
+  }
   return typeof value === 'string' ? `${value}\n` : prettyJson(sortKeys(value));
 }
 

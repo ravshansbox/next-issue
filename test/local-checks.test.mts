@@ -142,6 +142,24 @@ test('a user with commands in the config and no package.json gets the setup run 
   assert.equal(report.ciFixes, 0);
 });
 
+test('a user whose config sets commands.testChanged gets testChanged run as the test check instead of commands.test', async (t) => {
+  const commands = {
+    setup: 'true',
+    format: 'true',
+    typecheck: 'tsc --noEmit',
+    lint: 'oxlint',
+    test: 'vitest run',
+    testChanged: 'vitest --changed',
+  };
+  const target = await harness(t, { config: { commands } });
+  const report = await target.run();
+  assert.equal(report.outcome, 'done');
+  assert.deepEqual(
+    target.checks.map((entry) => entry.command),
+    [commands.typecheck, commands.lint, commands.testChanged],
+  );
+});
+
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
     checkCodes: [0, 0, 1],

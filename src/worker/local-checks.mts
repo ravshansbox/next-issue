@@ -41,7 +41,11 @@ async function runChecks(job: Run): Promise<Failed | undefined> {
   const { context, log, worktree, branch } = job;
   const { config, ports } = context;
   const head = await ports.revision(worktree);
-  for (const command of CHECKS.map((check) => config.commands[check])) {
+  for (const check of CHECKS) {
+    const command =
+      check === 'test'
+        ? (config.commands.testChanged ?? config.commands.test)
+        : config.commands[check];
     const result = await log.step('check', { cmd: command }, () =>
       ports.runCheck(
         command,
