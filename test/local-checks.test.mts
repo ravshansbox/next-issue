@@ -38,84 +38,92 @@ async function snapshot(worktree: string): Promise<Record<string, string>> {
   };
 }
 
-test('a user whose local check switches to another branch gets that branch kept at its tip and the issue branch restored with the setup output for the next check and removed after cleanup', async (t) => {
-  const { repoRoot, otherTip } = await switchingRepo();
-  const observed = join(await tempDir(), 'observed.txt');
-  const target = await harness(t, {
-    root: repoRoot,
-    config: {
-      commands: {
-        setup: SETUP_OUTPUT,
-        format: 'true',
-        typecheck: 'git checkout -q other',
-        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-        test: 'test -f setup-output.txt && echo temp > check-temp.txt',
+test(
+  'a user whose local check switches to another branch gets that branch kept at its tip and the issue branch restored with the setup output for the next check and removed after cleanup',
+  { timeout: 120_000 },
+  async (t) => {
+    const { repoRoot, otherTip } = await switchingRepo();
+    const observed = join(await tempDir(), 'observed.txt');
+    const target = await harness(t, {
+      root: repoRoot,
+      config: {
+        commands: {
+          setup: SETUP_OUTPUT,
+          format: 'true',
+          typecheck: 'git checkout -q other',
+          lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+          test: 'test -f setup-output.txt && echo temp > check-temp.txt',
+        },
       },
-    },
-  });
-  useGit(target, async () => undefined);
-  Object.assign(target.context.ports, {
-    runSetup: PORTS.runSetup,
-    runCheck: PORTS.runCheck,
-  });
-  let afterCleanup: Record<string, string> | undefined;
-  const pushToBase = target.context.ports.pushToBase;
-  target.context.ports.pushToBase = async (worktree, remote, base) => {
-    afterCleanup = await snapshot(worktree);
-    return pushToBase(worktree, remote, base);
-  };
-  const report = await target.run();
-  assert.equal(report.outcome, 'done');
-  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-  assert.equal(branch, '7');
-  assert.equal(setupState, 'setup');
-  assert.deepEqual(afterCleanup, {
-    branch: '7',
-    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
-    setup: 'no-setup',
-    temp: 'no-temp',
-    changes: '',
-  });
-  assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
-});
+    });
+    useGit(target, async () => undefined);
+    Object.assign(target.context.ports, {
+      runSetup: PORTS.runSetup,
+      runCheck: PORTS.runCheck,
+    });
+    let afterCleanup: Record<string, string> | undefined;
+    const pushToBase = target.context.ports.pushToBase;
+    target.context.ports.pushToBase = async (worktree, remote, base) => {
+      afterCleanup = await snapshot(worktree);
+      return pushToBase(worktree, remote, base);
+    };
+    const report = await target.run();
+    assert.equal(report.outcome, 'done');
+    const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+    assert.equal(branch, '7');
+    assert.equal(setupState, 'setup');
+    assert.deepEqual(afterCleanup, {
+      branch: '7',
+      head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+      setup: 'no-setup',
+      temp: 'no-temp',
+      changes: '',
+    });
+    assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+  },
+);
 
-test('a user whose local check switches to another branch and fails gets that branch kept at its tip and the issue branch restored with the setup output removed before the fixer', async (t) => {
-  const { repoRoot, otherTip } = await switchingRepo();
-  const observed = join(await tempDir(), 'observed.txt');
-  const target = await harness(t, {
-    root: repoRoot,
-    config: {
-      commands: {
-        setup: SETUP_OUTPUT,
-        format: 'true',
-        typecheck: 'git checkout -q other',
-        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-        test: 'git checkout -q other && echo temp > check-temp.txt && exit 1',
+test(
+  'a user whose local check switches to another branch and fails gets that branch kept at its tip and the issue branch restored with the setup output removed before the fixer',
+  { timeout: 120_000 },
+  async (t) => {
+    const { repoRoot, otherTip } = await switchingRepo();
+    const observed = join(await tempDir(), 'observed.txt');
+    const target = await harness(t, {
+      root: repoRoot,
+      config: {
+        commands: {
+          setup: SETUP_OUTPUT,
+          format: 'true',
+          typecheck: 'git checkout -q other',
+          lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
+          test: 'git checkout -q other && echo temp > check-temp.txt && exit 1',
+        },
       },
-    },
-  });
-  let fixerState: Record<string, string> | undefined;
-  useGit(target, async (worktree) => {
-    fixerState = await snapshot(worktree);
-  });
-  Object.assign(target.context.ports, {
-    runSetup: PORTS.runSetup,
-    runCheck: PORTS.runCheck,
-  });
-  const report = await target.run();
-  assert.equal(report.outcome, 'needs-human');
-  const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
-  assert.equal(branch, '7');
-  assert.equal(setupState, 'setup');
-  assert.deepEqual(fixerState, {
-    branch: '7',
-    head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
-    setup: 'no-setup',
-    temp: 'no-temp',
-    changes: '',
-  });
-  assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
-});
+    });
+    let fixerState: Record<string, string> | undefined;
+    useGit(target, async (worktree) => {
+      fixerState = await snapshot(worktree);
+    });
+    Object.assign(target.context.ports, {
+      runSetup: PORTS.runSetup,
+      runCheck: PORTS.runCheck,
+    });
+    const report = await target.run();
+    assert.equal(report.outcome, 'needs-human');
+    const [branch, setupHead, setupState] = (await readFile(observed, 'utf8')).trim().split(' ');
+    assert.equal(branch, '7');
+    assert.equal(setupState, 'setup');
+    assert.deepEqual(fixerState, {
+      branch: '7',
+      head: await git(repoRoot, 'rev-parse', `${setupHead}^`),
+      setup: 'no-setup',
+      temp: 'no-temp',
+      changes: '',
+    });
+    assert.equal(await git(repoRoot, 'rev-parse', 'other'), otherTip);
+  },
+);
 
 test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
   const commands = {

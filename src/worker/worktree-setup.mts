@@ -11,9 +11,11 @@ import { writeState } from '../shared/state.mts';
 export async function setUp(job: Run): Promise<Round> {
   const current = await job.context.ports.revision(job.worktree);
   const saved = await setupStart(job, current);
+  const keepEdits =
+    job.resumed && job.state.phase === 'claimed' && (await job.context.ports.isDirty(job.worktree));
   const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
-    if (job.resumed) {
+    if (job.resumed && !keepEdits) {
       await evenWhenStopped(() =>
         job.context.ports.discardChanges(job.worktree, saved, job.branch),
       );
