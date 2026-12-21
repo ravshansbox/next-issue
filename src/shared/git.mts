@@ -116,21 +116,30 @@ export async function discardChanges(
   cwd: string,
   target: string,
   branch?: string,
+  options?: { discardSubmoduleEdits: boolean },
 ): Promise<boolean> {
   const moved = branch !== undefined && (await currentBranch(cwd)) !== branch;
-  if (
-    !moved &&
-    !(await isDirty(cwd)) &&
-    !(await succeeds(cwd, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) &&
-    (await revision(cwd)) === target
-  ) {
-    return false;
-  }
+  const reset =
+    moved ||
+    (await isDirty(cwd)) ||
+    (await succeeds(cwd, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) ||
+    (await revision(cwd)) !== target;
   if (moved) {
     await git(cwd, ['checkout', '--force', '-B', branch, target]);
   }
-  await resetHard(cwd, target);
-  return true;
+  if (reset) {
+    await resetHard(cwd, target);
+  }
+  if (options?.discardSubmoduleEdits) {
+    await git(cwd, [
+      'submodule',
+      'foreach',
+      '--quiet',
+      '--recursive',
+      'git reset --hard --no-recurse-submodules HEAD',
+    ]);
+  }
+  return reset;
 }
 
 export async function resetHard(cwd: string, target: string): Promise<void> {

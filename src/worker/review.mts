@@ -182,7 +182,11 @@ export async function refuseUnlessPutBack(job: Run, target: string, left: string
 
 async function undoReview(job: Run, before: string): Promise<void> {
   const { context, log, state, worktree } = job;
-  if (await context.ports.discardChanges(worktree, before, job.branch)) {
+  if (
+    await context.ports.discardChanges(worktree, before, job.branch, {
+      discardSubmoduleEdits: true,
+    })
+  ) {
     log.event('review.discard', { round: state.reviewRounds });
   }
   state.reviewing = undefined;

@@ -81,12 +81,13 @@ export function failDiscard(target: Harness, times: number): void {
   const { ports } = target.context;
   const discardChanges = ports.discardChanges;
   let failures = times;
-  ports.discardChanges = async (worktree: string, back: string, branch?: string) => {
+  ports.discardChanges = async (...args) => {
+    const [worktree, back] = args;
     if (failures > 0 && back !== (await git(worktree, 'rev-parse', 'HEAD'))) {
       failures -= 1;
       throw new Error('git reset --hard failed');
     }
-    return discardChanges(worktree, back, branch);
+    return discardChanges(...args);
   };
 }
 

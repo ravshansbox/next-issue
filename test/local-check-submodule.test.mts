@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, commit, git } from './clones.mts';
@@ -6,7 +8,7 @@ import { harness } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
 
-test('a user whose setup generates a file inside a submodule gets the local checks and an unrelated change lands', async (t) => {
+async function repositoryWithSubmodule() {
   const dependency = await tempDir();
   await git(dependency, 'init', '-q', '-b', 'main');
   await commit(dependency, 'source.txt');
@@ -24,6 +26,11 @@ test('a user whose setup generates a file inside a submodule gets the local chec
   );
   await git(repo.root, 'commit', '-qm', 'Add dependency');
   await git(repo.root, 'push', '-q', 'origin', 'main');
+  return { repo, other };
+}
+
+test('a user whose setup generates a file inside a submodule gets the local checks and an unrelated change lands', async (t) => {
+  const { repo, other } = await repositoryWithSubmodule();
   const target = await harness(t, {
     root: repo.root,
     config: {
@@ -43,4 +50,43 @@ test('a user whose setup generates a file inside a submodule gets the local chec
   const report = await target.run();
   assert.equal(report.outcome, 'done', report.reason);
   assert.ok((await landedNames(other)).includes('implementer.txt'));
+});
+
+test('a worker discards the reviewer’s tracked submodule edits and hands over when the local check fails', async (t) => {
+  const { repo, other } = await repositoryWithSubmodule();
+  const target = await harness(t, {
+    root: repo.root,
+    config: {
+      maxCiFixes: 0,
+      commands: {
+        setup: 'git -c protocol.file.allow=always submodule update --init',
+        format: 'true',
+        typecheck: 'true',
+        lint: 'true',
+        test: 'grep -qx updated vendor/source.txt',
+      },
+    },
+  });
+  useGit(target, async () => undefined);
+  const { ports } = target.context;
+  const runAgent = ports.runAgent;
+  Object.assign(ports, {
+    runSetup: PORTS.runSetup,
+    runCheck: PORTS.runCheck,
+    runAgent: async (...args: Parameters<typeof runAgent>) => {
+      const [, request] = args;
+      if (request.name === 'reviewer') {
+        await writeFile(join(request.cwd, 'vendor', 'source.txt'), 'updated\n');
+      }
+      return runAgent(...args);
+    },
+  });
+
+  const report = await target.run();
+  assert.ok(
+    !(await landedNames(other)).includes('implementer.txt'),
+    `Worker incorrectly pushed the change and reported ${report.outcome}`,
+  );
+  assert.equal(report.outcome, 'needs-human');
+  assert.match(report.reason ?? '', /^local checks failed:/);
 });
