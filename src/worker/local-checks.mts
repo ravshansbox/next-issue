@@ -14,7 +14,7 @@ export async function localChecks(job: Run): Promise<Finished | boolean> {
   const { context, state, worktree, branch } = job;
   const { ports, repo } = context;
   const change = await ports.revision(worktree);
-  const setup = await setUpMergedBase(job, 'before the local checks');
+  const setup = await setUpMergedBase(job, 'before the local checks', change);
   if (setup !== undefined) {
     return setup;
   }

@@ -15,11 +15,16 @@ export async function setUp(job: Run): Promise<Round> {
   return setupFailed(job, setup, unsettledBase(job));
 }
 
-export async function setUpMergedBase(job: Run, when: string): Promise<Finished | undefined> {
+export async function setUpMergedBase(
+  job: Run,
+  when: string,
+  saved: string,
+): Promise<Finished | undefined> {
   const setup = await runSetup(job);
   if (succeeded(setup)) {
     return undefined;
   }
+  await job.context.ports.discardChanges(job.worktree, saved, job.branch);
   return setupFailed(job, setup, '', ` ${when}`);
 }
 

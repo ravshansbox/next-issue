@@ -35,7 +35,7 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
     state.title = title;
   }
   const merged = await ports.revision(worktree);
-  const setup = await setUpMergedBase(job, `after the merge of ${base}`);
+  const setup = await setUpMergedBase(job, `after the merge of ${base}`, merged);
   if (setup !== undefined) {
     return setup;
   }
