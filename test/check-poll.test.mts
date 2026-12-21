@@ -117,6 +117,54 @@ test('the worker reports a rate limit when GitHub refuses a checks read at the d
   assert.equal(await pollChecks(target, OPTIONS, time), 'limited');
 });
 
+test('a user whose checks read returns pass at the deadline sees the checks pass', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => 'some',
+    watch: async () => {
+      time.time = OPTIONS.timeoutMs;
+      return 'pass';
+    },
+  };
+  assert.equal(await pollChecks(target, OPTIONS, time), 'pass');
+});
+
+test('a user whose checks read returns none at the deadline sees no checks', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => {
+      time.time = OPTIONS.timeoutMs;
+      return 'none';
+    },
+    watch: async () => 'pass',
+  };
+  assert.equal(await pollChecks(target, OPTIONS, time), 'none');
+});
+
+test('a user whose checks read returns pending at the deadline sees a timeout', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => 'some',
+    watch: async () => {
+      time.time = OPTIONS.timeoutMs;
+      return 'pending';
+    },
+  };
+  assert.equal(await pollChecks(target, OPTIONS, time), 'timeout');
+});
+
+test('a user whose checks read fails at the deadline sees a timeout', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => 'some',
+    watch: async () => {
+      time.time = OPTIONS.timeoutMs;
+      throw new Error('network');
+    },
+  };
+  assert.equal(await pollChecks(target, OPTIONS, time), 'timeout');
+});
+
 test('a run stopped now whose deadline passes during the wait gets the stop and not a timeout', async () => {
   const children = runChildren();
   const target: ChecksProbe = {

@@ -56,7 +56,10 @@ export async function pollChecks(
     const state = await read(probe, rest, () => (shown ??= clock.now()));
     refuseWhenStopped();
     if (rest() === 0) {
-      return errorMatches(state, RATE_LIMIT) ? 'limited' : 'timeout';
+      if (errorMatches(state, RATE_LIMIT)) {
+        return 'limited';
+      }
+      return state === 'pass' || state === 'none' ? state : 'timeout';
     }
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
