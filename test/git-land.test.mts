@@ -91,6 +91,34 @@ test('a user with push.followTags enabled gets an issue branch backup without pu
   expect(await git(path, 'config', '--get', 'push.followTags')).toBe('true');
 });
 
+test('a user with push.followTags enabled gets the remote issue branch deleted without publishing a local release tag', async () => {
+  const { path, other, repo } = await branch();
+  await git(path, 'config', 'push.followTags', 'true');
+  const head = await git(path, 'rev-parse', 'HEAD');
+  await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', head);
+
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
+  expect(await deleteRemoteBranch(repo, 'origin', '3', head)).toBe(true);
+  await git(other, 'fetch', '-q', '--prune', 'origin');
+  await expect(git(other, 'rev-parse', '--verify', 'origin/3')).rejects.toThrow();
+  expect(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0')).toBe('');
+  expect(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0')).toBe('tag');
+  expect(await git(path, 'config', '--get', 'push.followTags')).toBe('true');
+});
+
+test('the worker refuses to delete the remote issue branch after a person pushed a commit to it', async () => {
+  const { path, other, repo } = await branch();
+  expect((await pushBranch(path, 'origin', '3', '')).pushed).toBe(true);
+  const first = await git(path, 'rev-parse', 'HEAD');
+  await git(other, 'fetch', '-q', 'origin');
+  await git(other, 'checkout', '-q', '-B', '3', 'origin/3');
+  const personal = await commit(other, 'person.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+
+  expect(await deleteRemoteBranch(repo, 'origin', '3', first)).toBe(false);
+  expect(await git(other, 'ls-remote', 'origin', 'refs/heads/3')).toBe(`${personal}\trefs/heads/3`);
+});
+
 test('the worker pushes the issue branch even when a pre-push hook of the project would refuse it', async () => {
   const { path, other } = await branch();
   const hooks = join(path, '..', 'hooks');
