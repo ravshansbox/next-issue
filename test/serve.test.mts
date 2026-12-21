@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, openSync, statSync } from 'node:fs';
+import fs, { closeSync, existsSync, openSync, statSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { createServer as createHttpServer } from 'node:http';
 import { createConnection, Server } from 'node:net';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { onStop } from '../src/shared/children.mts';
+import { killChildren, onStop } from '../src/shared/children.mts';
 import type { Clock } from '../src/shared/durations.mts';
 import { hasCode } from '../src/shared/errors.mts';
 import { run, type RunResult } from '../src/shared/exec.mts';
@@ -19,8 +20,8 @@ import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
-import { workerPaths } from '../src/shared/worker-paths.mts';
-import { WebSocket } from 'ws';
+import { daemonPaths, workerPaths } from '../src/shared/worker-paths.mts';
+import { WebSocket, WebSocketServer } from 'ws';
 import { fakeClock } from './fake-clock.mts';
 import { fullDisk } from './full-disk.mts';
 import { sleep } from './helpers.mts';
@@ -2601,4 +2602,217 @@ test('a client that is still receiving the run end when a newer client connects 
     code: 0,
   });
   await started.closed;
+});
+async function socketWorker(
+  t: TestContext,
+  options: Partial<Parameters<typeof startWorker>[0]> = {},
+) {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const lockPath = join(dir, 'w.lock');
+  const fake = fakeRuns();
+  const started = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: fake.runRepo,
+    versionCheck: versionCheck(0),
+    idleMs: 60_000,
+    ...options,
+  });
+  assert.ok(started);
+  t.after(() => started.close());
+  return { dir, socketPath, lockPath, started, fake };
+}
+
+async function closedSoon(closed: Promise<number>, ms = 2_000): Promise<boolean> {
+  return Promise.race([closed.then(() => true), sleep(ms).then(() => false)]);
+}
+
+for (const [what, remove] of [
+  ['socket file', async ({ socketPath }: { socketPath: string; dir: string }) => rm(socketPath)],
+  [
+    'socket directory',
+    async ({ dir }: { socketPath: string; dir: string }) =>
+      rm(dir, { recursive: true, force: true }),
+  ],
+] as const) {
+  test(`a worker whose ${what} is removed shuts down at once on the filesystem notification without waiting for the check timer`, async (t) => {
+    const { socketPath, dir, lockPath, started } = await socketWorker(t, {
+      socketCheckMs: 60_000,
+    });
+    const client = await connect(t, socketPath);
+    await client.next(runsOf);
+    await remove({ socketPath, dir });
+    assert.equal(
+      await closedSoon(started.closed),
+      true,
+      `the worker stayed up after ${what} was removed`,
+    );
+    assert.equal(existsSync(lockPath), false);
+  });
+}
+
+test('a worker whose socket directory gets unrelated changes keeps running and answering clients', async (t) => {
+  const { socketPath, dir, started } = await socketWorker(t);
+  const client = await connect(t, socketPath);
+  await client.next(runsOf);
+  await writeFile(join(dir, 'other.txt'), 'other\n');
+  await mkdir(join(dir, 'subdir'));
+  await sleep(200);
+  assert.equal(await closedSoon(started.closed, 100), false);
+  assert.deepEqual(await http(socketPath, 'GET'), { status: 426, body: 'Upgrade Required' });
+  const another = await connect(t, socketPath);
+  await another.next((value) => value.type === 'hello');
+});
+
+test('a worker whose socket notifications are unavailable detects a missing socket at its next check', async (t) => {
+  t.mock.method(fs, 'watch', () => {
+    throw new Error('watching is unavailable');
+  });
+  const { socketPath, lockPath, started } = await socketWorker(t, { socketCheckMs: 100 });
+  const client = await connect(t, socketPath);
+  await client.next(runsOf);
+  await rm(socketPath);
+  assert.equal(await closedSoon(started.closed), true);
+  assert.equal(existsSync(lockPath), false);
+});
+
+async function replaceWorkerSocket(
+  t: TestContext,
+  oldOptions: Partial<Parameters<typeof startWorker>[0]>,
+) {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const lockPath = join(dir, 'w.lock');
+  const oldFake = fakeRuns();
+  const old = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: oldFake.runRepo,
+    versionCheck: versionCheck(0),
+    idleMs: 60_000,
+    ...oldOptions,
+  });
+  assert.ok(old);
+  t.after(() => old.close());
+  const oldClient = await connect(t, socketPath);
+  await oldClient.next(runsOf);
+  await rm(lockPath);
+  const freshFake = fakeRuns();
+  const fresh = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: freshFake.runRepo,
+    versionCheck: versionCheck(0),
+    idleMs: 60_000,
+    ...oldOptions,
+  });
+  assert.ok(fresh);
+  t.after(() => fresh.close());
+  const socketId = (await stat(socketPath)).ino;
+  const lockText = await readFile(lockPath, 'utf8');
+  assert.equal(await closedSoon(old.closed), true);
+  assert.equal((await stat(socketPath)).ino, socketId);
+  assert.equal(await readFile(lockPath, 'utf8'), lockText);
+  const freshClient = await connect(t, socketPath);
+  assert.deepEqual(await freshClient.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.0.0',
+  });
+  assert.equal(await closedSoon(fresh.closed, 100), false);
+}
+
+test('a worker whose socket is replaced stops on the notification and leaves the replacement socket and lock usable', async (t) => {
+  await replaceWorkerSocket(t, { socketCheckMs: 60_000 });
+});
+
+test('a worker whose socket notifications are unavailable detects a replaced socket at its next check without removing the replacement', async (t) => {
+  t.mock.method(fs, 'watch', () => {
+    throw new Error('watching is unavailable');
+  });
+  await replaceWorkerSocket(t, { socketCheckMs: 100 });
+});
+
+test('a worker whose socket disappears stops claiming, ends its agent, disconnects from the daemon and exits', async (t) => {
+  const home = await tempDir();
+  const previousHome = process.env['HOME'];
+  process.env['HOME'] = home;
+  t.after(() => {
+    if (previousHome === undefined) {
+      delete process.env['HOME'];
+    } else {
+      process.env['HOME'] = previousHome;
+    }
+  });
+  const daemonSocketPath = daemonPaths(home).socketPath;
+  await mkdir(dirname(daemonSocketPath), { recursive: true, mode: 0o700 });
+  const daemonServer = createHttpServer();
+  const daemonSockets = new WebSocketServer({ server: daemonServer });
+  let connected = (): void => undefined;
+  let disconnected = (): void => undefined;
+  const daemonConnected = new Promise<void>((resolve) => (connected = resolve));
+  const daemonDisconnected = new Promise<void>((resolve) => (disconnected = resolve));
+  daemonSockets.on('connection', (socket) => {
+    connected();
+    socket.on('close', disconnected);
+  });
+  await new Promise<void>((resolve) => daemonServer.listen(daemonSocketPath, resolve));
+  t.after(async () => {
+    daemonSockets.close();
+    daemonServer.closeAllConnections();
+    await new Promise<void>((resolve) => daemonServer.close(() => resolve()));
+  });
+  let stopped = false;
+  let command: Promise<RunResult> | undefined;
+  let runControls: Parameters<typeof startWorker>[0]['runRepo'] extends (
+    root: string,
+    args: infer _args,
+    controls: infer Controls,
+  ) => unknown
+    ? Controls
+    : never;
+  const fake = fakeRuns();
+  const runRepo: typeof fake.runRepo = (_root, _args, controls) => {
+    runControls = controls;
+    onStop(() => {
+      stopped = true;
+    });
+    command = run(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)']);
+    return new Promise(() => undefined);
+  };
+  let log = '';
+  const { socketPath, started } = await socketWorker(t, {
+    runRepo,
+    daemonLaunch: { command: process.execPath, args: ['-e', ''] },
+    daemonRetryMs: 50,
+    log: (text) => (log += text),
+  });
+  t.after(() => killChildren());
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root: '/repo' });
+  await client.next((value) => value.type === 'runs' && value.runs['/repo']?.status === 'running');
+  await Promise.race([
+    daemonConnected,
+    sleep(2_000).then(() => {
+      throw new Error('the worker did not connect to the daemon');
+    }),
+  ]);
+  await rm(socketPath);
+  assert.equal(await closedSoon(started.closed, 3_000), true);
+  assert.equal(stopped, true);
+  assert.equal(runControls!.interrupts.afterIssue(), true);
+  assert.notEqual((await command!).code, 0);
+  assert.match(log, /^\d\d:\d\d:\d\d worker\.exit reason=socket-lost code=0\n$/m);
+  await Promise.race([
+    daemonDisconnected,
+    sleep(2_000).then(() => {
+      throw new Error('the worker did not disconnect from the daemon');
+    }),
+  ]);
 });

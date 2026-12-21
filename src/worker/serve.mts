@@ -1,11 +1,11 @@
-import { appendFileSync } from 'node:fs';
+import fs, { appendFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createServer, STATUS_CODES } from 'node:http';
 import { constants } from 'node:os';
 import { dirname } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { type Args, givenStartFlags, parseStartArgs } from '../shared/args.mts';
-import { killChildren, stopChildren, withRunChildren } from '../shared/children.mts';
+import { childrenEnded, killChildren, stopChildren, withRunChildren } from '../shared/children.mts';
 import type { Clock } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { must } from '../shared/exec.mts';
@@ -47,6 +47,7 @@ import {
 } from './worker-run.mts';
 import {
   closer,
+  fileId,
   isLaunch,
   listenInPlace,
   type Owned,
@@ -81,6 +82,7 @@ type WorkerOptions = {
   log?: (text: string) => void;
   daemonLaunch?: Launch;
   daemonRetryMs?: number;
+  socketCheckMs?: number;
 };
 
 const LOCK_WAIT_MS = 5_000;
@@ -89,6 +91,7 @@ const END_SEND_MS = 5_000;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const VERSION_CHECK_MS = 120_000;
 const NPM_CHECK_MS = 60 * 60_000;
+const SOCKET_CHECK_MS = 60_000;
 
 export async function startWorker(options: WorkerOptions): Promise<Worker | undefined> {
   checkSocketPath(options.socketPath);
@@ -109,6 +112,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   let closing = false;
   let sendingEnd = false;
   let signalled = false;
+  let lostOwnership = false;
+  let stopSocketCheck = (): void => undefined;
 
   const server = createServer();
   const sockets = new WebSocketServer({ server });
@@ -179,8 +184,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const { closed, close } = closer(async () => {
     closing = true;
     clearTimeout(idleTimer);
+    stopSocketCheck();
     daemon?.close();
     const run = lastRun;
+    if (lostOwnership) {
+      if (run !== undefined && active(run)) {
+        requestStop(run, 'now');
+      }
+      await shutdown(server, sockets, owned);
+      await childrenEnded();
+      exit({ reason: 'socket-lost', code: 0 });
+      return 0;
+    }
     if (successor !== undefined && run !== undefined && upgradedRun(run)) {
       const failure = await handOver(successor, run);
       if (failure !== undefined) {
@@ -202,6 +217,37 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     if ((restart !== undefined || sockets.clients.size === 0) && !busy() && !sendingEnd) {
       void close();
     }
+  };
+
+  const ownsSocket = (): boolean =>
+    owned.socket !== '' && fileId(owned.socketPath) === owned.socket;
+  const checkOwnership = (): void => {
+    if (closing || lostOwnership || ownsSocket()) {
+      return;
+    }
+    lostOwnership = true;
+    void close();
+  };
+  const startSocketCheck = (): void => {
+    let watcher: fs.FSWatcher | undefined;
+    try {
+      watcher = fs.watch(dirname(options.socketPath), () => checkOwnership());
+      watcher.on('error', () => {
+        watcher?.close();
+        watcher = undefined;
+      });
+      watcher.unref();
+    } catch {
+      watcher = undefined;
+    }
+    const timer = setInterval(checkOwnership, options.socketCheckMs ?? SOCKET_CHECK_MS);
+    timer.unref();
+    stopSocketCheck = () => {
+      watcher?.close();
+      watcher = undefined;
+      clearInterval(timer);
+    };
+    checkOwnership();
   };
 
   const upgradeBetweenIssues = (run: Run, everyRun = false): void => {
@@ -481,6 +527,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       log,
     });
   }
+  startSocketCheck();
   return {
     closed,
     close,

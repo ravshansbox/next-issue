@@ -17,6 +17,8 @@ const issueScopes = new AsyncLocalStorage<{ failure?: Error }>();
 
 const endingGroups = new Set<number>();
 
+const childrenEndedWaiters = new Set<() => void>();
+
 const STOP_GRACE_MS = 10_000;
 
 export function runChildren(): RunChildren {
@@ -211,6 +213,13 @@ export function killChildren(): void {
   runUndos();
 }
 
+export function childrenEnded(): Promise<void> {
+  if (groups.size === 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => childrenEndedWaiters.add(resolve));
+}
+
 const onTerminate = (): void => stopChildren('SIGTERM');
 
 const onHangUp = (): void => stopChildren('SIGHUP');
@@ -245,6 +254,12 @@ export function watch(pid: number | undefined): () => void {
 
 function unwatch(pid: number): void {
   groups.delete(pid);
+  if (groups.size === 0) {
+    for (const resolve of childrenEndedWaiters) {
+      resolve();
+    }
+    childrenEndedWaiters.clear();
+  }
   unguard();
   ending?.();
 }
