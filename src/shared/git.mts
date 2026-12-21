@@ -168,7 +168,12 @@ export async function disputeBranches(repo: Repo, branch: string): Promise<strin
 
 export async function fetchBase(cwd: string, base: string, remote: string): Promise<string> {
   const upstream = remoteRef(remote, base);
-  await gitFetch(cwd, [remote, `+refs/heads/${base}:${upstream}`]);
+  const shallow = (await git(cwd, ['rev-parse', '--is-shallow-repository'])).trim() === 'true';
+  await gitFetch(cwd, [
+    ...(shallow ? ['--unshallow'] : []),
+    remote,
+    `+refs/heads/${base}:${upstream}`,
+  ]);
   return upstream;
 }
 

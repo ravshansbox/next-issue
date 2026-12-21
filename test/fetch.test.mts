@@ -1,13 +1,38 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { must } from '../src/shared/exec.mts';
 import { pushToBase } from '../src/worker/git-land.mts';
 import { startMerge } from '../src/worker/git-merge.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { tempDir } from './temp-dir.mts';
+
+test('the worker picks up a backed-up issue in a shallow clone and merges both changes without changing the fetch refspec', async () => {
+  const { repo, other } = await clones();
+  await git(other, 'checkout', '-qb', '3');
+  const backedUp = await commit(other, 'issue.txt');
+  await git(other, 'push', '-q', 'origin', '3');
+  await git(other, 'checkout', '-q', 'main');
+  await commit(other, 'base.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+
+  const root = join(repo.root, 'shallow');
+  const remote = await git(other, 'remote', 'get-url', 'origin');
+  await git(repo.root, 'clone', '-q', '--depth=1', pathToFileURL(remote).href, root);
+  await git(root, 'config', 'user.name', 't');
+  await git(root, 'config', 'user.email', 't@t');
+  const refspec = await git(root, 'config', '--get-all', 'remote.origin.fetch');
+  const { path } = await addWorktree({ ...repo, root }, 3, '3', 'main', 'origin', true);
+  assert.equal(await git(path, 'rev-parse', 'HEAD'), backedUp);
+
+  await startMerge(path, 'main', 'origin');
+  assert.equal(await readFile(join(path, 'issue.txt'), 'utf8'), 'issue.txt\n');
+  assert.equal(await readFile(join(path, 'base.txt'), 'utf8'), 'base.txt\n');
+  assert.equal(await git(root, 'config', '--get-all', 'remote.origin.fetch'), refspec);
+});
 
 async function refuseOverlappingFetches(t: TestContext): Promise<void> {
   const real = await must('sh', ['-c', 'command -v git']);
