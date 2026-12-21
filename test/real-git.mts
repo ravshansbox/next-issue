@@ -12,6 +12,7 @@ import {
   latestSubject,
   revision,
   setAside,
+  uncommit,
 } from '../src/shared/git.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
@@ -37,6 +38,7 @@ const REAL_GIT = {
   setAside,
   squashOnto,
   startMerge,
+  uncommit,
 };
 
 export type Files = Record<string, string>;

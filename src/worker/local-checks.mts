@@ -23,7 +23,7 @@ export async function localChecks(job: Run): Promise<Finished | boolean> {
   await ports.saveSetupOutput(worktree, change);
   let failed: Failed | undefined;
   try {
-    failed = await runChecks(job);
+    failed = await runChecks(job, change);
   } finally {
     await evenWhenStopped(() => ports.discardChanges(worktree, change, branch));
     state.squashing = undefined;
@@ -37,15 +37,19 @@ interface Failed {
   result: CheckResult;
 }
 
-async function runChecks(job: Run): Promise<Failed | undefined> {
+async function runChecks(job: Run, change: string): Promise<Failed | undefined> {
   const { context, log, worktree, branch } = job;
   const { config, ports } = context;
   const head = await ports.revision(worktree);
   for (const check of CHECKS) {
+    const changed = check === 'test' && config.commands.testChanged !== undefined;
     const command =
       check === 'test'
         ? (config.commands.testChanged ?? config.commands.test)
         : config.commands[check];
+    if (changed) {
+      await ports.uncommit(worktree, change);
+    }
     const result = await log.step('check', { cmd: command }, () =>
       ports.runCheck(
         command,

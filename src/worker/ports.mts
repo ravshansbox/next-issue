@@ -24,6 +24,7 @@ import {
   latestSubject,
   revision,
   setAside,
+  uncommit,
 } from '../shared/git.mts';
 import {
   canWrite,
@@ -110,6 +111,7 @@ export const PORTS = {
   squashOnto,
   startMerge,
   threadComments,
+  uncommit,
   viewIssue,
   waitForCiChecks,
 };

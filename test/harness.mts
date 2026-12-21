@@ -560,6 +560,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       };
     },
     saveSetupOutput: async () => {},
+    uncommit: async () => {},
     setAside: async (_worktree, target, aside) => {
       state.asides.push({ target, aside });
       head = Number(target);

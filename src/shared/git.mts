@@ -147,6 +147,11 @@ export async function resetHard(cwd: string, target: string): Promise<void> {
   await git(cwd, ['clean', '-fd']);
 }
 
+export async function uncommit(cwd: string, commit: string): Promise<void> {
+  const base = await git(cwd, ['rev-parse', `${commit}^`]);
+  await git(cwd, ['reset', '--mixed', base]);
+}
+
 export async function setAside(
   cwd: string,
   target: string,
