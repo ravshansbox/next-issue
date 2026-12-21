@@ -212,11 +212,11 @@ function baseState(runs: BaseRun[], external: Check[]): CheckState {
   if (!checks.every((entry) => entry.status === 'completed')) {
     return 'pending';
   }
-  if (checks.some(failedRun)) {
-    return 'fail';
-  }
   if (checks.some((entry) => entry.conclusion === 'cancelled')) {
     return 'cancelled';
+  }
+  if (checks.some(failedRun)) {
+    return 'fail';
   }
   return checks.some((entry) => entry.conclusion === CUT) ? 'cut' : 'pass';
 }

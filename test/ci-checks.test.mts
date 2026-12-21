@@ -1531,6 +1531,26 @@ test('a user whose cancelled workflow run skips the kept test job next to an ign
   assert.deepEqual(target.reverts, []);
 });
 
+test('a maintainer who cancels one workflow while another fails its rerun gets a hand-over without a revert', async (t) => {
+  const target = await harness(t, {
+    config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },
+  });
+  const runs = [
+    { ...RELEASE_FAILED_CI, attempt: 2 },
+    { ...RELEASE_FAILED_CI, databaseId: 2, name: 'Integration', conclusion: 'cancelled' },
+  ];
+  await fakeRunsGh(t, runs, runs, { sha: '2' });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  target.context.ports.rerunFailedCi = rerunFailedCi;
+  target.context.ports.failedCiLogs = failedCiLogs;
+  const report = await target.run();
+  assert.deepEqual(target.reverts, []);
+  assert.equal(report.outcome, 'needs-human');
+  assert.equal(report.reason, 'main checks cancelled');
+  assert.equal(report.halt, true);
+  assert.deepEqual(target.closed, []);
+});
+
 test('a user with ignoredChecks whose landed commit fails a continue-on-error job in a run that GitHub concludes success gets the issue closed and done with no rerun, fixer or hand-over', async (t) => {
   const target = await harness(t, {
     config: {
