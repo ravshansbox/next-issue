@@ -114,7 +114,7 @@ export async function commitStaged(
     await runHook(cwd, 'pre-commit');
     await runHook(cwd, 'prepare-commit-msg', file, 'message');
     await runHook(cwd, 'commit-msg', file);
-    await commit(['-F', file]);
+    await commit(['-m', commitMessage]);
     await git(cwd, ['hook', 'run', '--ignore-missing', 'post-commit']).catch(() => undefined);
   } finally {
     await rm(folder, { recursive: true, force: true });

@@ -294,9 +294,12 @@ test('the worker rolls back a landed change and reapplies it when a commit hook 
     '#!/bin/sh\nset -e\nbranch=$(git symbolic-ref --short HEAD)\nprintf "\\nBranch: %s\\n" "$branch" >> "$1"\n',
     { mode: 0o755 },
   );
+  await writeFile(join(hooks, 'commit-msg'), '#!/bin/sh\ngrep -qx "Branch: 3" "$1"\n', {
+    mode: 0o755,
+  });
   await git(path, 'config', 'core.hooksPath', hooks);
   assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
-  assert.match(await git(path, 'log', '-1', '--format=%B'), /Branch: 3$/);
+  assert.equal(await git(path, 'log', '-1', '--format=%B'), 'feat: add b and c');
   assert.deepEqual(await pushToBase(path, 'origin', 'main'), { pushed: true });
   const sha = await git(path, 'rev-parse', 'HEAD');
 

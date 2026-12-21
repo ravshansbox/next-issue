@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PORTS } from '../src/worker/ports.mts';
@@ -19,7 +19,7 @@ test('the worker lands an approved change with commit hooks using the merged bas
   );
   await writeFile(
     join(hooks, 'commit-msg'),
-    '#!/bin/sh\nif test -f required-version; then\n  printf "\\nInstalled-version: %s\\n" "$(cat installed-version)" >> "$1"\nfi\n',
+    '#!/bin/sh\nif test -f required-version; then\n  cat installed-version > "$(dirname "$0")/version-seen"\nfi\n',
     { mode: 0o755 },
   );
   const target = await harness(t, {
@@ -44,8 +44,5 @@ test('the worker lands an approved change with commit hooks using the merged bas
   const report = await target.run();
   assert.equal(report.outcome, 'done', report.reason);
   assert.ok((await landedNames(other)).includes('implementer.txt'));
-  assert.match(
-    await git(other, 'log', '-1', '--format=%B', 'origin/main'),
-    /^Installed-version: 2$/m,
-  );
+  assert.equal(await readFile(join(hooks, 'version-seen'), 'utf8'), '2\n');
 });
