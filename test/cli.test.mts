@@ -79,7 +79,7 @@ async function initCommand(cwd: string, home?: string) {
     cwd,
     env: { ...process.env, HOME: home ?? (await tempDir()) },
   });
-  child.child.stdin?.end(`${Object.values(COMMANDS).join('\n')}\n`);
+  child.child.stdin?.end(`${Object.values(COMMANDS).join('\n')}\n\n`);
   return child;
 }
 

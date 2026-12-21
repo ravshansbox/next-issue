@@ -25,7 +25,7 @@ const ANSWERED = {
   test: 'cargo test',
 };
 
-const ANSWERS = `${Object.values(ANSWERED).join('\n')}\n`;
+const ANSWERS = `${Object.values(ANSWERED).join('\n')}\n\n`;
 
 function inTerminal(cwd: string, home: string, args: string[], input: string, imports: string[]) {
   const child = promisify(execFile)(
@@ -113,7 +113,7 @@ test('a user who gives an empty answer to a command question in init gets exit c
   const root = await repository();
   await linkedWorktree(root);
   await assert.rejects(
-    init(root, home, [], 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n'),
+    init(root, home, [], 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n'),
     (error: { code: number; stderr: string }) => {
       assert.equal(error.code, 1);
       assert.match(error.stderr, /typecheck/);
@@ -363,7 +363,7 @@ test('a user whose package.json names pnpm in packageManager and has the four sc
   const root = await packageRepository({ packageManager: 'pnpm@9.1.0', scripts: ALL_SCRIPTS }, [
     'package-lock.json',
   ]);
-  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n');
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[pnpm\]/);
   assert.match(stdout, /\(format\) \[pnpm run format\]/);
   assert.match(stdout, /\(lint\) \[pnpm run lint\]/);
@@ -386,7 +386,7 @@ test('a user with a single lockfile and no packageManager field runs init and se
   ] as const) {
     const home = await tempDir();
     const root = await packageRepository({ scripts: ALL_SCRIPTS }, [lockfile]);
-    const { stdout } = await init(root, home, [], '\n\n\n\n\n\n');
+    const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
     assert.match(stdout, new RegExp(`\\(npm/pnpm/yarn/bun\\) \\[${manager}\\]`));
     assert.deepEqual(await writtenCommands(root), {
       setup: `${manager} install`,
@@ -401,7 +401,7 @@ test('a user with a single lockfile and no packageManager field runs init and se
 test('a user with a package.json, no lockfile and no packageManager field runs init and sees npm as the package manager prefill', async () => {
   const home = await tempDir();
   const root = await packageRepository({ scripts: ALL_SCRIPTS });
-  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n');
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   assert.match(stdout, /\(npm\/pnpm\/yarn\/bun\) \[npm\]/);
   assert.equal(((await writtenCommands(root)) as { setup: string }).setup, 'npm install');
 });
@@ -413,7 +413,7 @@ test('a user with package-lock.json and yarn.lock and no packageManager field ru
     'yarn.lock',
   ]);
   await assert.rejects(
-    init(root, home, [], '\n\n\n\n\n\n'),
+    init(root, home, [], '\n\n\n\n\n\n\n'),
     (failure: { code: number; stdout: string; stderr: string }) => {
       assert.equal(failure.code, 1);
       assert.match(failure.stdout, /several lockfiles: package-lock\.json, yarn\.lock/);
@@ -437,8 +437,8 @@ test('a user whose package.json has no typecheck script runs init and gets no ty
   const root = await packageRepository({
     scripts: { format: 'x', lint: 'x', test: 'x' },
   });
-  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n', /typecheck/);
-  const { stdout } = await init(root, home, [], '\n\n\ntsc --noEmit\n\n\n');
+  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /typecheck/);
+  const { stdout } = await init(root, home, [], '\n\n\ntsc --noEmit\n\n\n\n');
   assert.match(stdout, /\(typecheck\): /);
   assert.match(stdout, /\(format\) \[npm run format\]/);
   assert.match(stdout, /\(lint\) \[npm run lint\]/);
@@ -456,8 +456,8 @@ test('a user whose package.json has no format script runs init and gets no forma
   const root = await packageRepository({
     scripts: { typecheck: 'x', lint: 'x', test: 'x' },
   });
-  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n', /for format/);
-  const { stdout } = await init(root, home, [], '\n\nprettier --write .\n\n\n\n');
+  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /for format/);
+  const { stdout } = await init(root, home, [], '\n\nprettier --write .\n\n\n\n\n');
   assert.match(stdout, /\(format\): /);
   assert.match(stdout, /\(typecheck\) \[npm run typecheck\]/);
   assert.deepEqual(await writtenCommands(root), {
@@ -479,7 +479,7 @@ test('a user who types an answer to a prefilled command question in init gets th
     root,
     home,
     [],
-    '\nyarn install --immutable\nyarn prettier --write .\n\n\nyarn vitest\n',
+    '\nyarn install --immutable\nyarn prettier --write .\n\n\nyarn vitest\n\n',
   );
   assert.deepEqual(await writtenCommands(root), {
     setup: 'yarn install --immutable',
@@ -490,10 +490,44 @@ test('a user who types an answer to a prefilled command question in init gets th
   });
 });
 
-test('a user with no root package.json runs init and is asked no package manager question and sees no prefill', async () => {
+test('a user who accepts the testChanged prompt with Enter after overriding the test suggestion sees that test command as the prompt default and gets no testChanged in commands', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    packageManager: 'yarn@4.0.0',
+    scripts: ALL_SCRIPTS,
+  });
+  const { stdout } = await init(root, home, [], '\n\n\n\n\nvitest run\n\n');
+  assert.match(stdout, /\(testChanged\) \[vitest run\]/);
+  assert.deepEqual(await writtenCommands(root), {
+    setup: 'yarn install',
+    format: 'yarn run format',
+    typecheck: 'yarn run typecheck',
+    lint: 'yarn run lint',
+    test: 'vitest run',
+  });
+});
+
+test('a user who enters a testChanged command in init gets it in commands without changing commands.test', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(
+    root,
+    home,
+    [],
+    `${Object.values(ANSWERED).join('\n')}\ncargo test --changed\n`,
+  );
+  assert.match(stdout, /\(testChanged\) \[cargo test\]/);
+  assert.deepEqual(await writtenCommands(root), {
+    ...ANSWERED,
+    testChanged: 'cargo test --changed',
+  });
+});
+
+test('a user with no root package.json runs init and is asked no package manager question and sees only the test command as the testChanged prefill', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  assert.doesNotMatch(stdout, /npm\/pnpm\/yarn\/bun|\[/);
+  assert.doesNotMatch(stdout, /npm\/pnpm\/yarn\/bun/);
+  assert.match(stdout, /\(testChanged\) \[cargo test\]/);
   assert.deepEqual(await writtenCommands(root), ANSWERED);
 });

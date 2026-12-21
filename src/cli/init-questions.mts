@@ -13,6 +13,9 @@ const COMMAND_QUESTIONS: Commands = {
   test: 'Shell command that runs the tests and fails on a problem (test)',
 };
 
+const TEST_CHANGED_QUESTION =
+  'Shell command that runs the tests of the changed files and fails on a problem (testChanged)';
+
 const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
 
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
@@ -143,6 +146,10 @@ async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Co
       throw new Error(`answer a shell command for ${name}, not an empty line`);
     }
     commands[name] = answer;
+  }
+  const testChanged = await ask(withSuggestion(TEST_CHANGED_QUESTION, commands.test));
+  if (testChanged !== '') {
+    commands.testChanged = testChanged;
   }
   return commands as Commands;
 }

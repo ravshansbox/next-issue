@@ -10,7 +10,7 @@ import { tempDir } from './temp-dir.mts';
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
 const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
-const ANSWERS = 'true\ntrue\ntrue\ntrue\ntrue\n';
+const ANSWERS = 'true\ntrue\ntrue\ntrue\ntrue\n\n';
 
 function preload(source: string): string {
   return `--import=data:text/javascript,${encodeURIComponent(source)}`;
