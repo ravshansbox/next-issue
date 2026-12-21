@@ -1256,7 +1256,7 @@ test('a user who runs status while a hunt runs sees "hunting: on (hunting now)" 
   fake.finish();
 });
 
-test('a user who runs status while the run stops for an upgrade sees the state upgrade scheduled, the upgrade line and "issues: none"', async (t) => {
+test('a user who runs status while the run stops for an upgrade sees the state stop scheduled, the upgrade line and "issues: none"', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
@@ -1272,7 +1272,7 @@ test('a user who runs status while the run stops for an upgrade sees the state u
     [
       `client: ${await packageVersion()}`,
       'worker: 0.0.0-old',
-      'state: upgrade scheduled',
+      'state: stop scheduled',
       'watching: on',
       'hunting: off',
       `upgrade: stopping for ${await packageVersion()}`,
@@ -1360,7 +1360,7 @@ test('a user who runs start while an older worker has a watch run going sees the
       'a run is going already',
       `client: ${version}`,
       'worker: 0.0.0-old',
-      'state: upgrade scheduled',
+      'state: stop scheduled',
       'watching: on',
       'hunting: on',
       `upgrade: stopping for ${version}`,
