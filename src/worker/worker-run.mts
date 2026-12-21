@@ -6,6 +6,7 @@ import type { Interrupts } from './interrupt.mts';
 import { applyEvent } from './progress.mts';
 import {
   going,
+  isNewer,
   type Progress,
   STOP_POINTS,
   type StopPoint,
@@ -179,7 +180,7 @@ export function requestUpgrade(run: Run, upgrade: Upgrade, everyRun = false): bo
     !active(run) ||
     (!run.watching.on() && (!everyRun || run.upgradeCancelled === true)) ||
     run.stoppedByPerson === true ||
-    run.progress.upgrade !== undefined
+    (run.progress.upgrade !== undefined && !isNewer(upgrade.to, run.progress.upgrade.to))
   ) {
     return false;
   }

@@ -1837,7 +1837,7 @@ test('a person who turns watching off and then on for a run that stops for an up
   await started.closed;
 });
 
-async function loggedRun(t: TestContext) {
+async function loggedRun(t: TestContext, options: Partial<Parameters<typeof startWorker>[0]> = {}) {
   const dir = await tempDir();
   const socketPath = join(dir, 'w.sock');
   const runLog = join(dir, 'run.jsonl');
@@ -1851,6 +1851,7 @@ async function loggedRun(t: TestContext) {
     runRepo: fake.runRepo,
     versionCheck: versionCheck(0),
     log: (text) => (log += text),
+    ...options,
   });
   assert.ok(started);
   t.after(() => started.close());
@@ -1868,7 +1869,7 @@ async function loggedRun(t: TestContext) {
       .split('\n')
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-  return { fake, started, client, runLog, runKinds, workerLog: () => log };
+  return { fake, started, client, socketPath, runLog, runKinds, workerLog: () => log };
 }
 
 test('a worker whose run log cannot be written says so once in its own log and goes on without it', async (t) => {
@@ -1898,6 +1899,137 @@ test('a worker that meets a newer client during a watching run writes worker.upg
     [{ kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' }],
   );
   assert.match(workerLog(), /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n/m);
+  fake.finish();
+  await started.closed;
+});
+
+test('a worker that has stopped a run for a newer client retargets the upgrade when an even newer client connects and writes a new worker.upgrade', async (t) => {
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t);
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  client.send({
+    type: 'hello',
+    version: '2.2.0',
+    launch: { command: 'npx', args: ['-y', 'next-issue@2.2.0', 'serve'] },
+  });
+  const asked = await client.next(
+    (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
+  );
+  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+    from: '2.0.0',
+    to: '2.2.0',
+    resumes: true,
+  });
+  const records = await runKinds();
+  assert.deepEqual(
+    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
+    [
+      { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+      { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
+    ],
+  );
+  assert.match(
+    workerLog(),
+    /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.2\.0 resumes=true\n$/m,
+  );
+  client.send({ type: 'stop', root: '/repo' });
+  await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
+  fake.finish();
+  await started.closed;
+});
+
+test('a worker that raises an upgrade target for a still newer client does not run the npx version check', async (t) => {
+  const checked: string[] = [];
+  const { fake, started, client } = await loggedRun(t, {
+    versionCheck: versionCheck(0, checked),
+  });
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  client.send({ type: 'hello', version: '2.2.0' });
+  const asked = await client.next(
+    (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
+  );
+  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+    from: '2.0.0',
+    to: '2.2.0',
+  });
+  assert.deepEqual(checked, []);
+  fake.finish();
+  await started.closed;
+});
+
+test('a worker that has stopped a run for a newer client retargets to a still newer npm version after checking that npx can run it', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.2.0' });
+  const checked: string[] = [];
+  const { fake, started, client, runKinds, workerLog } = await loggedRun(t, {
+    registry: registry.url,
+    versionCheck: versionCheck(0, checked),
+  });
+  client.send({ type: 'hello', version: '2.1.0' });
+  await client.next(upgrading);
+  await fake.controls().beforeClaim?.();
+  const asked = await client.next(
+    (value) => value.type === 'runs' && value.runs['/repo']?.upgrade?.to === '2.2.0',
+  );
+  assert.deepEqual(asked.type === 'runs' && asked.runs['/repo']!.upgrade, {
+    from: '2.0.0',
+    to: '2.2.0',
+    resumes: true,
+  });
+  assert.deepEqual(checked, ['2.2.0']);
+  const records = await runKinds();
+  assert.deepEqual(
+    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
+    [
+      { kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' },
+      { kind: 'worker.upgrade', from: '2.0.0', to: '2.2.0', runId: 'r' },
+    ],
+  );
+  assert.match(
+    workerLog(),
+    /^\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.1\.0\n\d\d:\d\d:\d\d worker\.upgrade from=2\.0\.0 to=2\.2\.0 resumes=true\n$/m,
+  );
+  client.send({ type: 'stop', root: '/repo' });
+  await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
+  fake.finish();
+  await started.closed;
+});
+
+test('a worker that receives a client version or npm version that is not newer than its upgrade target leaves the upgrade unchanged', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.1.0' });
+  const checked: string[] = [];
+  const { fake, started, client, socketPath, runKinds } = await loggedRun(t, {
+    registry: registry.url,
+    versionCheck: versionCheck(0, checked),
+  });
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: 'npx', args: ['-y', 'next-issue@2.1.0', 'serve'] },
+  });
+  await client.next(upgrading);
+  client.send({
+    type: 'hello',
+    version: '2.0.5',
+    launch: { command: 'npx', args: ['-y', 'next-issue@2.0.5', 'serve'] },
+  });
+  await fake.controls().beforeClaim?.();
+  assert.deepEqual(checked, []);
+  const observer = await connect(t, socketPath);
+  const observed = await observer.next(runsOf);
+  assert.deepEqual(observed.type === 'runs' && observed.runs['/repo']!.upgrade, {
+    from: '2.0.0',
+    to: '2.1.0',
+    resumes: true,
+  });
+  await observer.close();
+  const records = await runKinds();
+  assert.deepEqual(
+    records.map(({ kind, from, to, runId }) => ({ kind, from, to, runId })),
+    [{ kind: 'worker.upgrade', from: '2.0.0', to: '2.1.0', runId: 'r' }],
+  );
+  client.send({ type: 'stop', root: '/repo' });
+  await client.next((value) => value.type === 'runs' && value.runs['/repo']?.upgrade === undefined);
   fake.finish();
   await started.closed;
 });

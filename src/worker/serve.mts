@@ -237,16 +237,17 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   const checkLatest = async (run: Run): Promise<void> => {
     npmCheckedAt = npmNow();
     const latest = await latestVersion(options.registry ?? NPM_LATEST);
-    if (latest === undefined || !isNewer(latest, options.version)) {
+    if (latest === undefined || !isNewer(latest, restart ?? options.version)) {
       return;
     }
-    if (restart === undefined && !(await runnable(latest))) {
+    if (!(await runnable(latest))) {
       return;
     }
-    if (restart === undefined) {
-      restart = latest;
-      successor = (options.successorLaunch ?? npxLaunch)(latest);
+    if (!isNewer(latest, restart ?? options.version)) {
+      return;
     }
+    restart = latest;
+    successor = (options.successorLaunch ?? npxLaunch)(latest);
     upgradeBetweenIssues(run, true);
   };
 
@@ -418,12 +419,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
         throw new Error('a hello message needs its launch as a command and a list of args');
       }
       if (isNewer(value.version, options.version)) {
-        if (restart === undefined) {
+        if (restart === undefined || isNewer(value.version, restart)) {
           restart = value.version;
           successor = value.launch;
-        }
-        if (lastRun !== undefined) {
-          upgradeBetweenIssues(lastRun);
+          if (lastRun !== undefined) {
+            upgradeBetweenIssues(lastRun);
+          }
         }
         closeWhenIdle();
       }

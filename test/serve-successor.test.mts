@@ -92,6 +92,139 @@ test('a watching run that stops for a newer client comes back on the newer worke
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
+test('a run whose upgrade a still newer client raises comes back on the newer client worker', async (t) => {
+  const { root, fake, started, socketPath } = await oldWorker(t);
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.1.0', '0', '0'] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade?.to === '2.1.0');
+  client.send({
+    type: 'hello',
+    version: '2.2.0',
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.2.0', '0', '0'] },
+  });
+  const asked = await client.next((value) => runOf(root, value)?.upgrade?.to === '2.2.0');
+  assert.deepEqual(runOf(root, asked)?.upgrade, {
+    from: '2.0.0',
+    to: '2.2.0',
+    resumes: true,
+  });
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.2.0',
+  });
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  assert.equal(resumed?.status, 'running');
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => value.type === 'end');
+});
+
+test('a worker whose npm version check finishes after a newer client connects hands its run over on the newer client worker', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.1.0' });
+  const marker = join(await tempDir(), 'release');
+  const checked: string[] = [];
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    registry: registry.url,
+    successorLaunch: (version) => ({
+      command: process.execPath,
+      args: [SUCCESSOR, version, '0', '0'],
+    }),
+    versionCheck: (version) => {
+      checked.push(version);
+      return {
+        command: process.execPath,
+        args: [
+          '-e',
+          `const fs=require('node:fs');const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(marker)})){clearInterval(t);process.exit(0)}},10)`,
+        ],
+      };
+    },
+  });
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  const checking = fake.controls().beforeClaim?.();
+  while (checked.length === 0) {
+    await delay(10);
+  }
+  assert.deepEqual(checked, ['2.1.0']);
+  client.send({
+    type: 'hello',
+    version: '2.2.0',
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.2.0', '0', '0'] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade?.to === '2.2.0');
+  await appendFile(marker, '');
+  await checking;
+  const observer = await connect(t, socketPath);
+  const observed = runOf(root, await observer.next((value) => value.type === 'runs'));
+  assert.deepEqual(observed?.upgrade, { from: '2.0.0', to: '2.2.0', resumes: true });
+  await observer.close();
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.2.0',
+  });
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  assert.equal(resumed?.status, 'running');
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => value.type === 'end');
+});
+
+test('a run whose upgrade npm raises after a newer client comes back on the npm successor', async (t) => {
+  const registry = await fakeRegistry(t, { version: '2.2.0' });
+  const checked: string[] = [];
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    registry: registry.url,
+    successorLaunch: (version) => ({
+      command: process.execPath,
+      args: [SUCCESSOR, version, '0', '0'],
+    }),
+    versionCheck: versionCheck(0, checked),
+  });
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR, '2.1.0', '0', '0'] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade?.to === '2.1.0');
+  await fake.controls().beforeClaim?.();
+  const asked = await client.next((value) => runOf(root, value)?.upgrade?.to === '2.2.0');
+  assert.deepEqual(runOf(root, asked)?.upgrade, {
+    from: '2.0.0',
+    to: '2.2.0',
+    resumes: true,
+  });
+  assert.deepEqual(checked, ['2.2.0']);
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.2.0',
+  });
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  assert.equal(resumed?.status, 'running');
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => value.type === 'end');
+});
+
 test('a person who switches the hunt severity of a running run to low sees the run stop for a newer client and come back on the newer worker hunting at low', async (t) => {
   const { root, fake, started, socketPath } = await oldWorker(t);
   const client = await connect(t, socketPath);
