@@ -34,6 +34,7 @@ export type IssueState = {
   squashing?: string;
   reviewing?: string;
   branchHead?: string;
+  setupBase?: string;
   approvedHead?: string;
   reviewRounds: number;
   reviewLog: ReviewRound[];
@@ -139,6 +140,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.squashing, 'string') &&
     isOptional(value.reviewing, 'string') &&
     isOptional(value.branchHead, 'string') &&
+    isOptional(value.setupBase, 'string') &&
     isOptional(value.approvedHead, 'string') &&
     typeof value.reviewRounds === 'number' &&
     Array.isArray(value.reviewLog) &&

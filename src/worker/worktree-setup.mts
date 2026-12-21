@@ -6,9 +6,11 @@ import { type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import type { SetupResult } from './ports.mts';
 import { keepTail } from '../shared/text.mts';
 import { heldOnBase, unsettledNote } from './unsettled.mts';
+import { writeState } from '../shared/state.mts';
 
 export async function setUp(job: Run): Promise<Round> {
-  const saved = await job.context.ports.revision(job.worktree);
+  const current = await job.context.ports.revision(job.worktree);
+  const saved = await setupStart(job, current);
   const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
     if (job.resumed) {
@@ -19,6 +21,18 @@ export async function setUp(job: Run): Promise<Round> {
     return ROUND_CONTINUE;
   }
   return failSetup(job, setup, saved, unsettledBase(job));
+}
+
+async function setupStart(job: Run, current: string): Promise<string> {
+  const { state } = job;
+  if (job.resumed && state.phase === 'claimed' && state.setupBase !== undefined) {
+    return state.setupBase;
+  }
+  if (!job.resumed && state.setupBase === undefined) {
+    state.setupBase = current;
+    await writeState(job.context.repo, state);
+  }
+  return current;
 }
 
 export async function setUpMergedBase(
