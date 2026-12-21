@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -57,15 +58,15 @@ async function removeUserSkills(root: string): Promise<string[]> {
   for (const folder of skillsFolders(homedir())) {
     for (const name of OWN_SKILLS) {
       const target = join(folder, name);
-      const hash = await skillHash(target);
-      if (hash === undefined) {
+      const info = await unlessMissing(() => lstat(target));
+      if (info === undefined) {
         continue;
       }
-      if (await isOwnSkill(target, hash)) {
+      if (info.isDirectory() && (await isKnownShippedSkill(target, name))) {
         await rm(target, { recursive: true, force: true });
         notes.push(`removed ${target}`);
       } else {
-        notes.push(`kept ${target}: not a next-issue skill`);
+        notes.push(`kept ${target}: edited or not a known next-issue copy`);
       }
     }
   }
@@ -176,7 +177,7 @@ export async function installSkills(root: string): Promise<string[]> {
 }
 
 async function skillHash(folder: string): Promise<string | undefined> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(folder, { recursive: true, withFileTypes: true });
   } catch (error) {
@@ -199,7 +200,7 @@ async function skillHash(folder: string): Promise<string | undefined> {
 }
 
 async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
-  let marker;
+  let marker: string | undefined;
   try {
     marker = await readFile(join(folder, OWNERSHIP_MARKER), 'utf8');
   } catch (error) {
@@ -212,6 +213,18 @@ async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
   }
   const installed = hash ?? (await skillHash(folder));
   return installed !== undefined && LEGACY_SKILL_HASHES.has(installed);
+}
+
+async function isKnownShippedSkill(folder: string, name: string): Promise<boolean> {
+  const files = await readdir(folder, { withFileTypes: true });
+  if (!files.every((file) => file.isFile() && file.name !== '.DS_Store')) {
+    return false;
+  }
+  const hash = await skillHash(folder);
+  return (
+    hash !== undefined &&
+    ((await skillHash(join(SKILLS, name))) === hash || LEGACY_SKILL_HASHES.has(hash))
+  );
 }
 
 async function isTracked(root: string, folder: string): Promise<boolean> {
@@ -243,14 +256,7 @@ export async function uninstallSkills(root: string): Promise<string[]> {
         notes.push(`kept ${folder}: tracked by git`);
         continue;
       }
-      const files = await readdir(target, { withFileTypes: true });
-      const hash = files.every((file) => file.isFile() && file.name !== '.DS_Store')
-        ? await skillHash(target)
-        : undefined;
-      if (
-        hash !== undefined &&
-        ((await skillHash(join(SKILLS, name))) === hash || LEGACY_SKILL_HASHES.has(hash))
-      ) {
+      if (await isKnownShippedSkill(target, name)) {
         await rm(target, { recursive: true, force: true });
         notes.push(`removed ${folder}`);
       } else {
@@ -289,12 +295,12 @@ export async function refreshSkills(root: string): Promise<string[]> {
   for (const name of OWN_SKILLS) {
     const shipped = await skillHash(join(SKILLS, name));
     const projectNotes = await refreshFolders(project, name, shipped);
-    if (projectNotes !== undefined) {
-      notes.push(...projectNotes);
-    } else {
+    if (projectNotes === undefined) {
       for (const folder of project) {
         notes.push(await replaceSkill(folder, name));
       }
+    } else {
+      notes.push(...projectNotes);
     }
   }
   return [...notes, ...(await removeUserSkills(root))];

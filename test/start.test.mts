@@ -336,6 +336,19 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   }
 });
 
+test('a user who runs start keeps their customised user-wide skill', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const folder = join(home, '.agents', 'skills', 'create-issue');
+  await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
+  const skill = join(folder, 'SKILL.md');
+  const customised = `${await readFile(skill, 'utf8')}\nFollow our team's issue checklist.\n`;
+  await writeFile(skill, customised);
+
+  await startWithSkills(t, root, home);
+  assert.equal(await readFile(skill, 'utf8'), customised);
+});
+
 test('a user with neither copy of a skill who runs start gets it installed in .claude/skills and .agents/skills of the main worktree and sees wrote with each folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
@@ -368,7 +381,7 @@ for (const [own, sibling] of [
     const stderr = await startWithSkills(t, root, home);
     assert.deepEqual(await readdir(user), ['SKILL.md']);
     assert.equal(await readFile(join(user, 'SKILL.md'), 'utf8'), mine);
-    assert.match(stderr, new RegExp(`^kept ${user}: not a next-issue skill$`, 'm'));
+    assert.match(stderr, new RegExp(`^kept ${user}: edited or not a known next-issue copy$`, 'm'));
     assert.doesNotMatch(stderr, /^(updated|removed) /m);
     assert.deepEqual(await readdir(home), [own]);
     for (const folder of [own, sibling]) {
@@ -398,7 +411,9 @@ for (const scope of ['user', 'project']) {
       assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'team.md']);
       assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
       assert.equal(await readFile(join(folder, 'team.md'), 'utf8'), 'team notes\n');
-      assert.match(stderr, new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+      const reason =
+        scope === 'user' ? 'edited or not a known next-issue copy' : 'not a next-issue skill';
+      assert.match(stderr, new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
     }
     assert.doesNotMatch(stderr, /^updated /m);
   });

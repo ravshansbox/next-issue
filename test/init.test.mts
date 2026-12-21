@@ -238,7 +238,9 @@ test('a user with custom create-issue and answer-hand-over skills whose descript
       assert.deepEqual((await readdir(folder)).sort(), ['SKILL.md', 'notes.md']);
       assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), skill);
       assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'mine');
-      assert.match(stdout, new RegExp(`^kept ${folder}: not a next-issue skill$`, 'm'));
+      const reason =
+        scope === 'user' ? 'edited or not a known next-issue copy' : 'not a next-issue skill';
+      assert.match(stdout, new RegExp(`^kept ${folder}: ${reason}$`, 'm'));
       assert.doesNotMatch(stdout, new RegExp(`wrote ${folder}`));
     }
   }
@@ -266,6 +268,19 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   assert.deepEqual(await readdir(join(home, '.agents', 'skills')), []);
   await assertInstalled(join(root, '.claude', 'skills'));
   await assertInstalled(join(root, '.agents', 'skills'));
+});
+
+test('a user who runs init keeps their customised user-wide skill', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const folder = join(home, '.claude', 'skills', 'create-issue');
+  await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
+  const skill = join(folder, 'SKILL.md');
+  const customised = `${await readFile(skill, 'utf8')}\nFollow our team's issue checklist.\n`;
+  await writeFile(skill, customised);
+
+  await init(root, home, []);
+  assert.equal(await readFile(skill, 'utf8'), customised);
 });
 
 test('a user who runs init when the skill copy fails part way keeps the skill installed before, has no half-written copy left and gets an error and exit code 1', async () => {
