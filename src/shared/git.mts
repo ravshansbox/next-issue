@@ -142,6 +142,29 @@ export async function discardChanges(
   return reset;
 }
 
+export async function saveEdits(cwd: string): Promise<string | undefined> {
+  if (!(await isDirty(cwd))) {
+    return undefined;
+  }
+  try {
+    await git(cwd, ['add', '-A']);
+    const snapshot = await git(cwd, ['stash', 'create', 'next-issue: edits']);
+    return snapshot === '' ? undefined : snapshot;
+  } finally {
+    await git(cwd, ['reset', '-q']);
+  }
+}
+
+export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {
+  const parent = await git(cwd, ['rev-parse', `${snapshot}^`]);
+  const output = await gitRaw(cwd, ['diff', '--name-only', '--no-renames', '-z', parent, snapshot]);
+  const paths = output.split('\0').filter(Boolean);
+  if (paths.length === 0) {
+    return;
+  }
+  await must('git', ['restore', '--source', snapshot, '--worktree', '--', ...paths], { cwd });
+}
+
 export async function resetHard(cwd: string, target: string): Promise<void> {
   await git(cwd, ['reset', '--hard', target]);
   await git(cwd, ['clean', '-fd']);
