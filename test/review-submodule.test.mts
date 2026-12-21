@@ -14,6 +14,8 @@ async function submodule(ignore = 'all') {
   const before = await commit(dependency, 'old.txt');
   const { repo } = await clones();
   const { root } = repo;
+  await git(root, 'config', 'user.name', 't');
+  await git(root, 'config', 'user.email', 't@t');
   const vendor = join(root, 'vendor');
   await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
   await git(root, 'config', '-f', '.gitmodules', 'submodule.vendor.ignore', ignore);
