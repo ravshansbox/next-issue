@@ -1,4 +1,4 @@
-import { refuseWhenStopped } from '../shared/children.mts';
+import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
 import { escalateAndFinish } from './handover.mts';
@@ -9,8 +9,13 @@ import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function setUp(job: Run): Promise<Round> {
   const saved = await job.context.ports.revision(job.worktree);
-  const setup = await runSetup(job);
+  const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
+    if (job.state.phase === 'approved') {
+      await evenWhenStopped(() =>
+        job.context.ports.discardChanges(job.worktree, saved, job.branch),
+      );
+    }
     return ROUND_CONTINUE;
   }
   return failSetup(job, setup, saved, unsettledBase(job));
@@ -21,11 +26,20 @@ export async function setUpMergedBase(
   when: string,
   saved: string,
 ): Promise<Finished | undefined> {
-  const setup = await runSetup(job);
+  const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
     return undefined;
   }
   return failSetup(job, setup, saved, '', ` ${when}`);
+}
+
+async function restoreOnStop<T>(job: Run, saved: string, body: () => Promise<T>): Promise<T> {
+  try {
+    return await body();
+  } catch (error) {
+    await evenWhenStopped(() => job.context.ports.discardChanges(job.worktree, saved, job.branch));
+    throw error;
+  }
 }
 
 async function failSetup(
