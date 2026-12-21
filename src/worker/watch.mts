@@ -103,6 +103,7 @@ async function huntIssues(
       step = 0;
       continue;
     }
+    const changed = hunting.changed();
     const ready = await hunter.ready(running, failed).catch(() => undefined);
     if (stopped()) {
       return;
@@ -124,7 +125,9 @@ async function huntIssues(
     if (stopped() || !hunting.on()) {
       continue;
     }
-    const changed = hunting.changed();
+    if (changed.aborted) {
+      step = 0;
+    }
     await hunter.wait(backOffMinutes(step), AbortSignal.any([signal, changed]));
     if (changed.aborted) {
       step = 0;
