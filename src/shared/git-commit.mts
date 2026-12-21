@@ -52,10 +52,13 @@ export async function commitEverything(
   { hooks = true, format, staging = 'all' }: CommitOptions = {},
 ): Promise<boolean> {
   await format?.();
-  const excluded = staging === 'parentFiles' ? await nestedRepositoryExclusions(cwd) : [];
+  const excluded = await untrackedNestedRepositoryExclusions(cwd);
+  if (staging === 'parentFiles') {
+    excluded.push(...(await indexedSubmoduleExclusions(cwd)));
+  }
   await git(cwd, ['add', '-A', '--', ...excluded]);
   if (
-    (format !== undefined || staging === 'parentFiles') &&
+    (format !== undefined || staging === 'parentFiles' || excluded.length > 0) &&
     (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', 'HEAD']))
   ) {
     return false;
@@ -68,15 +71,12 @@ export async function stageTrackedFiles(cwd: string): Promise<void> {
   await git(cwd, ['add', '-u', '--', ...(await indexedSubmoduleExclusions(cwd))]);
 }
 
-async function nestedRepositoryExclusions(cwd: string): Promise<string[]> {
-  const indexed = await indexedSubmoduleExclusions(cwd);
+async function untrackedNestedRepositoryExclusions(cwd: string): Promise<string[]> {
   const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
-  return indexed.concat(
-    untracked
-      .split('\0')
-      .filter((path) => path.endsWith('/'))
-      .map((path) => excludePath(path.slice(0, -1))),
-  );
+  return untracked
+    .split('\0')
+    .filter((path) => path.endsWith('/'))
+    .map((path) => excludePath(path.slice(0, -1)));
 }
 
 function excludePath(path: string): string {
