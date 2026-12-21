@@ -49,6 +49,7 @@ export async function saveSetupOutput(cwd: string, candidate: string): Promise<v
   }
   await git(cwd, ['reset', '--mixed', candidate]);
   await git(cwd, ['checkout-index', '--all', '--force', '--index']);
+  await git(cwd, ['submodule', 'update', '--checkout', '--recursive']);
   await commitEverything(cwd, 'chore: setup output', { hooks: false, staging: 'parentFiles' });
 }
 
