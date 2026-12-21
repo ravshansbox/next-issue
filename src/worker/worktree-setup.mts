@@ -11,7 +11,7 @@ export async function setUp(job: Run): Promise<Round> {
   const saved = await job.context.ports.revision(job.worktree);
   const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
-    if (job.state.phase === 'approved') {
+    if (job.resumed) {
       await evenWhenStopped(() =>
         job.context.ports.discardChanges(job.worktree, saved, job.branch),
       );

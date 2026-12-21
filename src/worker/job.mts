@@ -41,6 +41,7 @@ export type Run = {
   mainBroken: boolean;
   repairing: boolean;
   handedOver: boolean;
+  resumed: boolean;
   earlierHandOver?: PendingHandOver;
   asides: string[];
   slot?: Slot;

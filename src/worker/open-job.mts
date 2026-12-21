@@ -58,6 +58,7 @@ export async function openJob(
     mainBroken: false,
     repairing: false,
     handedOver,
+    resumed: !start,
     earlierHandOver: state.pendingHandOver,
     asides: [],
   };

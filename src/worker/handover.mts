@@ -113,6 +113,7 @@ export async function finishClosing(
     mainBroken: false,
     repairing: false,
     handedOver: false,
+    resumed: false,
     asides: [],
   };
   return (await finishDone(job)).report;
