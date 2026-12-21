@@ -5,7 +5,7 @@ description: Turn a problem into a clear GitHub issue that the next-issue worker
 
 # Create an issue
 
-Turn the problem of the user into one GitHub issue, or a split of linked issues when the change is too big for one commit, in the format of `template.md`, next to this file.
+Turn the problem of the user into one GitHub issue, or a split of linked issues, in the format of `template.md`, next to this file. Propose separate issues for unrelated changes, even two one-line fixes, and for a change that does not fit one atomic commit that leaves the trunk green. Keep related work together when it fits one atomic commit that leaves the trunk green.
 
 When the user discusses, decides on or asks for a change to the code of a repository that has `.next-issue/config.json`, do not edit files. Once the user decides on the change, file an issue, and never ask whether to file it or whether to make the change in this session instead.
 
@@ -16,8 +16,8 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
 
    Investigate the code when the problem touches it. Read the relevant files and note what you find, with file paths. Run `gh issue list --repo <repo>` and note each open issue that must be done first, including the issues you create in the same session.
 
-3. Judge whether the change fits one atomic commit that leaves the trunk green. When it does not, propose a split into issues that each land alone and keep the trunk green, in the order they land, and note which issues of the split each one depends on.
-4. Ask numbered questions about anything that is unclear: the scope, the expected behaviour, the acceptance criteria. When you propose a split, ask the user to confirm the split with the other questions. Label options with letters and recommend one. Ask again until no question is open.
+3. Judge whether the change addresses one logical change and fits one atomic commit that leaves the trunk green. When either condition is not met, propose a split into issues that each address one logical change, land alone and keep the trunk green, in the order they land, and note which issues of the split each one depends on, linking only actual dependencies.
+4. Ask numbered questions about anything that is unclear: the scope, the expected behaviour, the acceptance criteria. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Label options with letters and recommend one. Ask again until no question is open.
 5. List every choice the implementer would have to make, for example the approach, where data comes from, what to delete and which files to change. Ask the user about each choice that has more than one reasonable answer, with lettered options and a recommended one. Ask these with the questions of step 4.
 6. Once the user has decided on the change and no question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write each answered choice in `Decisions`. Leave `Decisions` empty when no choice needed asking. Leave `Open questions` empty.
 7. Find the ready label, `<ready>`: the value of `labels.ready` in `<root>/.next-issue/config.json`, with `<root>` from step 2. The worker claims only issues with that label. When `labels.ready` is not set, or there is no config file, `<ready>` is `status:todo`.
