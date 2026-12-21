@@ -49,15 +49,40 @@ Object.assign(target.context.ports, {
 await target.run();
 `;
 
-async function waitFor(path: string, timeoutMs: number): Promise<void> {
+async function waitForMarker(
+  child: ReturnType<typeof spawn>,
+  marker: string,
+  stderr: () => string,
+): Promise<void> {
+  const timeoutMs = 60_000;
+  let failure: Error | undefined;
+  child.once('error', (error) => {
+    failure ??= new Error(`worker failed to spawn: ${error.message}\n${stderr()}`);
+  });
+  child.once('close', (code, signal) => {
+    if (!existsSync(marker)) {
+      failure ??= new Error(
+        `worker exited before ${marker}: code ${code}, signal ${signal}\n${stderr()}`,
+      );
+    }
+  });
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    if (existsSync(path)) {
+    if (failure) {
+      throw failure;
+    }
+    if (existsSync(marker)) {
       return;
     }
     await sleep(25);
   }
-  throw new Error(`timed out waiting for ${path}`);
+  if (failure) {
+    throw failure;
+  }
+  if (existsSync(marker)) {
+    return;
+  }
+  throw new Error(`timed out after ${timeoutMs / 1000}s waiting for ${marker}\n${stderr()}`);
 }
 
 test(
@@ -68,22 +93,31 @@ test(
     await git(repo.root, 'config', 'user.name', 't');
     await git(repo.root, 'config', 'user.email', 't@t');
     const marker = `${await tempDir()}/test-changed-started`;
+    let stderr = '';
     const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, repo.root, marker], {
       cwd: repo.root,
       env: process.env,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
     });
-    const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-    t.onTestFinished(() => {
-      try {
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    let exited = false;
+    const closed = new Promise<void>((resolve) => {
+      child.once('close', () => {
+        exited = true;
+        resolve();
+      });
+    });
+    t.onTestFinished(async () => {
+      if (!exited) {
         child.kill('SIGKILL');
-      } catch {
-        return;
+        await closed;
       }
     });
-    await waitFor(marker, 120_000);
+    await waitForMarker(child, marker, () => stderr);
     child.kill('SIGKILL');
-    await exited;
+    await closed;
 
     const testChanged = [
       `if [ ! -f ${JSON.stringify(marker)} ]; then`,
