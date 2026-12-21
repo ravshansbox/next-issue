@@ -50,7 +50,9 @@ async function runChecks(job: Run): Promise<Failed | undefined> {
         config.logMaxChars,
       ),
     );
-    await evenWhenStopped(() => ports.discardChanges(worktree, head, branch));
+    await evenWhenStopped(() =>
+      ports.discardChanges(worktree, head, branch, { discardSubmoduleEdits: true }),
+    );
     refuseWhenStopped();
     log.record('check.output', {
       cmd: command,

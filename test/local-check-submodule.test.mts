@@ -52,6 +52,33 @@ test('a user whose setup generates a file inside a submodule gets the local chec
   assert.ok((await landedNames(other)).includes('implementer.txt'));
 });
 
+test('a worker discards tracked submodule edits between local checks and hands over when the next check fails', async (t) => {
+  const { repo, other } = await repositoryWithSubmodule();
+  const target = await harness(t, {
+    root: repo.root,
+    config: {
+      maxCiFixes: 0,
+      commands: {
+        setup: 'git -c protocol.file.allow=always submodule update --init',
+        format: 'true',
+        typecheck: 'true',
+        lint: 'echo updated > vendor/source.txt',
+        test: 'grep -qx updated vendor/source.txt',
+      },
+    },
+  });
+  useGit(target, async () => undefined);
+  Object.assign(target.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+
+  const report = await target.run();
+  assert.ok(
+    !(await landedNames(other)).includes('implementer.txt'),
+    `Worker incorrectly pushed the change and reported ${report.outcome}`,
+  );
+  assert.equal(report.outcome, 'needs-human');
+  assert.match(report.reason ?? '', /^local checks failed: grep/);
+});
+
 test('a worker discards the reviewer’s tracked submodule edits and hands over when the local check fails', async (t) => {
   const { repo, other } = await repositoryWithSubmodule();
   const target = await harness(t, {
