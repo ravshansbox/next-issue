@@ -202,6 +202,29 @@ test('the implementer and every fixer kind are told the engineering rules', () =
   }
 });
 
+test('the implementer and every fixer kind are told to make the smallest change and report only observed results', () => {
+  const prompts = [
+    implementPrompt(ISSUE, []),
+    ...(['review', 'checks', 'local', 'conflict'] as const).map((kind) =>
+      fixPrompt(ISSUE, [], 'The reason.', 'the detail', [], kind),
+    ),
+  ];
+  for (const prompt of prompts) {
+    assert.match(prompt, /Make the smallest change that solves the issue\./);
+    assert.match(prompt, /Report only results you have observed\./);
+  }
+});
+
+test('the implementer states what remains uncertain, how to verify it and the trade-offs of each option when asking questions', () => {
+  const prompt = implementPrompt(ISSUE, []);
+  assert.match(
+    prompt,
+    /Write each question on its own line in the form `question: <n>\. <question>`, numbered from 1\./,
+  );
+  assert.match(prompt, /state what remains uncertain and how to verify it/);
+  assert.match(prompt, /give the trade-offs of each option and recommend one/);
+});
+
 test('the implementer, every fixer kind and the first reviewer are told to write no test when there is no behaviour to test', () => {
   const prompts = [
     implementPrompt(ISSUE, []),

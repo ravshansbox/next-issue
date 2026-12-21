@@ -15,6 +15,8 @@ const ENGINEERING_RULES = [
   'Test behaviour that a user can observe, not internals. Give each test a description that names the actor, the action and the observable outcome.',
   'Write no test when there is no behaviour to test, such as a change to docs, config or other text.',
   'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
+  'Make the smallest change that solves the issue.',
+  'Report only results you have observed.',
   'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
   README_RULE,
 ].join('\n');
@@ -38,7 +40,7 @@ const COMMIT_RULES = [
 
 const QUESTION_RULES = [
   'Check the issue first. When the scope, the expected behaviour or the acceptance criteria are ambiguous, make no change and ask instead of guessing.',
-  'Write each question on its own line in the form `question: <n>. <question>`, numbered from 1. In each question, label its options with letters and recommend one.',
+  'Write each question on its own line in the form `question: <n>. <question>`, numbered from 1. In each question, state what remains uncertain and how to verify it, label its options with letters, give the trade-offs of each option and recommend one.',
   'The harness then hands the issue to a person with your questions.',
 ].join('\n');
 
