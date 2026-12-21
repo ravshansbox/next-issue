@@ -663,8 +663,8 @@ for (const [checks, state] of [
   ['some', 'pass'],
   ['none', 'none'],
 ] as const) {
-  test(`a user with a one-minute check timeout and the default grace time whose landed commit has ${state === 'pass' ? 'passing checks' : 'no checks'} gets the issue closed and done`, async (t) => {
-    const target = await harness(t, { config: { checkTimeoutMinutes: 1 } });
+  test(`a user with a two-minute check timeout and the default grace time whose landed commit has ${state === 'pass' ? 'passing checks' : 'no checks'} gets the issue closed and done`, async (t) => {
+    const target = await harness(t, { config: { checkTimeoutMinutes: 2 } });
     const time = fakeClock();
     target.context.ports.waitForCiChecks = (_repo, _sha, _branch, options) =>
       pollChecks(
@@ -682,6 +682,27 @@ for (const [checks, state] of [
     expect(time.time).toBe(60_000);
   });
 }
+
+test('a user with a one-minute check timeout and the default grace time whose landed commit has passing checks gets the issue handed over with main checks timeout rather than closed', async (t) => {
+  const target = await harness(t, { config: { checkTimeoutMinutes: 1 } });
+  const time = fakeClock();
+  target.context.ports.waitForCiChecks = (_repo, _sha, _branch, options) =>
+    pollChecks(
+      {
+        list: async () => 'some',
+        watch: async () => 'pass',
+      },
+      options,
+      time,
+    );
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks timeout');
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.labels.every((entry) => entry.label !== 'status:done')).toBeTruthy();
+  expect(time.time).toBe(60_000);
+});
 
 async function failingReads(
   t: TestContext,

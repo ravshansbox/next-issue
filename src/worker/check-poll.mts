@@ -51,7 +51,7 @@ export async function pollChecks(
       if (errorMatches(last, RATE_LIMIT)) {
         return 'limited';
       }
-      return last === 'pass' || last === 'none' ? last : 'timeout';
+      return 'timeout';
     }
     const state = await read(probe, rest, () => (shown ??= clock.now()));
     refuseWhenStopped();
@@ -59,7 +59,10 @@ export async function pollChecks(
       if (errorMatches(state, RATE_LIMIT)) {
         return 'limited';
       }
-      return state === 'pass' || state === 'none' ? state : 'timeout';
+      if (state === 'pass' || state === 'none') {
+        return settled(state, clock.now() - (shown ?? 0), options.graceMs) ?? 'timeout';
+      }
+      return 'timeout';
     }
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
