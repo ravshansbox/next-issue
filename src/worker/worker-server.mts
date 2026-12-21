@@ -123,8 +123,11 @@ export function fileId(path: string): string {
 }
 
 export function removeOwned(owned: Owned): void {
-  if (owned.socket !== '' && fileId(owned.socketPath) === owned.socket) {
-    rmSync(owned.socketPath, { force: true });
+  if (owned.socket !== '') {
+    if (fileId(owned.socketPath) === owned.socket) {
+      rmSync(owned.socketPath, { force: true });
+    }
+    owned.socket = '';
   }
   if (owned.lock.owns()) {
     rmSync(owned.lockPath, { force: true });

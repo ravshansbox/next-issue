@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import fs, { existsSync } from 'node:fs';
 import { appendFile, realpath, stat } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -88,6 +89,44 @@ test('a watching run that stops for a newer client comes back on the newer worke
   assert.equal(resumed?.status, 'running');
   assert.equal(resumed?.watching, true);
   assert.equal(resumed?.hunting, true);
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(root, value)?.status === 'stopped');
+});
+
+test('a person who connects to the newer worker after a hand-over still reaches it when the successor socket reuses the old socket file id', async (t) => {
+  const { root, fake, started, socketPath } = await oldWorker(t);
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  const oldSocket = fs.statSync(socketPath);
+  const realStatSync = fs.statSync;
+  t.mock.method(fs, 'statSync', ((path: fs.PathLike, options?: fs.StatSyncOptions) => {
+    const actual = (
+      realStatSync as (path: fs.PathLike, options?: fs.StatSyncOptions) => fs.Stats | undefined
+    )(path, options);
+    return path === socketPath && actual !== undefined ? oldSocket : actual;
+  }) as typeof fs.statSync);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  assert.deepEqual(await fresh.next((value) => value.type === 'hello'), {
+    type: 'hello',
+    version: '2.1.0',
+  });
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  assert.equal(resumed?.status, 'running');
   fresh.send({ type: 'stop', root });
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
