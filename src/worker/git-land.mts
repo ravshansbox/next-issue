@@ -58,7 +58,7 @@ type Push = { pushed: true } | { pushed: false; error: string };
 
 export async function pushToBase(cwd: string, remote: string, base: string): Promise<Push> {
   const result = await oneFetchAtATime(() =>
-    run('git', ['push', remote, `HEAD:refs/heads/${base}`], { cwd }),
+    run('git', ['push', '--no-follow-tags', remote, `HEAD:refs/heads/${base}`], { cwd }),
   );
   return succeeded(result) ? { pushed: true } : { pushed: false, error: result.stderr };
 }

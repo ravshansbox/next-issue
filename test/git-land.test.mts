@@ -47,6 +47,20 @@ test('the worker squashes the change into one commit on top of the base and land
   assert.equal(await git(other, 'rev-parse', 'HEAD'), await git(path, 'rev-parse', 'HEAD'));
 });
 
+test('a user with push.followTags enabled lands a change without publishing a local release tag', async () => {
+  const { path, other } = await branch();
+  await git(path, 'config', 'push.followTags', 'true');
+  await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', 'origin/main');
+
+  assert.equal(await squashOnto(path, 'origin/main', 'feat: add b and c'), true);
+  assert.deepEqual(await pushToBase(path, 'origin', 'main'), { pushed: true });
+  await git(other, 'fetch', '-q', 'origin');
+  assert.equal(await git(other, 'rev-parse', 'origin/main'), await git(path, 'rev-parse', 'HEAD'));
+  assert.equal(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0'), '');
+  assert.equal(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0'), 'tag');
+  assert.equal(await git(path, 'config', '--get', 'push.followTags'), 'true');
+});
+
 test('the worker pushes the issue branch, pushes it again after a squash rewrote it, and deletes it from the remote', async () => {
   const { path, other, repo } = await branch();
   assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
