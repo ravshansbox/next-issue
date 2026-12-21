@@ -217,7 +217,7 @@ async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
 
 async function isKnownShippedSkill(folder: string, name: string): Promise<boolean> {
   const files = await readdir(folder, { withFileTypes: true });
-  if (!files.every((file) => file.isFile() && file.name !== '.DS_Store')) {
+  if (!files.every((file) => file.name === '.DS_Store' || file.isFile())) {
     return false;
   }
   const hash = await skillHash(folder);

@@ -336,6 +336,17 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   }
 });
 
+test('a user with a Finder .DS_Store in a user-wide next-issue skill copy who runs start gets it removed and sees removed with its folder', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const folder = join(home, '.agents', 'skills', 'create-issue');
+  await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
+  await writeFile(join(folder, '.DS_Store'), 'finder');
+  const stderr = await startWithSkills(t, root, home);
+  assert.match(stderr, new RegExp(`^removed ${folder}$`, 'm'));
+  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), []);
+});
+
 test('a user who runs start keeps their customised user-wide skill', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();

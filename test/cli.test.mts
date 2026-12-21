@@ -153,6 +153,21 @@ test('a user who uninstalls from a linked worktree removes only unedited untrack
   assert.equal(await readFile(exclude, 'utf8'), before);
 });
 
+test('a user who uninstalls with a Finder .DS_Store in an unedited project skill gets it removed and an added file keeps another copy', async () => {
+  const root = await repository();
+  await initCommand(root);
+  const removed = join(root, EXCLUDED[2]);
+  const kept = join(root, EXCLUDED[3]);
+  await writeFile(join(removed, '.DS_Store'), 'finder');
+  await writeFile(join(kept, 'team.md'), 'team notes\n');
+
+  await uninstallCommand(root, 'yes\n');
+
+  assert.equal(await exists(removed), false);
+  assert.equal(await exists(kept), true);
+  assert.equal(await readFile(join(kept, 'team.md'), 'utf8'), 'team notes\n');
+});
+
 test('a user who uninstalls after deleting a linked worktree removes unused owned exclusions and unedited skills', async () => {
   const root = await repository();
   const linked = await linkedWorktree(root);

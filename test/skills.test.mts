@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -171,4 +171,42 @@ test('a user whose init is killed after staging the new skill keeps the previous
   assert.equal(await retry.exited, 0, retry.stderr());
   assert.deepEqual(await readdir(join(root, '.claude')), ['skills']);
   await assertShipped(target, 'create-issue');
+});
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('a user who runs init with a Finder .DS_Store in an unedited user-wide skill copy gets it removed', async (t) => {
+  const home = await tempDir();
+  const root = await repository();
+  const folder = join(home, '.claude', 'skills', 'create-issue');
+  await mkdir(join(home, '.claude', 'skills'), { recursive: true });
+  await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
+  await writeFile(join(folder, '.DS_Store'), 'finder');
+  const started = initCommand(t, root, home);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.equal(await exists(folder), false, started.stdout());
+});
+
+test('a user who runs init with a Finder .DS_Store and an added file in a user-wide skill copy gets it kept', async (t) => {
+  const home = await tempDir();
+  const root = await repository();
+  const folder = join(home, '.claude', 'skills', 'create-issue');
+  await mkdir(join(home, '.claude', 'skills'), { recursive: true });
+  await cp(join(SKILLS, 'create-issue'), folder, { recursive: true });
+  await writeFile(join(folder, '.DS_Store'), 'finder');
+  await writeFile(join(folder, 'team.md'), 'team notes\n');
+  const started = initCommand(t, root, home);
+  assert.equal(await started.exited, 0, started.stderr());
+  assert.match(
+    started.stdout(),
+    new RegExp(`^kept ${folder}: edited or not a known next-issue copy$`, 'm'),
+  );
+  assert.equal(await exists(folder), true);
 });
