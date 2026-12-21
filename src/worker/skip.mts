@@ -268,7 +268,7 @@ function needsAnswer(saved: IssueState | undefined): boolean {
   return pending?.preserveWorktree === true && pending.labelled !== true;
 }
 
-function savedSkipReason(
+export function savedSkipReason(
   issue: Issue,
   config: Config,
   saved: IssueState | undefined,

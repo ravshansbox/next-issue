@@ -306,6 +306,38 @@ test('a maintainer who answers a saved hand-over without the ready label fills t
   );
 });
 
+test('the hunter counts a saved in-progress issue that the watch can resume', async (t) => {
+  const stopped = { ...ISSUE, labels: ['status:todo', 'status:in-progress'] };
+  const target = await harness(t, {
+    open: [stopped],
+    saved: { ...SAVED, phase: 'review' },
+    config: { huntCap: 1 },
+  });
+  target.context.ports.openBlockers = async () => [];
+  const batch = await pendingIssueBatch(target.context);
+  assert.deepEqual(
+    batch.issues.map((issue) => issue.number),
+    [stopped.number],
+  );
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(
+    ready.map((issue) => issue.number),
+    [stopped.number],
+  );
+});
+
+test('the hunter leaves out a saved preserved-worktree hand-over that waits for a reply', async (t) => {
+  const stopped = { ...ISSUE, labels: ['status:todo', 'status:in-progress'] };
+  const target = await limited(t, [stopped], {
+    config: { huntCap: 1 },
+    saved: { ...SAVED, pendingHandOver: { reason: 'No fix commit.', preserveWorktree: true } },
+  });
+  target.context.ports.openBlockers = async () => [];
+  const ready = await hunter(target.context).ready(new Set(), new Set());
+  assert.deepEqual(await outcomes(target), [[stopped.number, 'skipped']]);
+  assert.deepEqual(ready, []);
+});
+
 test('the hunter skips a hand-over with unreadable state and counts a newer answered hand-over', async (t) => {
   const answered = { ...ISSUE, labels: [...ISSUE.labels, 'status:needs-human'] };
   const target = await limited(t, [WAITING, answered], {

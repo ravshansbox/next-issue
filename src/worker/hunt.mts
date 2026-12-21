@@ -12,10 +12,10 @@ import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mt
 import { type Context, withNotes } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
-import { hasAnswer, huntIssueBatches, skipReason, waitingIssues } from './skip.mts';
+import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
-import { hasLabel } from '../shared/labels.mts';
-import { huntInstructionsPath, readState } from '../shared/state.mts';
+import { hasForeignMachineLabel } from '../shared/labels.mts';
+import { huntInstructionsPath, readState, savedIssues, type IssueState } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
 
@@ -145,7 +145,48 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
       async function* batches(): AsyncGenerator<Issue[]> {
         yield* huntIssueBatches(ports, repo, config.labels, budget);
         if (countReady().length < config.huntCap) {
+          yield* savedIssueBatch();
+        }
+        if (countReady().length < config.huntCap) {
           yield await waitingIssues(ports, repo, config, running, { includeUnready: true });
+        }
+      }
+      const savedStates = new Map<number, IssueState | 'broken' | undefined>();
+      const readSaved = async (number: number) => {
+        if (!savedStates.has(number)) {
+          savedStates.set(
+            number,
+            await readState(repo, number).catch((error: unknown) => {
+              recorder.scope({ issue: number }).event('state.unreadable', {
+                error: message(error),
+              });
+              return 'broken' as const;
+            }),
+          );
+        }
+        return savedStates.get(number);
+      };
+      async function* savedIssueBatch(): AsyncGenerator<Issue[]> {
+        const issues: Issue[] = [];
+        for (const number of await savedIssues(repo)) {
+          if (open.has(number) || running.has(number) || failed.has(number)) {
+            continue;
+          }
+          const saved = await readSaved(number);
+          if (saved === undefined || saved === 'broken') {
+            continue;
+          }
+          try {
+            const issue = await ports.viewIssue(repo, number);
+            if (issue.open && !hasForeignMachineLabel(issue.labels)) {
+              issues.push(issue);
+            }
+          } catch (error) {
+            recorder.scope({ issue: number }).event('issue.unreadable', { error: message(error) });
+          }
+        }
+        if (issues.length > 0) {
+          yield issues;
         }
       }
       for await (const batch of batches()) {
@@ -154,19 +195,11 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
           if (open.has(number) || running.has(number) || failed.has(number)) {
             continue;
           }
-          const waiting = hasLabel(issue.labels, config.labels.needsHuman);
-          const saved = waiting
-            ? await readState(repo, number).catch((error: unknown) => {
-                recorder.scope({ issue: number }).event('state.unreadable', {
-                  error: message(error),
-                });
-                return 'broken' as const;
-              })
-            : undefined;
+          const saved = await readSaved(number);
           if (
             saved === 'broken' ||
-            skipReason(issue, config, saved !== undefined, true) !== undefined ||
-            (waiting && !(await hasAnswer(context, issue, saved)))
+            savedSkipReason(issue, config, saved, await hasAnswer(context, issue, saved)) !==
+              undefined
           ) {
             continue;
           }
