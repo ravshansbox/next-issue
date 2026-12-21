@@ -93,6 +93,8 @@ test('the worker keeps a worktree whose initialised submodule commit looks publi
 
 test('a user whose issue lands after setup initialises a clean submodule gets the issue worktree and local branch removed', async (t) => {
   const { repo } = await submoduleWorktree();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
   const target = await harness(t, { root: repo.root });
   useGit(target, async () => undefined);
   target.context.ports.deleteBranch = deleteBranch;
