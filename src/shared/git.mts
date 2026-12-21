@@ -149,6 +149,12 @@ export async function resetHard(cwd: string, target: string): Promise<void> {
 
 export async function uncommit(cwd: string, commit: string): Promise<void> {
   const base = await git(cwd, ['rev-parse', `${commit}^`]);
+  const branch = await currentBranch(cwd);
+  const head = await revision(cwd);
+  await git(cwd, ['update-ref', '--no-deref', 'HEAD', head]);
+  if (branch !== undefined) {
+    await git(cwd, ['update-ref', `refs/heads/${branch}`, commit]);
+  }
   await git(cwd, ['reset', '--mixed', base]);
 }
 

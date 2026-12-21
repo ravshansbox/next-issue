@@ -3,6 +3,7 @@ import type { Issue } from '../shared/github.mts';
 import { handOverReply, writerComments } from './hand-over-comments.mts';
 import { type Context, type Run, setNativeStatus, setStatus } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
+import { restoreSquashWorktree } from '../shared/worktree.mts';
 import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 
@@ -36,6 +37,9 @@ export async function openJob(
   if (handedOver) {
     state.pendingHandOver = earlierPending(pending);
     await writeState(repo, state);
+  }
+  if (state.squashing !== undefined) {
+    await restoreSquashWorktree(repo, issue.number, branch, state.squashing);
   }
   const worktree = await openWorktree(context, issue, log, branch, start);
   const branchHead = leaseHead(state, worktree);

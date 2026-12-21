@@ -13,6 +13,7 @@ import {
   oneFetchAtATime,
   remoteRef,
   type Repo,
+  resetHard,
   revision,
   succeeds,
 } from './git.mts';
@@ -173,6 +174,41 @@ async function updateBase(repo: Repo, base: string, remote: string): Promise<boo
       ? ['merge', '--ff-only', '--no-overwrite-ignore', remoteBase]
       : ['fetch', '.', `${remoteBase}:${base}`];
   return oneFetchAtATime(() => succeeds(repo.root, args));
+}
+
+async function linkedWorktree(repo: Repo, issue: number): Promise<string | undefined> {
+  const path = worktreePath(repo, issue);
+  for (const [index, lines] of (await worktreeBlocks(repo)).entries()) {
+    if (index === 0) {
+      continue;
+    }
+    const line = worktreeLine(lines);
+    if (line !== undefined && (await samePath(line, path))) {
+      return line;
+    }
+  }
+  return undefined;
+}
+
+export async function restoreSquashWorktree(
+  repo: Repo,
+  issue: number,
+  branch: string,
+  sha: string,
+): Promise<void> {
+  const path = await linkedWorktree(repo, issue);
+  if (path === undefined) {
+    return;
+  }
+  const ref = `refs/heads/${branch}`;
+  if (!(await succeeds(repo.root, ['rev-parse', '--verify', '--quiet', ref]))) {
+    return;
+  }
+  if ((await git(repo.root, ['rev-parse', ref])) !== sha) {
+    return;
+  }
+  await resetHard(path, sha);
+  await git(path, ['checkout', '--force', branch]);
 }
 
 export async function findWorktree(
