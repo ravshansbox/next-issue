@@ -8,6 +8,12 @@ type MergeStart = { target: string; files: string[] | undefined; unmarked: strin
 
 export async function startMerge(cwd: string, base: string, remote: string): Promise<MergeStart> {
   const target = await git(cwd, ['rev-parse', await fetchBase(cwd, base, remote)]);
+  const collisions = await ignoredCollisions(cwd, target);
+  if (collisions.length > 0) {
+    throw new Error(
+      `git merge ${target} failed: ignored files would be overwritten by merge:\n${collisions.join('\n')}`,
+    );
+  }
   const result = await run('git', [...NO_RERERE, 'merge', '--no-ff', '--no-commit', target], {
     cwd,
   });
@@ -28,6 +34,55 @@ export async function startMerge(cwd: string, base: string, remote: string): Pro
 }
 
 const NO_RERERE = ['-c', 'rerere.enabled=false', '-c', 'rerere.autoUpdate=false'];
+
+async function ignoredCollisions(cwd: string, target: string): Promise<string[]> {
+  const changes = await run(
+    'git',
+    ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', `HEAD...${target}`, '--'],
+    { cwd },
+  );
+  if (!succeeded(changes)) {
+    throw new Error(failedWith('git diff', changes));
+  }
+  const incoming = new Set(changes.stdout.split('\0').filter((file) => file !== ''));
+  if (incoming.size === 0) {
+    return [];
+  }
+  const incomingAncestors = new Set<string>();
+  for (const file of incoming) {
+    let index = file.lastIndexOf('/');
+    while (index > 0) {
+      incomingAncestors.add(file.slice(0, index));
+      index = file.lastIndexOf('/', index - 1);
+    }
+  }
+  const ignored = await run(
+    'git',
+    ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'],
+    { cwd },
+  );
+  if (!succeeded(ignored)) {
+    throw new Error(failedWith('git ls-files', ignored));
+  }
+  return ignored.stdout
+    .split('\0')
+    .filter((file) => file !== '' && collides(file, incoming, incomingAncestors))
+    .sort((left, right) => left.localeCompare(right));
+}
+
+function collides(file: string, incoming: Set<string>, incomingAncestors: Set<string>): boolean {
+  if (incoming.has(file) || incomingAncestors.has(file)) {
+    return true;
+  }
+  let index = file.lastIndexOf('/');
+  while (index > 0) {
+    if (incoming.has(file.slice(0, index))) {
+      return true;
+    }
+    index = file.lastIndexOf('/', index - 1);
+  }
+  return false;
+}
 
 export async function unmergedFiles(cwd: string): Promise<string[]> {
   const args = ['diff', '--name-only', '-z', '--diff-filter=U'];

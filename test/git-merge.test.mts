@@ -40,6 +40,63 @@ test('the worker merges a base that git can merge cleanly and commits it with bo
   assert.equal(await isDirty(path), false);
 });
 
+test('the worker preserves a user’s ignored settings when merging a base that starts tracking them', async () => {
+  const { path, base } = await diverged();
+  await writeFile(join(path, '.gitignore'), 'settings.json\n');
+  await git(path, 'add', '.gitignore');
+  await git(path, 'commit', '-qm', 'ignore local settings');
+  const file = join(path, 'settings.json');
+  const settings = '{"port": 4321}\n';
+  await writeFile(file, settings);
+  await git(path, 'check-ignore', 'settings.json');
+  await commit(base, 'settings.json');
+  await git(base, 'push', '-q', 'origin', 'main');
+
+  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
+  assert.equal(await readFile(file, 'utf8'), settings);
+  assert.match(String(failure), /settings\.json/);
+});
+
+test('the worker preserves an ignored file under a folder that the base replaces with a tracked file', async () => {
+  const { path, base } = await diverged();
+  await writeFile(join(path, '.gitignore'), 'settings/\n');
+  await git(path, 'add', '.gitignore');
+  await git(path, 'commit', '-qm', 'ignore local settings');
+  const file = join(path, 'settings', 'local.json');
+  const settings = '{"port": 4321}\n';
+  await mkdir(join(path, 'settings'), { recursive: true });
+  await writeFile(file, settings);
+  await git(path, 'check-ignore', 'settings/local.json');
+  await writeFile(join(base, 'settings'), 'upstream\n');
+  await git(base, 'add', 'settings');
+  await git(base, 'commit', '-qm', 'add settings');
+  await git(base, 'push', '-q', 'origin', 'main');
+
+  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
+  assert.equal(await readFile(file, 'utf8'), settings);
+  assert.match(String(failure), /settings\/local\.json/);
+});
+
+test('the worker preserves an ignored file that the base replaces with a tracked folder', async () => {
+  const { path, base } = await diverged();
+  await writeFile(join(path, '.gitignore'), 'settings\n');
+  await git(path, 'add', '.gitignore');
+  await git(path, 'commit', '-qm', 'ignore local settings');
+  const file = join(path, 'settings');
+  const settings = '{"port": 4321}\n';
+  await writeFile(file, settings);
+  await git(path, 'check-ignore', 'settings');
+  await mkdir(join(base, 'settings'), { recursive: true });
+  await writeFile(join(base, 'settings', 'local.json'), 'upstream\n');
+  await git(base, 'add', 'settings');
+  await git(base, 'commit', '-qm', 'add settings');
+  await git(base, 'push', '-q', 'origin', 'main');
+
+  const failure = await startMerge(path, 'main', 'origin').catch((error: unknown) => error);
+  assert.equal(await readFile(file, 'utf8'), settings);
+  assert.match(String(failure), /settings/);
+});
+
 test('the worker lists the conflicted files of a merge and refuses to commit them while they hold conflict markers', async () => {
   const { path, base } = await diverged();
   await writeFile(join(base, 'a.txt'), 'base\n');
