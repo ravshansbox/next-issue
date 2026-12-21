@@ -299,10 +299,10 @@ export async function resumeOnSuccessor(
   }
 }
 
-export function findWorker(root: string): Promise<Connection | undefined> {
+export function findWorker(root: string, version?: string): Promise<Connection | undefined> {
   const { socketPath } = workerPaths(root);
   checkSocketPath(socketPath);
-  return tryOpen(socketPath);
+  return tryOpen(socketPath, version);
 }
 
 function exitText(code: number | null, signal: NodeJS.Signals | null): string {

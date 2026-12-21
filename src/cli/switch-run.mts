@@ -176,10 +176,54 @@ function stopText(progress: Progress, reply: StopReply | undefined): string {
   return upgrading ? `${state} and will not start again` : state;
 }
 
-export function statusInWorker(root: string): Promise<string> {
-  return inWorker(root, async (connection, progress) =>
-    statusText(await packageVersion(), connection.version, progress),
-  );
+export async function statusInWorker(root: string): Promise<string> {
+  const version = await packageVersion();
+  const connection = await findWorker(root, version);
+  if (connection === undefined) {
+    return NO_RUN;
+  }
+  try {
+    const progress = connection.runs[root];
+    if (progress === undefined || !going(progress)) {
+      return NO_RUN;
+    }
+    const mayUpgrade =
+      progress.watching !== false &&
+      (progress.status === 'running' ||
+        (progress.upgrade !== undefined && isNewer(version, progress.upgrade.to)));
+    const latest =
+      isNewer(version, connection.version) && mayUpgrade
+        ? await updatedAfterHello(connection, root, progress)
+        : progress;
+    return statusText(version, connection.version, latest);
+  } finally {
+    connection.close();
+  }
+}
+
+function updatedAfterHello(
+  connection: Connection,
+  root: string,
+  progress: Progress,
+): Promise<Progress> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (latest: Progress): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(latest);
+    };
+    const timer = setTimeout(() => finish(progress), ANSWER_TIMEOUT_MS);
+    connection.listen((message) => {
+      if (message.type === 'runs' && message.runs[root] !== undefined) {
+        finish(message.runs[root]);
+      }
+    });
+    void connection.closed.then(() => finish(progress));
+  });
 }
 
 export function statusText(
@@ -193,10 +237,14 @@ export function statusText(
 
 export function runLines(progress: Progress): string[] {
   const hunting = onOffText(progress.hunting);
+  let state: string = progress.status;
+  if (progress.status === 'stopping') {
+    state = progress.upgrade === undefined ? 'stop scheduled' : 'upgrade scheduled';
+  }
   const lines = [
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
-    `state: ${progress.status === 'stopping' ? 'stop scheduled' : progress.status}`,
+    `state: ${state}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,
     ...(progress.huntSeverity === undefined ? [] : [`hunt severity: ${progress.huntSeverity}`]),

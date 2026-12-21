@@ -1267,7 +1267,44 @@ test('a user who runs status while a hunt runs sees "hunting: on (hunting now)" 
   fake.finish();
 });
 
-test('a user who runs status while the run stops for an upgrade sees the state stop scheduled, the upgrade line and "issues: none"', async (t) => {
+test('a user who runs status against an older worker with a watch run going sees the upgrade scheduled in the same output and the worker schedules it', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  const version = await packageVersion();
+  const status = cliCommand(t, root, ['status']);
+  assert.equal(await status.exited, 0, status.stderr());
+  assert.equal(
+    status.stdout(),
+    [
+      `client: ${version}`,
+      'worker: 0.0.0-old',
+      'state: upgrade scheduled',
+      'watching: on',
+      'hunting: off',
+      `upgrade: stopping for ${version}`,
+      'issues: none',
+      '',
+    ].join('\n'),
+  );
+  const updated = await other.next(
+    (value) =>
+      value.type === 'runs' &&
+      value.runs[root]?.upgrade?.from === '0.0.0-old' &&
+      value.runs[root]?.upgrade?.to === version,
+  );
+  assert.deepEqual(updated.type === 'runs' && updated.runs[root]?.upgrade, {
+    from: '0.0.0-old',
+    to: version,
+    resumes: true,
+  });
+  fake.finish();
+});
+
+test('a user who runs status while the run stops for an upgrade sees the state upgrade scheduled, the upgrade line and "issues: none"', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
@@ -1283,7 +1320,7 @@ test('a user who runs status while the run stops for an upgrade sees the state s
     [
       `client: ${await packageVersion()}`,
       'worker: 0.0.0-old',
-      'state: stop scheduled',
+      'state: upgrade scheduled',
       'watching: on',
       'hunting: off',
       `upgrade: stopping for ${await packageVersion()}`,
@@ -1371,7 +1408,7 @@ test('a user who runs start while an older worker has a watch run going sees the
       'a run is going already',
       `client: ${version}`,
       'worker: 0.0.0-old',
-      'state: stop scheduled',
+      'state: upgrade scheduled',
       'watching: on',
       'hunting: on',
       `upgrade: stopping for ${version}`,
