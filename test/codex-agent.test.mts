@@ -273,6 +273,19 @@ test('a user whose codex agent gets a model error with the marker quota gets the
   assert.equal(passesWithTime(failure), true);
 });
 
+test('a user whose codex agent gets a model error with the marker usage limit gets the account error rate_limit and a wait-and-retry', async (t) => {
+  const { recorder, request } = await codex(t, [{ error: 'The usage limit has been reached' }]);
+  const failure = await runAgent(recorder, request).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.match(
+    (failure as Error).message,
+    /^The coder agent failed with the account error rate_limit: .*The usage/,
+  );
+  assert.equal(passesWithTime(failure), true);
+});
+
 test('a user whose codex agent gets a model error with the marker overloaded gets the account error overloaded and a wait-and-retry', async (t) => {
   const { recorder, request } = await codex(t, [{ error: 'Overloaded, try later' }]);
   const failure = await runAgent(recorder, request).then(

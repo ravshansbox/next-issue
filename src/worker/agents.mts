@@ -118,7 +118,7 @@ const PASSING_ERRORS: ReadonlySet<AssistantError> = new Set(['rate_limit', 'over
 
 const OVERLOADED_MARKER = /overloaded|\b529\b/i;
 
-const RATE_LIMIT_MARKER = /\b429\b|rate[\s_-]?limit|quota/i;
+const RATE_LIMIT_MARKER = /\b429\b|rate[\s_-]?limit|usage[\s_-]?limit|quota/i;
 
 function passingError(failure: string): AssistantError | undefined {
   if (OVERLOADED_MARKER.test(failure)) {
