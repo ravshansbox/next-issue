@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { saveSetupOutput } from '../src/shared/git-commit.mts';
 import { discardChanges } from '../src/shared/git.mts';
 import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
 import { commitMerge, startMerge } from '../src/worker/git-merge.mts';
@@ -114,9 +115,18 @@ async function landAfterSubmoduleRemoval(conflict: boolean): Promise<void> {
     }),
     true,
   );
+  const candidate = await git(root, 'rev-parse', 'HEAD');
+  await writeFile(join(root, 'setup.txt'), 'setup output\n');
+  await saveSetupOutput(root, candidate);
+  const snapshot = await git(root, 'rev-parse', 'HEAD');
+  await discardChanges(root, snapshot, '7', { discardSubmoduleEdits: true });
+  assert.equal(await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor'), '');
+  assert.equal(await git(root, 'show', 'HEAD:setup.txt'), 'setup output');
+  await discardChanges(root, candidate, '7');
   assert.equal((await pushToBase(root, 'origin', 'main')).pushed, true);
 
   await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
+  assert.equal(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'setup.txt'), '');
   assert.equal(await git(other, 'show', 'HEAD:issue.txt'), 'issue.txt');
   assert.equal(await git(other, 'show', 'HEAD:formatted/issue.txt'), 'formatter output');
   if (conflict) assert.equal(await git(other, 'show', 'HEAD:shared.txt'), 'resolved edit');
