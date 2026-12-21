@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { failedWith, run, succeeded } from '../shared/exec.mts';
 import { readTextOrEmpty } from '../shared/files.mts';
-import { commitEverything, commitStaged } from '../shared/git-commit.mts';
+import { commitStaged, stageTrackedFiles } from '../shared/git-commit.mts';
 import { currentBranch, fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
 
 type MergeStart = { target: string; files: string[] | undefined; unmarked: string[] };
@@ -75,11 +75,10 @@ export async function commitMerge(cwd: string, merge: Merge, message: string): P
   if (await hasConflictMarkers(cwd, merge.files, merge.before)) {
     return false;
   }
-  if (merge.files.length === 0) {
-    await commitStaged(cwd, message, { hooks: false });
-  } else {
-    await commitEverything(cwd, message, { preserveSubmodules: true });
+  if (merge.files.length > 0) {
+    await stageTrackedFiles(cwd);
   }
+  await commitStaged(cwd, message, { hooks: merge.files.length > 0 });
   return true;
 }
 

@@ -20,7 +20,11 @@ export class FormatError extends HookError {
 
 export type Format = () => Promise<void>;
 
-type CommitOptions = { hooks?: boolean; format?: Format; preserveSubmodules?: boolean };
+type CommitOptions = {
+  hooks?: boolean;
+  format?: Format;
+  staging?: 'all' | 'parentFiles';
+};
 
 export async function commitAll(
   cwd: string,
@@ -51,19 +55,38 @@ export async function saveSetupOutput(cwd: string, candidate: string): Promise<v
 export async function commitEverything(
   cwd: string,
   commitMessage: string,
-  { hooks = true, format, preserveSubmodules = false }: CommitOptions = {},
+  { hooks = true, format, staging = 'all' }: CommitOptions = {},
 ): Promise<boolean> {
   await format?.();
-  const excluded = preserveSubmodules ? await indexedSubmoduleExclusions(cwd) : [];
+  const excluded = staging === 'parentFiles' ? await nestedRepositoryExclusions(cwd) : [];
   await git(cwd, ['add', '-A', '--', ...excluded]);
   if (
-    format !== undefined &&
+    (format !== undefined || staging === 'parentFiles') &&
     (await succeeds(cwd, ['diff', '--cached', '--quiet', '--ignore-submodules=none', 'HEAD']))
   ) {
     return false;
   }
   await commitStaged(cwd, commitMessage, { hooks });
   return true;
+}
+
+export async function stageTrackedFiles(cwd: string): Promise<void> {
+  await git(cwd, ['add', '-u', '--', ...(await indexedSubmoduleExclusions(cwd))]);
+}
+
+async function nestedRepositoryExclusions(cwd: string): Promise<string[]> {
+  const indexed = await indexedSubmoduleExclusions(cwd);
+  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
+  return indexed.concat(
+    untracked
+      .split('\0')
+      .filter((path) => path.endsWith('/'))
+      .map((path) => excludePath(path.slice(0, -1))),
+  );
+}
+
+function excludePath(path: string): string {
+  return `:(exclude,literal,top)${path}`;
 }
 
 async function indexedSubmoduleExclusions(cwd: string): Promise<string[]> {
@@ -73,7 +96,7 @@ async function indexedSubmoduleExclusions(cwd: string): Promise<string[]> {
     if (separator === -1 || !/^160000 [0-9a-f]+ 0$/.test(entry.slice(0, separator))) {
       return [];
     }
-    return [`:(exclude,literal,top)${entry.slice(separator + 1)}`];
+    return [excludePath(entry.slice(separator + 1))];
   });
 }
 
