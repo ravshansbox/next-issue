@@ -1531,6 +1531,37 @@ test('a user whose cancelled workflow run skips the kept test job next to an ign
   assert.deepEqual(target.reverts, []);
 });
 
+test('a maintainer who cancels a workflow with a failed job and an ignored job gets a hand-over without a revert', async (t) => {
+  const target = await harness(t, {
+    config: {
+      checkGraceSeconds: 0,
+      checkIntervalSeconds: 1,
+      maxCiFixes: 0,
+      ignoredChecks: ['release'],
+    },
+  });
+  const runs = [{ ...RELEASE_FAILED_CI, attempt: 2, conclusion: 'cancelled' }];
+  await fakeRunsGh(t, runs, runs, {
+    sha: '2',
+    jobs: {
+      1: [
+        { databaseId: 11, name: 'lint', status: 'completed', conclusion: 'failure' },
+        { databaseId: 12, name: 'test', status: 'completed', conclusion: 'cancelled' },
+        { databaseId: 13, name: 'release', status: 'completed', conclusion: 'skipped' },
+      ],
+    },
+  });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  target.context.ports.rerunFailedCi = rerunFailedCi;
+  target.context.ports.failedCiLogs = failedCiLogs;
+  const report = await target.run();
+  assert.deepEqual(target.reverts, []);
+  assert.equal(report.outcome, 'needs-human');
+  assert.equal(report.reason, 'main checks cancelled');
+  assert.equal(report.halt, true);
+  assert.deepEqual(target.closed, []);
+});
+
 test('a maintainer who cancels one workflow while another fails its rerun gets a hand-over without a revert', async (t) => {
   const target = await harness(t, {
     config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },

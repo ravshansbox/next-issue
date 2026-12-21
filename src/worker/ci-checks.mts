@@ -111,11 +111,7 @@ async function withoutIgnored(
   }
   return {
     ...run,
-    conclusion: jobsConclusion(
-      kept,
-      run.conclusion,
-      run.conclusion !== 'cancelled' && jobs.some(failedRun),
-    ),
+    conclusion: jobsConclusion(kept, run.conclusion, jobs.some(failedRun)),
     jobs: kept,
   };
 }
@@ -128,16 +124,18 @@ function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean):
   if (kept.some((job) => job.conclusion === AWAITS_APPROVAL)) {
     return AWAITS_APPROVAL;
   }
+  const cancelled = kept.some((job) => job.conclusion === 'cancelled');
+  const incomplete = cancelled || kept.some((job) => job.conclusion === 'skipped');
+  if (runConclusion === 'cancelled' && incomplete) {
+    return 'cancelled';
+  }
   if (kept.some(failedRun)) {
     return 'failure';
   }
-  if (!kept.some((job) => job.conclusion === 'cancelled')) {
-    if (runConclusion === 'cancelled' && kept.some((job) => job.conclusion === 'skipped')) {
-      return 'cancelled';
-    }
-    return anyFailed && kept.some((job) => job.conclusion === 'skipped') ? CUT : 'success';
+  if (anyFailed && incomplete) {
+    return CUT;
   }
-  return anyFailed ? CUT : 'cancelled';
+  return cancelled ? 'cancelled' : 'success';
 }
 
 async function externalChecks(
