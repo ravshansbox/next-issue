@@ -181,15 +181,15 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
       }
       watch.unreadable(pass.error);
     }
+    const calls = watch.agentCalls();
+    if (calls !== callsAtLastFailure) {
+      step = 0;
+      callsAtLastFailure = calls;
+    }
     if (crashed) {
       for (const { issue, failure } of unavailable) {
         watch.unavailable(issue, failure);
       }
-      const calls = watch.agentCalls();
-      if (calls !== callsAtLastFailure) {
-        step = 0;
-      }
-      callsAtLastFailure = calls;
     }
     if (pass.stoppedAt !== undefined) {
       return { reports, stoppedAt: pass.stoppedAt };
