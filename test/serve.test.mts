@@ -1063,7 +1063,11 @@ async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number)
   t.after(() => {
     try {
       process.kill(-pid, 'SIGKILL');
-    } catch {}
+    } catch (error) {
+      if (!hasCode(error, 'ESRCH')) {
+        throw error;
+      }
+    }
   });
   return { root, child, exited, pid, laterFile, output };
 }
@@ -1150,7 +1154,11 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
   t.after(() => {
     try {
       process.kill(-pid, 'SIGKILL');
-    } catch {}
+    } catch (error) {
+      if (!hasCode(error, 'ESRCH')) {
+        throw error;
+      }
+    }
   });
   child.kill('SIGUSR2');
   assert.equal(await exited, 1);
@@ -2701,7 +2709,7 @@ async function replaceWorkerSocket(
   t.after(() => old.close());
   const oldClient = await connect(t, socketPath);
   await oldClient.next(runsOf);
-  await rm(lockPath);
+  await rename(lockPath, join(dir, 'old.lock'));
   const freshFake = fakeRuns();
   const fresh = await startWorker({
     root: '/repo',
