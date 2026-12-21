@@ -72,7 +72,7 @@ export async function pushBranch(
   const ref = `refs/heads/${branch}`;
   const lease = `--force-with-lease=${ref}:${expected}`;
   const result = await oneFetchAtATime(() =>
-    run('git', ['push', '--no-verify', lease, remote, `HEAD:${ref}`], { cwd }),
+    run('git', ['push', '--no-verify', '--no-follow-tags', lease, remote, `HEAD:${ref}`], { cwd }),
   );
   return succeeded(result) ? { pushed: true } : { pushed: false, error: result.stderr };
 }

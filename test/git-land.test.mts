@@ -65,6 +65,21 @@ test('the worker pushes the issue branch, pushes it again after a squash rewrote
   await assert.rejects(git(other, 'rev-parse', '--verify', 'origin/3'));
 });
 
+test('a user with push.followTags enabled gets an issue branch backup without publishing a local release tag', async () => {
+  const { path, other } = await branch();
+  await git(path, 'config', 'push.followTags', 'true');
+  await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', 'origin/main');
+
+  assert.equal((await pushBranch(path, 'origin', '3', '')).pushed, true);
+  assert.match(
+    await git(other, 'ls-remote', '--heads', 'origin', 'refs/heads/3'),
+    /refs\/heads\/3$/,
+  );
+  assert.equal(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0'), '');
+  assert.equal(await git(path, 'cat-file', '-t', 'refs/tags/v1.0.0'), 'tag');
+  assert.equal(await git(path, 'config', '--get', 'push.followTags'), 'true');
+});
+
 test('the worker pushes the issue branch even when a pre-push hook of the project would refuse it', async () => {
   const { path, other } = await branch();
   const hooks = join(path, '..', 'hooks');
