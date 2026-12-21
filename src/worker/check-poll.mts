@@ -48,12 +48,18 @@ export async function pollChecks(
   for (;;) {
     refuseWhenStopped();
     if (rest() === 0) {
-      return deadlineOutcome(last);
+      if (errorMatches(last, RATE_LIMIT)) {
+        return 'limited';
+      }
+      return last === 'pass' || last === 'none' ? last : 'timeout';
     }
     const state = await read(probe, rest, () => (shown ??= clock.now()));
     refuseWhenStopped();
     if (rest() === 0) {
-      return deadlineOutcome(state);
+      if (errorMatches(state, RATE_LIMIT)) {
+        return 'limited';
+      }
+      return state === 'pass' || state === 'none' ? state : 'timeout';
     }
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
@@ -75,23 +81,6 @@ export async function pollChecks(
     }
     await pause(clock, options, rest());
   }
-}
-
-function deadlineOutcome(state: CheckState | Error | undefined): CheckState {
-  if (errorMatches(state, RATE_LIMIT)) {
-    return 'limited';
-  }
-  if (
-    state === 'pass' ||
-    state === 'none' ||
-    state === 'fail' ||
-    state === 'cancelled' ||
-    state === 'cut' ||
-    state === 'limited'
-  ) {
-    return state;
-  }
-  return 'timeout';
 }
 
 function settled(state: CheckState, waitedMs: number, graceMs: number): CheckState | undefined {
