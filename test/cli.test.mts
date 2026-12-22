@@ -32,6 +32,7 @@ import {
 } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect } from './worker-harness.mts';
+import { stopWorker } from './worker-process.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
@@ -49,13 +50,20 @@ await baseGh();
 
 const ORIGIN = 'git@github.com:acme/cli.git';
 
-async function serveWorker(root: string, env: NodeJS.ProcessEnv = process.env) {
+async function serveWorker(t: TestContext, root: string, env: NodeJS.ProcessEnv = process.env) {
   const child = spawn(process.execPath, [CLI, 'serve'], { cwd: root, env });
   let stderr = '';
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const exited = new Promise<NodeJS.Signals | null>((resolve) =>
     child.on('exit', (_code, signal) => resolve(signal)),
   );
+  t.onTestFinished(async () => {
+    await stopWorker(root);
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+    }
+    await exited;
+  });
   for (let left = 600; left > 0 && !stderr.includes('worker.start'); left -= 1) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -444,13 +452,10 @@ async function watchingRun(t: TestContext, root: string) {
   });
   await serveBase(root);
   const env = await idleGh(t);
+  t.onTestFinished(() => stopWorker(root));
   const { stderr } = await promisify(execFile)(process.execPath, [CLI, 'start', '--watch', 'on'], {
     cwd: root,
     env,
-  });
-  t.onTestFinished(async () => {
-    await promisify(execFile)(process.execPath, [CLI, 'stop'], { cwd: root });
-    expect(await gone(workerPaths(root).lockPath)).toBe(true);
   });
   const log = workerPaths(root).logPath;
   await until(() => readFileSync(log, 'utf8').includes('watch.wait'), 'the wait after the pass');
@@ -546,10 +551,7 @@ test('a user whose .gitignore holds only .claude/worktrees/ starts a run and see
 test('a user who starts the worker without init gets .next-issue/ and .worktrees/ once in info/exclude, with their .claude/worktrees/ line kept', async (t) => {
   const root = await repository();
   await appendFile(join(root, '.git/info/exclude'), '.worktrees/\n.claude/worktrees/\n');
-  const { child } = await serveWorker(root);
-  t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
-  });
+  await serveWorker(t, root);
   const exclude = await readFile(join(root, '.git/info/exclude'), 'utf8');
   expect(exclude.split('\n').filter((line) => line === '.next-issue/').length).toBe(1);
   expect(exclude.split('\n').filter((line) => line === '.worktrees/').length).toBe(1);
@@ -567,10 +569,7 @@ test('a user who starts a run with their own worktree .worktrees/42 keeps it on 
 test('a user who serves the repository with their own worktree .worktrees/42 keeps it on branch 42 with its edited, untracked and ignored files, and sees no worktree named as removed', async (t) => {
   const root = await repository();
   const { assertKept } = await personWorktree(root);
-  const { child, stderr } = await serveWorker(root);
-  t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
-  });
+  const { stderr } = await serveWorker(t, root);
   await assertKept();
   expect(stderr()).not.toMatch(/removed old worktree|could not remove/);
 });
@@ -619,10 +618,7 @@ test('a user who runs next-issue in a linked worktree while a process that does 
 test('a user who serves a linked worktree while the worker of the main worktree is going sees that another worker is running', async (t) => {
   const root = await repository();
   const linked = await linkedWorktree(root);
-  const { child } = await serveWorker(root);
-  t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
-  });
+  await serveWorker(t, root);
   const error = await promisify(execFile)(process.execPath, [CLI, 'serve'], { cwd: linked }).then(
     () => undefined,
     (failure: { code: number; stderr: string }) => failure,
@@ -648,7 +644,8 @@ test('a user who serves the repository while another process holds worker.lock s
   expect(await readFile(workerPaths(root).lockPath, 'utf8')).toBe(lock);
 });
 
-async function singleRun(root: string) {
+async function singleRun(t: TestContext, root: string) {
+  t.onTestFinished(() => stopWorker(root));
   const { stderr } = await promisify(execFile)(process.execPath, [CLI, 'start', '--watch', 'off'], {
     cwd: root,
   });
@@ -662,9 +659,9 @@ async function gone(path: string): Promise<boolean> {
   return !(await exists(path));
 }
 
-test('a user whose run ends finds no worker.lock left in the repository once the worker it started closes', async () => {
+test('a user whose run ends finds no worker.lock left in the repository once the worker it started closes', async (t) => {
   const root = await repository(ORIGIN);
-  expect(await singleRun(root)).toMatch(STARTED);
+  expect(await singleRun(t, root)).toMatch(STARTED);
   expect(await gone(workerPaths(root).lockPath)).toBe(true);
 });
 
@@ -677,21 +674,21 @@ test('a user who starts a run in a repository with no origin sees the error, exi
   expect(await exists(workerPaths(root).logPath)).toBe(false);
 });
 
-test('a user who runs next-issue over a worker.lock that a dead process left takes it over and leaves no worker.lock', async () => {
+test('a user who runs next-issue over a worker.lock that a dead process left takes it over and leaves no worker.lock', async (t) => {
   const root = await repository(ORIGIN);
   const dead = spawn('true');
   await new Promise((resolve) => dead.on('exit', resolve));
   await mkdir(stateDir(root), { recursive: true });
   await writeFile(workerPaths(root).lockPath, `${dead.pid} gone\n`);
-  const stderr = await singleRun(root);
+  const stderr = await singleRun(t, root);
   expect(stderr).not.toMatch(/exited before it listened/);
   expect(stderr).toMatch(STARTED);
   expect(await gone(workerPaths(root).lockPath)).toBe(true);
 });
 
-test('a user who stops the worker with SIGTERM sees it exit and remove its socket and lock files', async () => {
+test('a user who stops the worker with SIGTERM sees it exit and remove its socket and lock files', async (t) => {
   const root = await repository();
-  const { child, exited, stderr } = await serveWorker(root);
+  const { child, exited, stderr } = await serveWorker(t, root);
   expect(stderr()).toMatch(
     /^\d\d:\d\d:\d\d worker\.start version=\S+ pid=\d+ socket=.*\.next-issue\/worker\.sock$/m,
   );
@@ -701,9 +698,9 @@ test('a user who stops the worker with SIGTERM sees it exit and remove its socke
   expect(await readdir(stateDir(root))).toStrictEqual(['config.json']);
 });
 
-test('a user whose terminal closes (SIGHUP) on a worker started by hand sees it exit and remove its socket and lock files', async () => {
+test('a user whose terminal closes (SIGHUP) on a worker started by hand sees it exit and remove its socket and lock files', async (t) => {
   const root = await repository();
-  const { child, exited } = await serveWorker(root);
+  const { child, exited } = await serveWorker(t, root);
   child.kill('SIGHUP');
   expect(await exited).toBe('SIGHUP');
   expect(await readdir(stateDir(root))).toStrictEqual(['config.json']);
@@ -1196,10 +1193,7 @@ test('a user who starts a run in the worker on git 2.39 sees the run end with an
   });
   await serveBase(root);
   const { env, called } = await oldGit(t, '2.39.5');
-  const { child } = await serveWorker(root, env);
-  t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
-  });
+  await serveWorker(t, root, env);
   const client = await connect(t, workerPaths(root).socketPath);
   client.send({ type: 'start', root });
   const ended = await client.next(

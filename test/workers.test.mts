@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { hasCode } from '../src/shared/errors.mts';
 import { daemonPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { sleep } from './helpers.mts';
@@ -22,8 +23,28 @@ async function userHome(t: TestContext): Promise<string> {
     const pid = await daemonPid(home);
     if (pid !== undefined) {
       try {
-        process.kill(pid, 'SIGKILL');
-      } catch {}
+        process.kill(pid, 'SIGTERM');
+      } catch (error) {
+        if (!hasCode(error, 'ESRCH')) {
+          throw error;
+        }
+      }
+      const deadline = Date.now() + 5_000;
+      while (alive(pid) && Date.now() < deadline) {
+        await sleep(25);
+      }
+      if (alive(pid)) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch (error) {
+          if (!hasCode(error, 'ESRCH')) {
+            throw error;
+          }
+        }
+        while (alive(pid)) {
+          await sleep(25);
+        }
+      }
     }
   });
   return home;

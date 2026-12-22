@@ -15,7 +15,7 @@ import { run, type RunResult } from '../src/shared/exec.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
-import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
+import { lock, processStart } from '../src/shared/lock.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
@@ -26,6 +26,7 @@ import { fullDisk } from './full-disk.mts';
 import { sleep } from './helpers.mts';
 import { issue, report } from './loop-harness.mts';
 import { tempDir } from './temp-dir.mts';
+import { stopWorker } from './worker-process.mts';
 import {
   type Client,
   connect,
@@ -928,8 +929,14 @@ async function startTogether(t: TestContext, dir: string, count: number): Promis
     const child = spawn(process.execPath, ['--input-type=module', '-e', inner], {
       stdio: ['pipe', 'pipe', 'inherit'],
     });
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
     t.onTestFinished(async () => {
-      await child.kill('SIGKILL');
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+      await exited;
+      await rm(join(dir, 'w.sock'), { force: true });
+      await rm(join(dir, 'w.lock'), { force: true });
     });
     let output = '';
     child.stdout.setEncoding('utf8');
@@ -990,14 +997,27 @@ test('a worker that closes leaves a lock file that another worker in the same pr
   expect(await readdir(dir)).toStrictEqual(['w.lock']);
 });
 
-async function spawnWorker(t: TestContext, script: string) {
+async function spawnWorker(
+  t: TestContext,
+  root: string,
+  script: string,
+  cleanup?: () => Promise<void>,
+) {
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
-  t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
-  });
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  t.onTestFinished(async () => {
+    try {
+      await cleanup?.();
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+      await exited;
+      await stopWorker(root);
+    }
+  });
   let output = '';
   await new Promise<void>((resolve) => {
     child.stderr.setEncoding('utf8');
@@ -1014,7 +1034,9 @@ async function spawnWorker(t: TestContext, script: string) {
 async function servingWorker(t: TestContext, root: string) {
   return spawnWorker(
     t,
+    root,
     `import { serve } from ${JSON.stringify(SERVE)}; await serve(${JSON.stringify(root)});`,
+    () => stopWorker(root),
   );
 }
 
@@ -1070,11 +1092,24 @@ async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number)
   const command = `trap '' INT TERM HUP; echo $$ > ${pidFile}; while :; do sleep 0.2; done`;
   const later = `echo $$ > ${laterFile}; sleep 600`;
   const agent = `void withRunChildren(runChildren(), async () => { void run('bash', ['-c', ${JSON.stringify(command)}], { timeoutMs: 120000 }); await new Promise((resolve) => onStop(resolve)); await run('bash', ['-c', ${JSON.stringify(later)}]); }).catch(() => undefined);`;
+  let pid = 0;
   const { child, exited, output } = await spawnWorker(
     t,
+    root,
     `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { onStop, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}, undefined, ${stopGraceMs}); process.on('SIGUSR2', () => { ${onUser} }); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${agent} await serving;`,
+    async () => {
+      if (pid !== 0) {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch (error) {
+          if (!hasCode(error, 'ESRCH')) {
+            throw error;
+          }
+        }
+      }
+      await stopWorker(root);
+    },
   );
-  let pid = 0;
   while (pid === 0) {
     pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
   }
@@ -1162,6 +1197,7 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
   };
   const { child, exited } = await spawnWorker(
     t,
+    root,
     `import { serve } from ${JSON.stringify(SERVE)}; import { REVIEWING, runAgent } from ${JSON.stringify(AGENTS)}; import { Recorder } from ${JSON.stringify(OBSERVE)}; import { runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); process.on('SIGUSR2', () => { throw new Error('worker boom'); }); const recorder = await Recorder.create(${JSON.stringify(root)}); void withRunChildren(runChildren(), () => runAgent(recorder, { ...${JSON.stringify(request)}, profile: REVIEWING })).catch(() => undefined); await serving;`,
   );
   let pid = 0;
@@ -1286,6 +1322,7 @@ test('a worker that gets SIGTERM waits for a clean-up command started after the 
   const runs = `void withRunChildren(runChildren(), () => run('bash', ['-c', ${JSON.stringify(stubborn)}])); void withRunChildren(runChildren(), async () => { await run('sleep', ['600']); await evenWhenStopped(() => run('bash', ['-c', ${JSON.stringify(cleanup)}])); });`;
   const { child, exited } = await spawnWorker(
     t,
+    root,
     `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { evenWhenStopped, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${runs} await serving;`,
   );
   while ((await readFile(pidFile, 'utf8').catch(() => '')) === '') {
@@ -1310,6 +1347,7 @@ test(
     const runs = `void withRunChildren(runChildren(), () => run('bash', ['-c', ${JSON.stringify(stubborn)}])); void withRunChildren(runChildren(), async () => { await run('sleep', ['600']); await evenWhenStopped(() => run('bash', ['-c', ${JSON.stringify(cleanup)}])); });`;
     const { child, exited } = await spawnWorker(
       t,
+      root,
       `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { evenWhenStopped, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}, undefined, ${STOP_GRACE_MS}); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${runs} await serving;`,
     );
     while ((await readFile(pidFile, 'utf8').catch(() => '')) === '') {
@@ -2113,16 +2151,7 @@ test('a worker that hands its watching run over to a newer worker writes worker.
   expect(started).toBeTruthy();
   t.onTestFinished(async () => {
     await started.close();
-    const holder = await lockHolder(paths.lockPath);
-    if (holder !== undefined && holder !== process.pid) {
-      try {
-        process.kill(holder, 'SIGKILL');
-      } catch (error) {
-        if (!hasCode(error, 'ESRCH')) {
-          throw error;
-        }
-      }
-    }
+    await stopWorker(root);
   });
   const runOf = (value: WorkerMessage) => (value.type === 'runs' ? value.runs[root] : undefined);
   const client = await connect(t, paths.socketPath);
@@ -2377,8 +2406,12 @@ test('a worker that runs a long time keeps only the newest whole lines of worker
     { stdio: ['ignore', log, log] },
   );
   closeSync(log);
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+    }
+    await exited;
   });
   const trimmed = async (first: string, last: string): Promise<string> => {
     const deadline = Date.now() + 10_000;
@@ -2424,10 +2457,14 @@ test('a second worker that starts while another holds the lock only appends its 
     { stdio: ['ignore', log, log] },
   );
   closeSync(log);
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   t.onTestFinished(async () => {
-    await child.kill('SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+    }
+    await exited;
   });
-  const code = await new Promise((resolve) => child.on('exit', resolve));
+  const code = await exited;
   expect(code).toBe(1);
   const text = await readFile(logPath, 'utf8');
   expect(

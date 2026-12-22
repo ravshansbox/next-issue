@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
@@ -7,9 +7,7 @@ import { dirname, join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { hasCode } from '../src/shared/errors.mts';
 import { must } from '../src/shared/exec.mts';
-import { lockHolder } from '../src/shared/lock.mts';
 import type { RunControls } from '../src/worker/run.mts';
 import { type RunRepo, startWorker } from '../src/worker/serve.mts';
 import { packageVersion } from '../src/shared/version.mts';
@@ -19,6 +17,7 @@ import { baseGh, idleGh } from './fake-gh.mts';
 import { COMMANDS, repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
+import { stopWorker } from './worker-process.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
@@ -65,17 +64,28 @@ function cliCommand(
   return { child, stdout: () => stdout, stderr: () => stderr, exited };
 }
 
-async function killWorker(root: string): Promise<void> {
-  const holder = await lockHolder(workerPaths(root).lockPath);
-  if (holder !== undefined && holder !== process.pid) {
-    try {
-      process.kill(holder, 'SIGTERM');
-    } catch (error) {
-      if (!hasCode(error, 'ESRCH')) {
-        throw error;
-      }
-    }
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
+}
+
+function expectNoWorkerLeft(t: TestContext, root: string): void {
+  t.onTestFinished(async () => {
+    await stopWorker(root);
+    const { socketPath, lockPath, logPath } = workerPaths(root);
+    const pids = existsSync(logPath)
+      ? [...readFileSync(logPath, 'utf8').matchAll(/ worker\.start .* pid=(\d+)/g)]
+          .map((match) => Number(match[1]))
+          .filter(alive)
+      : [];
+    expect(pids, 'live workers left by the test').toStrictEqual([]);
+    expect(existsSync(socketPath), 'worker socket left by the test').toBe(false);
+    expect(existsSync(lockPath), 'worker lock left by the test').toBe(false);
+  });
 }
 
 async function fakeWorker(
@@ -770,9 +780,7 @@ test('a user whose next-issue skill copies match the shipped ones apart from a F
 
 test('a user who runs start with no flags sees start exit with 0 and the run wait for new issues in the worker after a pass instead of ending', async (t) => {
   const root = await repository(ORIGIN);
-  t.onTestFinished(async () => {
-    await killWorker(root);
-  });
+  expectNoWorkerLeft(t, root);
   const started = startCommand(t, root, [], await idleGh(t));
   expect(await started.exited, started.stderr()).toBe(0);
   const log = workerPaths(root).logPath;
@@ -1414,6 +1422,7 @@ test('a user who runs watch or hunt with no value or another value sees an error
 
 test('a user who runs start with no worker sees a worker start in the background with its output in .next-issue/worker.log, the started line and exit code 0', async (t) => {
   const root = await repository(ORIGIN);
+  expectNoWorkerLeft(t, root);
   const started = startCommand(t, root, []);
   expect(await started.exited, started.stderr()).toBe(0);
   expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
@@ -1424,11 +1433,9 @@ test('a user who runs start with no worker sees a worker start in the background
 
 test('a user who runs start while an idle worker is alive sees the run go in that worker, the started line and nothing on stdout', async (t) => {
   const root = await repository(ORIGIN);
+  expectNoWorkerLeft(t, root);
   const env = await idleGh(t);
   const worker = spawn(process.execPath, [CLI, 'serve'], { cwd: root, env });
-  t.onTestFinished(async () => {
-    await worker.kill('SIGKILL');
-  });
   let workerOutput = '';
   worker.stderr.on('data', (chunk) => (workerOutput += chunk));
   await until(() => workerOutput.includes('worker.start'), 'the worker to listen');
@@ -1441,6 +1448,7 @@ test('a user who runs start while an idle worker is alive sees the run go in tha
 
 test('a user who runs start while an older idle worker is alive sees it close and the run go in a new worker', async (t) => {
   const root = await repository(ORIGIN);
+  expectNoWorkerLeft(t, root);
   const fake = fakeRuns();
   const older = await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
   const started = startCommand(t, root, []);
@@ -1452,10 +1460,8 @@ test('a user who runs start while an older idle worker is alive sees it close an
 
 test('a user who runs start while an older worker has a watch run going sees the status with the coming update and exit code 0, and the run go on in the newer worker with the hunting start switched on', async (t) => {
   const root = await repository(ORIGIN);
+  expectNoWorkerLeft(t, root);
   await idleGh(t);
-  t.onTestFinished(async () => {
-    await killWorker(root);
-  });
   const fake = fakeRuns();
   const older = await fakeWorker(t, root, fake.runRepo, '0.0.0-old');
   const other = await connect(t, workerPaths(root).socketPath);

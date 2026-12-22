@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { expect, vi, type TestContext, test } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Clock } from '../src/shared/durations.mts';
-import { hasCode } from '../src/shared/errors.mts';
 import { lockHolder } from '../src/shared/lock.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
 import { startWorker } from '../src/worker/serve.mts';
@@ -14,6 +13,7 @@ import { LOG_LIMIT_BYTES, trimLog } from '../src/worker/worker-log.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRegistry, fakeRuns, versionCheck, worker } from './worker-harness.mts';
+import { stopWorker } from './worker-process.mts';
 
 const SUCCESSOR = new URL('successor-worker.mts', import.meta.url).pathname;
 const REFUSING_SUCCESSOR = new URL('refusing-successor.mts', import.meta.url).pathname;
@@ -39,16 +39,7 @@ async function oldWorker(
   expect(started).toBeTruthy();
   t.onTestFinished(async () => {
     await started.close();
-    const holder = await lockHolder(paths.lockPath);
-    if (holder !== undefined && holder !== process.pid) {
-      try {
-        process.kill(holder, 'SIGKILL');
-      } catch (error) {
-        if (!hasCode(error, 'ESRCH')) {
-          throw error;
-        }
-      }
-    }
+    await stopWorker(root);
   });
   return { root, fake, started, socketPath: paths.socketPath };
 }
