@@ -48,6 +48,8 @@ export type IssueState = {
   doneNote?: string;
   halted?: boolean;
   fresh?: boolean;
+  baseSeen?: string;
+  refreshedHead?: string;
 };
 
 export type ReviewRound = {
@@ -67,6 +69,28 @@ export function notesPath(root: string): string {
 
 export function huntInstructionsPath(root: string): string {
   return join(stateDir(root), 'hunt.md');
+}
+
+function huntCheckpointPath(root: string): string {
+  return join(stateDir(root), 'hunt-base.json');
+}
+
+export async function readHuntCheckpoint(repo: Repo): Promise<string | undefined> {
+  const path = huntCheckpointPath(repo.root);
+  const text = await readTextIfPresent(path);
+  if (text === undefined) {
+    return undefined;
+  }
+  const parsed = parseJson(text, () => `the hunt checkpoint ${path} is not valid JSON`);
+  if (!isRecord(parsed) || (parsed.baseSeen !== undefined && typeof parsed.baseSeen !== 'string')) {
+    throw new Error(`the hunt checkpoint ${path} does not hold a valid checkpoint`);
+  }
+  return parsed.baseSeen;
+}
+
+export async function writeHuntCheckpoint(repo: Repo, baseSeen: string): Promise<void> {
+  await mkdir(stateDir(repo.root), { recursive: true });
+  await replaceJson(huntCheckpointPath(repo.root), { baseSeen });
 }
 
 export function runsDir(root: string): string {
@@ -158,7 +182,9 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.closing, 'boolean') &&
     isOptional(value.doneNote, 'string') &&
     isOptional(value.halted, 'boolean') &&
-    isOptional(value.fresh, 'boolean')
+    isOptional(value.fresh, 'boolean') &&
+    isOptional(value.baseSeen, 'string') &&
+    isOptional(value.refreshedHead, 'string')
   );
 }
 

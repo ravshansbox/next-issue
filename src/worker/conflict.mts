@@ -8,10 +8,11 @@ import { AgentChangedHead, fallbackTitle, type Finished, type Run } from './job.
 import { writeState } from '../shared/state.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
-export async function rebase(job: Run): Promise<Finished | undefined> {
-  const { context, issue, log, state, worktree } = job;
+export type MergedBase = { target: string; merged: string };
+
+export async function mergeBaseChange(job: Run): Promise<MergedBase | Finished> {
+  const { context, log, worktree } = job;
   const { config, ports, base } = context;
-  const title = state.title ?? fallbackTitle(issue);
   const before = await ports.revision(worktree);
   const { target, files, unmarked } = await log.step('rebase', { base }, () =>
     ports.startMerge(worktree, base, config.remote),
@@ -32,9 +33,20 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
     if (merged !== undefined) {
       return merged;
     }
-    state.title = title;
   }
-  const merged = await ports.revision(worktree);
+  return { target, merged: await ports.revision(worktree) };
+}
+
+export async function rebase(job: Run): Promise<Finished | undefined> {
+  const { context, issue, state, worktree } = job;
+  const { config, ports, base } = context;
+  const title = state.title ?? fallbackTitle(issue);
+  const result = await mergeBaseChange(job);
+  if ('done' in result) {
+    return result;
+  }
+  const { target, merged } = result;
+  state.title = title;
   const setup = await setUpMergedBase(job, `after the merge of ${base}`, merged);
   if (setup !== undefined) {
     return setup;

@@ -13,16 +13,24 @@ import { type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
+import { baseChangesPrompt } from './base-refresh.mts';
 import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
 import { hasForeignMachineLabel } from '../shared/labels.mts';
-import { huntInstructionsPath, readState, savedIssues, type IssueState } from '../shared/state.mts';
+import {
+  huntInstructionsPath,
+  readHuntCheckpoint,
+  readState,
+  savedIssues,
+  type IssueState,
+  writeHuntCheckpoint,
+} from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
 
 type HuntWorktree = { path: string; commit: string };
 
-type HuntMemory = { emptyAt?: { commit: string; severity: HuntSeverity } };
+type HuntMemory = { emptyAt?: { commit: string; severity: HuntSeverity }; seenBase?: string };
 
 export async function huntWorktree(
   repo: Repo,
@@ -91,12 +99,25 @@ export async function hunt(
       }
     }
     const instructions = await readTextIfPresent(huntInstructionsPath(repo.root));
+    const seenBase = memory.seenBase ?? (await readHuntCheckpoint(repo));
+    const briefing =
+      seenBase !== undefined && commit !== undefined && seenBase !== commit
+        ? await baseChangesPrompt(config.diffMaxChars, cwd, seenBase, commit)
+        : '';
+    const prompt = huntPrompt(
+      instructions,
+      config.labels.ready,
+      config.labels.hunt,
+      count,
+      repo,
+      severity,
+    );
     const result = await ports.runAgent(recorder, {
       name: 'hunter',
       cwd,
       prompt: await withNotes(
         context,
-        huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repo, severity),
+        briefing === '' ? prompt : `${briefing}\n\n${prompt}`,
         false,
       ),
       profile: CODING,
@@ -104,6 +125,10 @@ export async function hunt(
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
+    if (commit !== undefined) {
+      memory.seenBase = commit;
+      await writeHuntCheckpoint(repo, commit);
+    }
     context.availableAgentCalls += 1;
     const urls = await issuesOf(context, parseIssues(result.text));
     for (const url of urls.length === 0 ? ['none'] : urls) {

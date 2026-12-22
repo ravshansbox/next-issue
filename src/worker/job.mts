@@ -44,6 +44,8 @@ export type Run = {
   resumed: boolean;
   earlierHandOver?: PendingHandOver;
   asides: string[];
+  baseHead?: string;
+  baseBriefing?: string;
   slot?: Slot;
 };
 
@@ -88,10 +90,11 @@ export async function runRole(
   const writable = role === 'implementer' || role === 'fixer' || role === 'qa';
   const model =
     (role === 'qa' ? config.models.implementer : config.models[role]) ?? config.models.default;
+  const briefing = job.baseBriefing === undefined ? prompt : `${job.baseBriefing}\n\n${prompt}`;
   const request = {
     name: role,
     cwd: job.worktree,
-    prompt: await withNotes(context, prompt, writable),
+    prompt: await withNotes(context, briefing, writable),
     profile,
     cli: job.cli,
     model,

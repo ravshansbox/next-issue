@@ -36,6 +36,7 @@ import { beforeBaseSettled } from './unsettled.mts';
 import type { Slot } from './slots.mts';
 import { BranchFastForwardError } from '../shared/worktree.mts';
 import { setUp } from './worktree-setup.mts';
+import { refreshBase } from './base-refresh.mts';
 
 export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueResult> {
   return withIssueScope(() => {
@@ -171,6 +172,10 @@ async function work(
   const untrusted = await beforeBaseSettled(state, context.base, () => untrustedEditors(job));
   if (untrusted !== undefined) {
     return untrusted.report;
+  }
+  const refreshed = await beforeBaseSettled(state, context.base, () => refreshBase(job));
+  if (refreshed !== undefined) {
+    return refreshed.report;
   }
 
   try {

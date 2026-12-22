@@ -299,6 +299,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         path: join(root, 'worktree'),
         baseUpdated: plan.baseUpdated ?? true,
         remoteHead: plan.remoteHead ?? '',
+        baseHead: plan.baseCommit ?? 'base',
       };
     },
     fastForwardBase: async () => {

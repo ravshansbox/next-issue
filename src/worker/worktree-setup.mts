@@ -32,7 +32,16 @@ export async function setUp(job: Run): Promise<Round> {
 
 async function setupStart(job: Run, current: string): Promise<string> {
   const { state } = job;
-  if (job.resumed && state.phase === 'claimed' && state.setupBase !== undefined) {
+  if (job.resumed && state.phase === 'claimed') {
+    if (state.setupBase === undefined) {
+      return current;
+    }
+    if (state.refreshedHead !== undefined) {
+      return current === state.refreshedHead ? state.refreshedHead : current;
+    }
+    if (state.qaHead !== undefined) {
+      return current === state.qaHead ? state.qaHead : current;
+    }
     return state.setupBase;
   }
   if (!job.resumed && state.setupBase === undefined) {

@@ -243,14 +243,21 @@ export async function latestSubject(
   base: string,
   remote: string,
   head = 'HEAD',
+  exclude?: string,
 ): Promise<string | undefined> {
-  const subject = await git(cwd, [
+  const output = await git(cwd, [
     'log',
-    '-1',
-    '--format=%s',
+    '--no-merges',
+    '--format=%H%x00%s',
     `${remoteRef(remote, base)}..${head}`,
   ]);
-  return subject === '' ? undefined : subject;
+  for (const line of output.split('\n')) {
+    const [sha, subject] = line.split('\0');
+    if (sha !== undefined && sha !== '' && sha !== exclude && subject !== undefined) {
+      return subject;
+    }
+  }
+  return undefined;
 }
 
 export async function revision(cwd: string): Promise<string> {

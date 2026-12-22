@@ -46,6 +46,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
   }
   state.qaReply = result.text;
   state.qaHead = await ports.revision(worktree);
+  delete state.refreshedHead;
   await writeState(repo, state);
   return requireRed(job);
 }

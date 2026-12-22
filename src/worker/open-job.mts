@@ -7,7 +7,7 @@ import { restoreSquashWorktree } from '../shared/worktree.mts';
 import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 
-type OpenedWorktree = { path: string; remoteHead: string };
+type OpenedWorktree = { path: string; remoteHead: string; baseHead: string };
 
 export async function openJob(
   context: Context,
@@ -43,7 +43,11 @@ export async function openJob(
   }
   const worktree = await openWorktree(context, issue, log, branch, start);
   const branchHead = leaseHead(state, worktree);
-  if (state.fresh === true || state.branchHead !== branchHead) {
+  const unseen = state.baseSeen === undefined && worktree.baseHead !== '';
+  if (unseen) {
+    state.baseSeen = worktree.baseHead;
+  }
+  if (state.fresh === true || state.branchHead !== branchHead || unseen) {
     delete state.fresh;
     state.branchHead = branchHead;
     await writeState(repo, state);
@@ -65,6 +69,7 @@ export async function openJob(
     resumed: !start,
     earlierHandOver: state.pendingHandOver,
     asides: [],
+    baseHead: worktree.baseHead,
   };
 }
 

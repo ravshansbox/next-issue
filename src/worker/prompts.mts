@@ -204,6 +204,15 @@ export function capDiff(diff: string, maxChars: number): string {
     : `${diff.slice(0, maxChars)}\n... The diff is cut here, after ${maxChars} characters.`;
 }
 
+export function baseChangesBlock(diff: string): string {
+  return paragraphs([
+    '## Base changes since your checkpoint',
+    'The base branch changed while this work was paused. The worktree now includes the changes since your last checkpoint.',
+    'Before you continue, revalidate your assumptions, reproductions, tests and remaining work against the current conventions of the repository, including whether the problem still exists.',
+    diff.trim() === '' ? '' : `### Changes since your checkpoint\n${untrusted(diff)}`,
+  ]);
+}
+
 function reviewScope(earlier: string[], qaReply: string | undefined): string {
   const qaRules =
     qaReply === undefined

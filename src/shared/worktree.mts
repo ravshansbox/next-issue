@@ -22,6 +22,7 @@ type Worktree = {
   path: string;
   baseUpdated: boolean;
   remoteHead: string;
+  baseHead: string;
 };
 
 export class BranchFastForwardError extends Error {
@@ -50,6 +51,7 @@ export async function addWorktree(
 ): Promise<Worktree> {
   const remoteBase = remoteRef(remote, base);
   const baseUpdated = await fastForwardBase(repo, base, remote);
+  const baseHead = await git(repo.root, ['rev-parse', remoteBase]);
   await git(repo.root, ['worktree', 'prune']);
   await releaseFromHunt(repo, branch);
   await refuseOwnWorktree(repo, issue, branch);
@@ -87,7 +89,7 @@ export async function addWorktree(
       throw new BranchFastForwardError(error);
     }
   }
-  return { path, baseUpdated, remoteHead };
+  return { path, baseUpdated, remoteHead, baseHead };
 }
 
 async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
