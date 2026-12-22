@@ -221,6 +221,32 @@ function bodyFileContents(values) {
   return files;
 }
 
+function canonical(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical(value[key])]),
+    );
+  }
+  return value;
+}
+
+function sameInput(action) {
+  if (action.stdin === undefined) {
+    return true;
+  }
+  const wanted = typeof action.stdin === 'string' ? action.stdin : JSON.stringify(action.stdin);
+  try {
+    return JSON.stringify(canonical(JSON.parse(input))) === JSON.stringify(canonical(JSON.parse(wanted)));
+  } catch {
+    return input.trim() === wanted.trim();
+  }
+}
+
 const name = process.argv[2];
 const args = process.argv.slice(3);
 let input = '';
@@ -233,6 +259,9 @@ const namePattern = new RegExp('(?:^|[\\\\s|;&])' + escapedName + '(?:\\\\s|$)')
 const normalizedArgs = normalizeArguments(args);
 const match = replay.find((action) => {
   if (!namePattern.test(action.command)) {
+    return false;
+  }
+  if (!sameInput(action)) {
     return false;
   }
   return normalizedArgs.every((arg) => {

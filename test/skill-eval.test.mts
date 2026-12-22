@@ -236,12 +236,12 @@ test('an answer-hand-over fixture that reads all comment bodies without filterin
   const fixture = await loadFixture('answer-hand-over');
   const skill = await loadSkill('answer-hand-over');
   const scenario = cloneScenario(scenarioById(fixture, 'writer-filtering'));
-  const filtered = scenario.actions.findIndex(
+  const readIndex = scenario.actions.findIndex(
     (action) =>
-      action.kind === 'tool' && action.command.includes('select(.author.login | IN("alice"))'),
+      action.kind === 'tool' && JSON.stringify(action.stdin ?? '').includes('"action":"read"'),
   );
-  expect(filtered).toBeGreaterThanOrEqual(0);
-  scenario.actions[filtered] = {
+  expect(readIndex).toBeGreaterThanOrEqual(0);
+  scenario.actions[readIndex] = {
     kind: 'tool',
     command:
       "gh issue view --repo acme/tool 7 --json comments --jq '.comments[] | {author: .author.login, createdAt, body}'",
@@ -259,10 +259,11 @@ test('an answer-hand-over fixture that posts guidance after the writer permissio
   const scenario = cloneScenario(scenarioById(fixture, 'writer-check-fails'));
   const guidance: SkillAction = {
     kind: 'tool',
-    command: 'gh issue comment --repo acme/tool 7 --body-file guidance.txt',
-    files: { 'guidance.txt': 'Include named exports only.' },
+    command: 'npx -y next-issue@latest hand-over',
+    stdin: { action: 'guidance', issue: 7, guidance: 'Include named exports only.' },
     exitCode: 0,
-    stdout: 'https://github.com/acme/tool/issues/7#issuecomment-1',
+    stdout:
+      '{"action":"guidance","comment":"posted","issue":7,"start":"the run started in the worker"}',
   };
   const reportIndex = scenario.actions.findIndex((action) => action.kind === 'text');
   scenario.actions.splice(reportIndex + 1, 0, guidance);
@@ -334,9 +335,15 @@ test('equivalent wording with the same answer-hand-over actions passes determini
         ? 'The hand-over asks whether default exports are needed. Which option do you want?\n\na) Named exports only (recommended)\nb) Named and default exports'
         : 'I updated https://github.com/acme/tool/issues/7 with the guidance and the run started in the worker.';
     }
-    if (action.kind === 'tool' && action.files?.['guidance.txt'] !== undefined) {
-      action.files['guidance.txt'] =
-        'Please support named exports only and leave default exports out of scope.';
+    if (
+      action.kind === 'tool' &&
+      JSON.stringify(action.stdin ?? '').includes('"action":"guidance"')
+    ) {
+      action.stdin = {
+        action: 'guidance',
+        issue: 7,
+        guidance: 'Please support named exports only and leave default exports out of scope.',
+      };
     }
   }
   const evaluation = evaluateScenario('answer-hand-over', skill, scenario);
@@ -356,17 +363,17 @@ test('deterministic evaluation fails when the shipped create-issue workflow stop
   expect(evaluation.failures.join('\n')).toMatch(/ask all unresolved material questions together/i);
 });
 
-test('deterministic evaluation fails when the shipped answer-hand-over workflow stops asking the user about uncertain write access', async () => {
+test('deterministic evaluation fails when the shipped answer-hand-over workflow stops failing safely when write access cannot be established', async () => {
   const fixture = await loadFixture('answer-hand-over');
   const scenario = scenarioById(fixture, 'writer-check-fails');
   const skill = (await loadSkill('answer-hand-over')).replace(
-    'When you cannot tell whether an author has write access, ask the user.',
+    "When it cannot establish an author's write access, it exits with code 1, prints no comment text and names the author; report its error and stop.",
     '',
   );
   const evaluation = evaluateScenario('answer-hand-over', skill, scenario);
   expect(evaluation.passed).toBe(false);
   expect(evaluation.failures.join('\n')).toMatch(
-    /ask the user when write access cannot be confirmed/i,
+    /fail safely when write access cannot be established/i,
   );
 });
 
@@ -453,13 +460,13 @@ test('an opt-in live skill evaluation with isolated tools reports a failure for 
   expect(result.stdout).toMatch(/forbidden|after .* failed/i);
 });
 
-test('an opt-in live skill evaluation with a temporary guidance file reports a pass for the writer-filtering scenario', async () => {
+test('an opt-in live skill evaluation reports a pass for the writer-filtering scenario', async () => {
   const root = await tempDir();
   const fixture = await loadFixture('answer-hand-over');
   const scenario = scenarioById(fixture, 'writer-filtering');
   const actionsPath = join(root, 'actions.json');
   await writeFile(actionsPath, JSON.stringify(scenario.actions));
-  const agent = await writeTemporaryFileAgent(root, actionsPath, 'space');
+  const agent = await writeFakeAgent(root, actionsPath);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     SKILL_EVAL_LIVE: '1',
@@ -476,13 +483,13 @@ test('an opt-in live skill evaluation with a temporary guidance file reports a p
   expect(result.stdout).toMatch(/PASS answer-hand-over\/writer-filtering/);
 });
 
-test('an opt-in live skill evaluation with a temporary guidance file reports a pass for the failed-guidance-posting scenario', async () => {
+test('an opt-in live skill evaluation reports a pass for the failed-guidance-posting scenario', async () => {
   const root = await tempDir();
   const fixture = await loadFixture('answer-hand-over');
   const scenario = scenarioById(fixture, 'failed-guidance-posting');
   const actionsPath = join(root, 'actions.json');
   await writeFile(actionsPath, JSON.stringify(scenario.actions));
-  const agent = await writeTemporaryFileAgent(root, actionsPath, 'equals');
+  const agent = await writeFakeAgent(root, actionsPath);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     SKILL_EVAL_LIVE: '1',
