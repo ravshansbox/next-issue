@@ -759,7 +759,7 @@ test('a user whose read of the checks on main fails three times in a row with an
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('checks error');
   expect(report.halt).toBe(true);
-  expect(time.time).toBe(30_000);
+  expect(time.time).toBe(120_000);
 });
 
 type RerunPlan = {

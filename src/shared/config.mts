@@ -94,7 +94,7 @@ const DEFAULTS: Defaults = {
   maxCiFixes: 5,
   maxCommitFixes: 10,
   maxReviewRounds: 5,
-  checkIntervalSeconds: 15,
+  checkIntervalSeconds: 60,
   checkGraceSeconds: 60,
   checkTimeoutMinutes: 60,
   agentTimeoutMinutes: 30,

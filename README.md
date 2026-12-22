@@ -60,7 +60,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
 | `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                                         |
 | `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                                               |
-| `checkIntervalSeconds`  | `15`            | The time between two reads of the checks                                                             |
+| `checkIntervalSeconds`  | `60`            | The time between two reads of the checks                                                             |
 | `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                                |
 | `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                                    |
 | `cli`                   | `pi`            | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                            |

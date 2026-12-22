@@ -228,6 +228,11 @@ test('a user who sets checksTimeoutMinutes gets it, and an error that names the 
   );
 });
 
+test('a user who omits checkIntervalSeconds gets 60 seconds, and a user who sets a valid value gets it', async () => {
+  expect((await parse({})).checkIntervalSeconds).toBe(60);
+  expect((await parse({ checkIntervalSeconds: 5 })).checkIntervalSeconds).toBe(5);
+});
+
 test('a user who sets ignoredChecks gets the check names', async () => {
   const config = await parse({ ignoredChecks: ['release', 'deploy'] });
   expect(config.ignoredChecks).toStrictEqual(['release', 'deploy']);
