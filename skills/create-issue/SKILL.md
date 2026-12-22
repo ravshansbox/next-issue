@@ -20,14 +20,30 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
 
    It prints JSON with `root` (the main worktree path, also when you work in a linked worktree such as `.worktrees/<name>`), `remote`, `host`, `owner`, `name` and `labels` (all effective label names, with defaults filled in). That is the repository the worker reads. When `host` is `github.com`, `<repo>` is `<owner>/<name>`; on any other host, `<repo>` is `<host>/<owner>/<name>`. Pass `--repo <repo>` to every `gh` command but `gh api`, which gets the host instead, since gh otherwise may pick another remote, such as `upstream`. When the command fails with exit code 1, report its error and stop.
 
-   Investigate the code when the problem touches it. Read the relevant files and note what you find, with file paths. Run `gh issue list --repo <repo>` and note each open issue that must be done first, including the issues you create in the same session.
+   Investigate the code when the problem touches it. Read the relevant files and note what you find, with file paths. Search every page of the repository's issues for blockers, related issues and likely duplicates, including issues just filed, not only the first page or the default limit:
 
-3. Judge whether the change addresses one logical change and fits one atomic commit that leaves the trunk green. When either condition is not met, propose a split into issues that each address one logical change, land alone and keep the trunk green, in the order they land, and note which issues of the split each one depends on, linking only actual dependencies.
-4. Ask all unresolved material questions together about the scope, the expected behaviour, the acceptance criteria and meaningful trade-offs. State what remains uncertain and how to verify it, give lettered options, the trade-offs of each option and one recommendation. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Ask again until no material question is open.
-5. Delegate routine implementation details to established repository patterns, such as where files go, naming, data sources, what to delete and equivalent choices. Do not ask the user about these routine choices. People decide behaviour, scope and meaningful trade-offs.
-6. Once the user has decided on the change and no material question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write only the actual decisions the user made in `Decisions`. Inferred and routine choices are not user decisions: do not infer them or attribute them to the user, and do not record them in `Decisions`. Leave `Decisions` empty when the user made no decision. Leave `Open questions` empty.
+   ```bash
+   gh api --hostname <host> --paginate "repos/<owner>/<name>/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null) | [.number, .state, .html_url, .title] | @tsv'
+   ```
 
-7. Write the plan as JSON in a temporary file. Pass either one issue or every issue of a confirmed split, in the order they are created:
+   Read the body and links of each likely match with `gh issue view --repo <repo> <number> --json number,title,body,state,url`. Note each open issue that must be done first, each related or duplicate issue and its link, and include the issues you create in the same session. Refresh the list after filing an issue. If a lookup fails, report its error and do not assume there are no matches; do not file or edit an issue until the lookup succeeds.
+
+3. Show every likely match with its link and explain how it overlaps with the request, for example as a duplicate, related change or blocker. Recommend updating the closest match. Ask whether to refine that issue or file a separate issue; when the user explicitly names an issue to refine, honour that issue instead. Ask before editing any existing issue, and do not merge or close any issue automatically.
+
+4. When the user approves refining an issue, update the chosen issue without losing its unrelated content or links. Read its latest title and body with `gh issue view --repo <repo> <number> --json title,body,url`. Merge the agreed change into that body, keeping all unrelated sections, paragraphs, headings and links, including existing blocker links. If the issue changed meanwhile, read it again and merge again before editing. Write the merged body to the temporary file and run:
+
+   ```bash
+   gh issue edit --repo <repo> <number> --body-file <file>
+   ```
+
+   To change the title only when needed, run `gh issue edit --repo <repo> <number> --title "<title>"`. Report the updated issue url and stop. Do not change labels or close the issue unless the user asks.
+
+5. Judge whether the change addresses one logical change and fits one atomic commit that leaves the trunk green. When either condition is not met, propose a split into issues that each address one logical change, land alone and keep the trunk green, in the order they land, and note which issues of the split each one depends on, linking only actual dependencies.
+6. Ask all unresolved material questions together about the scope, the expected behaviour, the acceptance criteria and meaningful trade-offs. State what remains uncertain and how to verify it, give lettered options, the trade-offs of each option and one recommendation. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Ask again until no material question is open.
+7. Delegate routine implementation details to established repository patterns, such as where files go, naming, data sources, what to delete and equivalent choices. Do not ask the user about these routine choices. People decide behaviour, scope and meaningful trade-offs.
+8. Once the user has decided on the change and no material question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write only the actual decisions the user made in `Decisions`. Inferred and routine choices are not user decisions: do not infer them or attribute them to the user, and do not record them in `Decisions`. Leave `Decisions` empty when the user made no decision. Leave `Open questions` empty.
+
+9. Write the plan as JSON in a temporary file. Pass either one issue or every issue of a confirmed split, in the order they are created:
 
    ```json
    {
@@ -38,7 +54,7 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
    }
    ```
 
-   `blockedBy` holds the numbers of existing issues an issue depends on. When an issue of the split depends on an earlier issue of the same split, list its zero-based position there in `dependsOn`, such as `"dependsOn": [0]` for the first issue. Leave out both fields when the issue has no blocker. Run the CLI once with the plan on standard input:
+   `blockedBy` holds the numbers of existing issues an issue depends on. When an issue of the split depends on an earlier issue of the same split, list its zero-based position there in `dependsOn`, such as `"dependsOn": [0]` for the first issue. Leave out both fields when the issue has no blocker. A distinct request, or one the user asks to file separately, still becomes a new issue with its blockers in `blockedBy`. Run the CLI once with the plan on standard input:
 
    ```bash
    npx -y next-issue@latest create-issue < <plan>
@@ -48,19 +64,19 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
 
    It prints JSON with `issues` in plan order, each holding `title`, `number`, `url` and `progress` (`created`, `status` and `labeled`), and `start` with the outcome of one `start` after the full split. When it fails after creating some issues, such as on a label or network failure, run the same command again with the same plan to resume: it keeps completed issues, reconciles an uncertain create by finding the matching issue before retrying, and does not create duplicates. When it reports an authentication or permission failure, report its recovery steps and let the user restore gh access before running the same plan again.
 
-8. Give the user the issue url, or each url of a split, and the outcome of `start` from the JSON, in one line, and stop. When `start` fails with `the run is stopping`, report that as the outcome and do not retry.
+10. Give the user the issue url, or each url of a split, and the outcome of `start` from the JSON, in one line, and stop. When `start` fails with `the run is stopping`, report that as the outcome and do not retry.
 
-9. When the user asks for a change to the issue, make the change on GitHub. Write the new body into the temporary file and run:
+11. When the user asks for a change to an issue, read its latest title and body first, merge the change without losing unrelated content or links, write the new body into the temporary file and run:
 
-   ```bash
-   gh issue edit --repo <repo> <number> --body-file <file>
-   ```
+    ```bash
+    gh issue edit --repo <repo> <number> --body-file <file>
+    ```
 
-   To change the title, run:
+    To change the title, run:
 
-   ```bash
-   gh issue edit --repo <repo> <number> --title "<title>"
-   ```
+    ```bash
+    gh issue edit --repo <repo> <number> --title "<title>"
+    ```
 
 Once the issue exists, do not implement it in this session. The next-issue worker does the work.
 
