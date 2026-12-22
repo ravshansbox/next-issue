@@ -1,13 +1,15 @@
 ---
 name: create-issue
-description: Turn a problem into a clear GitHub issue that the next-issue worker can claim. Use when the user wants to write, file or create an issue, or discusses, decides on or asks for a change to the code of a repository that has `.next-issue/config.json`. In that case, file an issue with this skill instead of editing files. Once the user decides on the change, file an issue, and never ask whether to file it or whether to make the change in this session instead. Not for next-issue worker agents (the implementer, reviewer, fixer and hunter).
+description: Turn a problem into a clear GitHub issue that the next-issue worker can claim. Use when the user wants to write, file or create an issue, or discusses, decides on or asks for a change to the code of a repository that has `.next-issue/config.json`. In that case, file an issue with this skill instead of editing files, unless the user explicitly asks to implement one change in this session, such as “Fix this bug in this session” or “Skip issue creation and implement this change”. Then implement that one change directly without filing an issue. Once the user decides on the change, file an issue, and never ask whether to file it or whether to make the change in this session instead. Not for next-issue worker agents (the implementer, reviewer, fixer and hunter).
 ---
 
 # Create an issue
 
 Turn the problem of the user into one GitHub issue, or a split of linked issues, in the format of `template.md`, next to this file. Propose separate issues for unrelated changes, even two one-line fixes, and for a change that does not fit one atomic commit that leaves the trunk green. Keep related work together when it fits one atomic commit that leaves the trunk green.
 
-When the user discusses, decides on or asks for a change to the code of a repository that has `.next-issue/config.json`, do not edit files. Once the user decides on the change, file an issue, and never ask whether to file it or whether to make the change in this session instead.
+By default, for a request such as “Fix this bug” in a repository that has `.next-issue/config.json`, do not edit files: once the user decides on the change, file an issue, and never ask whether to file it or whether to offer direct implementation in this session instead.
+
+When the user explicitly asks to implement one change in this session, such as “Fix this bug in this session” or “Skip issue creation and implement this change”, implement that one change directly in this session without filing an issue. That permission covers one change only. A subsequent or unrelated request follows the issue workflow unless the user separately authorises direct implementation. Agreement with a proposed fix alone is not authorisation for direct edits. Do not take over work already filed as an issue for the worker.
 
 Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it from the `PATH`, a global install or a local build.
 

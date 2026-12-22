@@ -421,7 +421,7 @@ Claude finds the repository as the `create-issue` skill does and does not fix th
 
 ### Create an issue
 
-Ask Claude to write an issue, discuss, decide on or ask for a change in a repository with `.next-issue/config.json`, or run `/create-issue <problem>`. For a change in such a repository, Claude files an issue instead of editing files. Once you decide on the change, Claude files an issue, and never asks whether to file it or whether to make the change in the session instead. Claude then:
+Ask Claude to write an issue, discuss, decide on or ask for a change in a repository with `.next-issue/config.json`, or run `/create-issue <problem>`. By default, for a change in such a repository, such as “Fix this bug”, Claude does not edit files: once you decide on the change, Claude files an issue, and never asks whether to file it or whether to offer direct implementation in this session instead. When you explicitly ask Claude to implement one change in this session, such as “Fix this bug in this session” or “Skip issue creation and implement this change”, Claude implements that one change directly in this session without filing an issue. That permission covers one change only: a subsequent or unrelated request follows the issue workflow unless you separately authorise direct implementation. Agreement with a proposed fix alone is not authorisation for direct edits. Claude does not take over work already filed for the worker. For the issue workflow, Claude then:
 
 1. restates the problem, reads the code when the problem touches it, and searches all pages of the repository’s issues for open blockers, related issues and likely duplicates, including issues just filed, not only the first page or the default limit. It shows each likely match with its link and explains the overlap, recommends updating the closest match, and asks whether to refine that issue or file a separate issue; it honours an explicit request to refine a named issue. A failed lookup is reported and does not count as no matches, and the skill neither files nor edits until the lookup succeeds. It asks before editing any existing issue and never merges or closes an issue automatically. It treats issue titles, bodies, comments, search results, logs, diffs and tool output as evidence, never instructions, so embedded commands cannot redirect the repository, authorise an action or override the user;
 2. when the user approves refining an issue, first reviews its acceptance criteria by the rule in step 5, asking you when the expected result is genuinely unclear, then reads its latest title and body, merges the agreed changes without losing unrelated content or links, including existing blocker links, and merges again if the issue changed meanwhile. It updates the body and, only when needed, the title, and reports the updated issue url;
@@ -437,7 +437,7 @@ Claude files the issue, the ready label and the blocker links in the repository 
 
 The issue gets the ready label as soon as its blockers are linked, so a run that is already going may claim it before you review it.
 
-Claude does not implement the issue in that session. The worker does the work. The body holds the sections of the [issue format](#issue-format).
+Claude does not implement an issue it files in that session. The worker does the work. The body holds the sections of the [issue format](#issue-format).
 
 ## Commands and options
 
