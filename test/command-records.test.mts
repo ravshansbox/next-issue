@@ -5,7 +5,11 @@ import { recordCommands } from '../src/worker/command-records.mts';
 import { run, withDefaultTimeout } from '../src/shared/exec.mts';
 import { git, succeeds } from '../src/shared/git.mts';
 import { Recorder } from '../src/worker/observe.mts';
+import { runAgent, CODING } from '../src/worker/agents.mts';
+import { pendingIssueBatch } from '../src/worker/pending.mts';
+import { hunter } from '../src/worker/hunt.mts';
 import { repository } from './helpers.mts';
+import { harness, SAVED } from './harness.mts';
 import { logRecords } from './log-records.mts';
 import type { Fields } from '../src/shared/render.mts';
 import { tempDir } from './temp-dir.mts';
@@ -104,4 +108,87 @@ test('the worker records a git command that fails outside a probe as a failed co
   expect(commands[0]!.code).toBe(1);
   expect(String(commands[0]!.stderr)).toMatch(/missing/);
   expect(console).toMatch(/command\.fail cmd=git branch -D missing code=1/);
+});
+
+test('the worker records a command run while an issue is processed with that issue in the run log', async (t) => {
+  const target = await harness(t);
+  target.context.ports.openBlockers = async () => {
+    await run(NODE, ['-e', '""'], { cwd: target.context.repo.root });
+    throw new Error('blockers failed');
+  };
+  await recordCommands(target.context.recorder, async () => {
+    await run(NODE, ['-e', '""'], { cwd: target.context.repo.root });
+    await target.run();
+  });
+  const commands = (await logRecords(target.context.recorder)).filter(
+    (record) => record.kind === 'command',
+  );
+  expect(commands.map((record) => record.issue)).toStrictEqual([undefined, 7]);
+  expect(commands.every((record) => record.role === undefined)).toBeTruthy();
+});
+
+test('the worker records a command run while pending reads a saved issue with that issue in the run log', async (t) => {
+  const target = await harness(t, { saved: SAVED, open: [] });
+  const viewIssue = target.context.ports.viewIssue;
+  target.context.ports.viewIssue = async (...args) => {
+    await run(NODE, ['-e', '""'], { cwd: target.context.repo.root });
+    return viewIssue(...args);
+  };
+  await recordCommands(target.context.recorder, () => pendingIssueBatch(target.context));
+  const commands = (await logRecords(target.context.recorder)).filter(
+    (record) => record.kind === 'command',
+  );
+  expect(commands.map((record) => record.issue)).toStrictEqual([7]);
+  expect(commands[0]!.role).toBe(undefined);
+});
+
+test('the worker records a command run while the hunter reads a saved issue with that issue in the run log', async (t) => {
+  const target = await harness(t, { saved: SAVED, open: [] });
+  const viewIssue = target.context.ports.viewIssue;
+  target.context.ports.viewIssue = async (...args) => {
+    await run(NODE, ['-e', '""'], { cwd: target.context.repo.root });
+    return viewIssue(...args);
+  };
+  await recordCommands(target.context.recorder, () =>
+    hunter(target.context).ready(new Set(), new Set()),
+  );
+  const commands = (await logRecords(target.context.recorder)).filter(
+    (record) => record.kind === 'command',
+  );
+  expect(commands.map((record) => record.issue)).toStrictEqual([7]);
+  expect(commands[0]!.role).toBe(undefined);
+});
+
+test('the worker records a command run during an agent call with the agent role in the run log', async () => {
+  const root = await tempDir();
+  const recorder = await Recorder.create(root);
+  const scoped = recorder.scope.bind(recorder);
+  let command: Promise<unknown> | undefined;
+  recorder.scope = (fields) => {
+    const log = scoped(fields);
+    if (fields.role !== undefined) {
+      const event = log.event.bind(log);
+      log.event = (kind, eventFields) => {
+        event(kind, eventFields);
+        command ??= run(NODE, ['-e', '""'], { cwd: root });
+      };
+    }
+    return log;
+  };
+  await recordCommands(recorder, async () => {
+    await runAgent(recorder, {
+      name: 'coder',
+      cwd: root,
+      prompt: 'hi',
+      profile: CODING,
+      cli: 'claude',
+      model: 'opus',
+      runtime: { env: { PATH: join(root, 'empty') } },
+    }).catch(() => undefined);
+  });
+  await command;
+  const commands = (await logRecords(recorder)).filter((record) => record.kind === 'command');
+  expect(commands.length).toBe(1);
+  expect(commands[0]!.role).toBe('coder');
+  expect(commands[0]!.issue).toBe(undefined);
 });

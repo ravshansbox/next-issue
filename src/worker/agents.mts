@@ -6,6 +6,7 @@ import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/c
 import { CLIS, type Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import { hasCode, message } from '../shared/errors.mts';
+import { recordCommands } from './command-records.mts';
 import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
@@ -256,6 +257,19 @@ export async function runAgent(recorder: Recorder, setting: AgentRequest): Promi
     checkModel(request.model);
   }
   const log = recorder.scope({ role: request.name });
+  return recordCommands(log, () =>
+    runAgentInScope(recorder, setting, engine, request, thinking, log),
+  );
+}
+
+async function runAgentInScope(
+  recorder: Recorder,
+  setting: AgentRequest,
+  engine: Engine,
+  request: AgentRequest,
+  thinking: string | undefined,
+  log: Recorder,
+): Promise<AgentResult> {
   const started = Date.now();
   log.event('agent.start', { model: setting.model, timeoutMs: request.timeoutMs });
   let ended = false;

@@ -2,6 +2,7 @@ import type { Config } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
 import type { Context } from './job.mts';
+import { recordCommands } from './command-records.mts';
 import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
 import { listedIssues, waitingIssues } from './skip.mts';
 import { type IssueState, readState, savedIssues, writeState } from '../shared/state.mts';
@@ -77,14 +78,15 @@ async function savedStates(context: Context): Promise<Map<number, SavedState>> {
   const { repo } = context;
   const states = new Map<number, SavedState>();
   for (const number of await savedIssues(repo)) {
+    const log = context.recorder.scope({ issue: number });
     states.set(
       number,
-      await readState(repo, number).catch((error: unknown) => {
-        context.recorder
-          .scope({ issue: number })
-          .event('state.unreadable', { error: message(error) });
-        return 'broken' as const;
-      }),
+      await recordCommands(log, () =>
+        readState(repo, number).catch((error: unknown) => {
+          log.event('state.unreadable', { error: message(error) });
+          return 'broken' as const;
+        }),
+      ),
     );
   }
   return states;
@@ -109,20 +111,22 @@ async function savedIssue(
   if (saved === undefined) {
     return { open: false };
   }
-  try {
-    const { open, ...issue } = await ports.viewIssue(repo, number);
-    if (saved === 'broken' || open) {
-      return { open, issue };
+  const log = context.recorder.scope({ issue: number });
+  return recordCommands(log, async () => {
+    try {
+      const { open, ...issue } = await ports.viewIssue(repo, number);
+      if (saved === 'broken' || open) {
+        return { open, issue };
+      }
+      return { open, issue: { ...issue, closed: true } };
+    } catch (error) {
+      log.event('issue.unreadable', { error: message(error) });
+      if (saved !== 'broken' && errorMatches(error, ISSUE_GONE)) {
+        await releaseGone(context, saved);
+      }
+      return { open: false };
     }
-    return { open, issue: { ...issue, closed: true } };
-  } catch (error) {
-    const log = context.recorder.scope({ issue: number });
-    log.event('issue.unreadable', { error: message(error) });
-    if (saved !== 'broken' && errorMatches(error, ISSUE_GONE)) {
-      await releaseGone(context, saved);
-    }
-    return { open: false };
-  }
+  });
 }
 
 async function releaseGone(context: Context, saved: IssueState): Promise<void> {

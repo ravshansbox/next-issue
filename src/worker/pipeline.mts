@@ -17,6 +17,7 @@ import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
 import { AgentChangedHead, type Context, type Run } from './job.mts';
 import type { IssueResult } from './loop.mts';
+import { recordCommands } from './command-records.mts';
 import type { Recorder } from './observe.mts';
 import { openJob } from './open-job.mts';
 import { prepareQa, verifyImplementer } from './qa.mts';
@@ -37,20 +38,23 @@ import { BranchFastForwardError } from '../shared/worktree.mts';
 import { setUp } from './worktree-setup.mts';
 
 export function processIssue(context: Context, issue: Issue, slot?: Slot): Promise<IssueResult> {
-  return withIssueScope(() => processInScope(context, issue, slot));
+  return withIssueScope(() => {
+    const log = context.recorder.scope({ issue: issue.number });
+    return recordCommands(log, () => processInScope(context, issue, slot, log));
+  });
 }
 
 async function processInScope(
   context: Context,
   issue: Issue,
   slot: Slot | undefined,
+  log: Recorder,
 ): Promise<IssueResult> {
   if (hasForeignMachineLabel(issue.labels)) {
     return silentSkip(issue);
   }
   const { repo } = context;
   const started = Date.now();
-  const log = context.recorder.scope({ issue: issue.number });
   let saved: IssueState | undefined;
   try {
     saved = await readState(repo, issue.number);

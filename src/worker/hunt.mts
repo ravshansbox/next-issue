@@ -10,6 +10,7 @@ import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
 import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
+import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
 import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
@@ -177,7 +178,8 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
             continue;
           }
           try {
-            const issue = await ports.viewIssue(repo, number);
+            const log = recorder.scope({ issue: number });
+            const issue = await recordCommands(log, () => ports.viewIssue(repo, number));
             if (issue.open && !hasForeignMachineLabel(issue.labels)) {
               issues.push(issue);
             }
