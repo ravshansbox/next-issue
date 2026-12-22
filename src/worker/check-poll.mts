@@ -12,7 +12,8 @@ export type CheckState =
   | 'timeout'
   | 'limited'
   | 'cancelled'
-  | 'cut';
+  | 'cut'
+  | 'inconclusive';
 
 const READ_TRIES = 3;
 const RATE_LIMIT = /rate limit|HTTP 429/i;
@@ -91,7 +92,13 @@ function deadlineOutcome(
   if (state === 'pass' || state === 'none') {
     return settled(state, waitedMs, graceMs) ?? 'timeout';
   }
-  if (state === 'fail' || state === 'cancelled' || state === 'cut' || state === 'limited') {
+  if (
+    state === 'fail' ||
+    state === 'cancelled' ||
+    state === 'cut' ||
+    state === 'limited' ||
+    state === 'inconclusive'
+  ) {
     return state;
   }
   return 'timeout';

@@ -54,6 +54,13 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
       'main checks cut short',
     );
   }
+  if (checks === 'inconclusive') {
+    return escalateAndFinish(
+      job,
+      `A check on ${base} finished with an inconclusive conclusion, such as \`stale\` or one the harness does not recognise as a pass or a failure. The landed commit is on \`${base}\`, and its checks are inconclusive. ${HALT_NOTE}`,
+      'main checks inconclusive',
+    );
+  }
   if (checks === 'limited') {
     return escalateAndFinish(
       job,

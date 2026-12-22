@@ -1681,3 +1681,147 @@ test(
     expect(target.reverts).toStrictEqual([]);
   },
 );
+
+for (const [kind, conclusion] of [
+  ['a push workflow run', 'stale'],
+  ['a push workflow run', 'mystery'],
+  ['an external check run', 'stale'],
+  ['an external check run', 'mystery'],
+] as const) {
+  test(`the worker does not report pass or fail for ${kind} on the landed commit that ends ${conclusion}`, async (t) => {
+    const dir = await fakeRunsGh(
+      t,
+      kind === 'a push workflow run'
+        ? [{ databaseId: 1, name: 'CI', status: 'completed', conclusion }]
+        : [],
+      [],
+      kind === 'an external check run'
+        ? {
+            checkRuns: [
+              {
+                name: 'build',
+                status: 'completed',
+                conclusion,
+                app: 'circleci',
+                url: '',
+              },
+            ],
+          }
+        : {},
+    );
+    const outcome = await waitForCiChecks(
+      { owner: 'acme', name: 'tool', root: dir },
+      'abc',
+      'main',
+      BASE_WAIT,
+    );
+    expect(outcome).toBe('inconclusive');
+  });
+}
+
+test('the worker still passes the checks when a push workflow run and an external check run both end neutral', async (t) => {
+  const dir = await fakeRunsGh(
+    t,
+    [{ databaseId: 1, name: 'CI', status: 'completed', conclusion: 'neutral' }],
+    [],
+    {
+      checkRuns: [
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'neutral',
+          app: 'circleci',
+          url: '',
+        },
+      ],
+    },
+  );
+  expect(
+    await waitForCiChecks({ owner: 'acme', name: 'tool', root: dir }, 'abc', 'main', BASE_WAIT),
+  ).toBe('pass');
+});
+
+test('a user whose landed commit has a completed stale check run from another CI service gets the issue handed over, kept open and halted without a fixer or revert', async (t) => {
+  const target = await harness(t, {
+    config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },
+  });
+  await fakeRunsGh(t, [], [], {
+    sha: '2',
+    checkRuns: [
+      {
+        name: 'build',
+        status: 'completed',
+        conclusion: 'stale',
+        app: 'circleci',
+        url: '',
+      },
+    ],
+  });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  target.context.ports.rerunFailedCi = rerunFailedCi;
+  target.context.ports.failedCiLogs = failedCiLogs;
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks inconclusive');
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
+  expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
+});
+
+test('a user whose landed commit has an unfamiliar push workflow conclusion gets the issue handed over, kept open and halted without a fixer or revert', async (t) => {
+  const target = await harness(t, {
+    config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },
+  });
+  await fakeRunsGh(
+    t,
+    [{ databaseId: 1, name: 'CI', status: 'completed', conclusion: 'mystery', attempt: 1 }],
+    [],
+    { sha: '2' },
+  );
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  target.context.ports.rerunFailedCi = rerunFailedCi;
+  target.context.ports.failedCiLogs = failedCiLogs;
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('main checks inconclusive');
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
+  expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
+});
+
+for (const conclusion of ['stale', 'mystery']) {
+  test(`a user whose ignored failed job hid a retained ${conclusion} job in the same workflow run gets the issue handed over instead of done or reverted`, async (t) => {
+    const target = await harness(t, {
+      config: {
+        checkGraceSeconds: 0,
+        checkIntervalSeconds: 1,
+        maxCiFixes: 0,
+        ignoredChecks: ['release'],
+      },
+    });
+    await fakeRunsGh(t, [RELEASE_FAILED_CI], [], {
+      sha: '2',
+      jobs: {
+        1: [
+          { databaseId: 11, name: 'test', status: 'completed', conclusion },
+          { databaseId: 12, name: 'release', status: 'completed', conclusion: 'failure' },
+        ],
+      },
+    });
+    target.context.ports.waitForCiChecks = waitForCiChecks;
+    target.context.ports.rerunFailedCi = rerunFailedCi;
+    target.context.ports.failedCiLogs = failedCiLogs;
+    const report = await target.run();
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe('main checks inconclusive');
+    expect(report.halt).toBe(true);
+    expect(target.closed).toStrictEqual([]);
+    expect(target.reverts).toStrictEqual([]);
+    expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
+    expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
+  });
+}

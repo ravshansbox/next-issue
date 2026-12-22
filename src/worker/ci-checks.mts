@@ -47,6 +47,12 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', A
 
 const CUT = 'cut';
 
+const INCONCLUSIVE = 'inconclusive';
+
+const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+
+const KNOWN_CONCLUSIONS = new Set([...PASSING_CONCLUSIONS, ...FAILED_CONCLUSIONS, 'cancelled']);
+
 function jsonLines<T>(raw: string): T[] {
   return raw
     .split('\n')
@@ -135,7 +141,16 @@ function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean):
   if (anyFailed && incomplete) {
     return CUT;
   }
-  return cancelled ? 'cancelled' : 'success';
+  if (cancelled) {
+    return 'cancelled';
+  }
+  if (
+    !KNOWN_CONCLUSIONS.has(runConclusion) ||
+    kept.some((job) => !KNOWN_CONCLUSIONS.has(job.conclusion))
+  ) {
+    return INCONCLUSIVE;
+  }
+  return 'success';
 }
 
 async function externalChecks(
@@ -216,7 +231,10 @@ function baseState(runs: BaseRun[], external: Check[]): CheckState {
   if (checks.some(failedRun)) {
     return 'fail';
   }
-  return checks.some((entry) => entry.conclusion === CUT) ? 'cut' : 'pass';
+  if (checks.some((entry) => entry.conclusion === CUT)) {
+    return 'cut';
+  }
+  return checks.some((entry) => !KNOWN_CONCLUSIONS.has(entry.conclusion)) ? INCONCLUSIVE : 'pass';
 }
 
 export function waitForCiChecks(
