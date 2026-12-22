@@ -532,3 +532,37 @@ test('a user with no root package.json runs init and is asked no package manager
   expect(stdout).toMatch(/\(testChanged\) \[cargo test\]/);
   expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
 });
+
+test('a user whose package.json has a test:changed script runs init, accepts every prefill with Enter and gets that script as the testChanged suggestion in commands without changing the test command', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    packageManager: 'pnpm@9.1.0',
+    scripts: { ...ALL_SCRIPTS, 'test:changed': 'vitest run --changed' },
+  });
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
+  expect(stdout).toMatch(/\(testChanged\) \[pnpm run test:changed\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
+    setup: 'pnpm install',
+    format: 'pnpm run format',
+    typecheck: 'pnpm run typecheck',
+    lint: 'pnpm run lint',
+    test: 'pnpm run test',
+    testChanged: 'pnpm run test:changed',
+  });
+});
+
+test('a user whose package.json has other test script spellings but no test:changed script runs init, accepts every prefill with Enter and sees the test command as the testChanged suggestion with no testChanged in commands', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    scripts: { ...ALL_SCRIPTS, 'test-changed': 'x', testChanged: 'x' },
+  });
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
+  expect(stdout).toMatch(/\(testChanged\) \[npm run test\]/);
+  expect(await writtenCommands(root)).toStrictEqual({
+    setup: 'npm install',
+    format: 'npm run format',
+    typecheck: 'npm run typecheck',
+    lint: 'npm run lint',
+    test: 'npm run test',
+  });
+});

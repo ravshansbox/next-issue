@@ -100,6 +100,9 @@ async function suggestCommands(ask: Ask, found: Package | undefined): Promise<Pa
       suggestions[name] = `${manager} run ${name}`;
     }
   }
+  if (Object.hasOwn(scripts, 'test:changed')) {
+    suggestions.testChanged = `${manager} run test:changed`;
+  }
   return suggestions;
 }
 
@@ -147,7 +150,9 @@ async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Co
     }
     commands[name] = answer;
   }
-  const testChanged = await ask(withSuggestion(TEST_CHANGED_QUESTION, commands.test));
+  const testChanged =
+    (await ask(withSuggestion(TEST_CHANGED_QUESTION, suggestions.testChanged ?? commands.test))) ||
+    (suggestions.testChanged ?? '');
   if (testChanged !== '') {
     commands.testChanged = testChanged;
   }
