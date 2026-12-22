@@ -21,6 +21,7 @@ type Command =
   | 'get'
   | 'set'
   | 'workers'
+  | 'context'
   | 'daemon';
 
 export type Args = {
@@ -64,6 +65,7 @@ const COMMANDS: Command[] = [
   'get',
   'set',
   'workers',
+  'context',
   'daemon',
 ];
 
@@ -95,6 +97,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
   workers           show the workers of all your repositories, with their runs and running issues; works outside a repository
+  context           print the repository, host, remote, main worktree root and effective labels as JSON
   get [key]         print the value of a config key, such as labels.ready, or the whole config with the defaults filled in
   set <key> <value>|--null|--default|--append <value>|--remove <value>
                     change one key of ${CONFIG_FILE}: a value, null (models.* only), its default, or add or remove a value of a list

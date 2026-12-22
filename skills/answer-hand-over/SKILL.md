@@ -9,8 +9,15 @@ Help the user understand why the worker handed an issue over, then answer the ha
 
 Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it from the `PATH`, a global install or a local build.
 
-1. Find the main worktree, `<root>`: run `git worktree list --porcelain` and take the path of its first `worktree` line. The config file is `<root>/.next-issue/config.json`, also when you work in a linked worktree, such as `.worktrees/<name>`. Find the repository, `<repo>`, that the worker reads. `<remote>` is the value of `remote` in `<root>/.next-issue/config.json`. When there is no config file or no `remote` field, `<remote>` is `origin`. Run `git remote get-url <remote>` and take `<owner>/<name>` from the url, without `.git`. That is `<repo>`. When the host of the url is not `github.com`, `<repo>` is `<host>/<owner>/<name>`, so gh acts on that host. For an ssh url, such as `git@<host>:<owner>/<name>.git`, run `ssh -G <host>` and take the host from its `hostname` line, since `<host>` may be an alias from the ssh config. The host `ssh.github.com` means `github.com` (GitHub's ssh over port 443), so `<repo>` is then `<owner>/<name>`. Pass `--repo <repo>` to every `gh` command but `gh api`, since gh otherwise may pick another remote, such as `upstream`.
-2. Find the labels. `<needs-human>` is the value of `labels.needsHuman` in `<root>/.next-issue/config.json`, or `status:needs-human` when it is not set or there is no config file. `<skip>` is the value of `labels.skip` in `<root>/.next-issue/config.json`, or `status:blocked` when it is not set or there is no config file. `<ready>` is the value of `labels.ready` in `<root>/.next-issue/config.json`, or `status:todo` when it is not set or there is no config file. When `labels.ready` is `""`, leave out `--add-label "<ready>"` below, since the worker then claims every open issue.
+1. Resolve the repository and configuration with one read-only command:
+
+   ```bash
+   printf '{}' | npx -y next-issue@latest context
+   ```
+
+   It prints JSON with `root` (the main worktree path, also when you work in a linked worktree such as `.worktrees/<name>`), `remote`, `host`, `owner`, `name` and `labels` (all effective label names, with defaults filled in). `<repo>` is `<owner>/<name>` when `host` is `github.com`, and `<host>/<owner>/<name>` on any other host. Pass `--repo <repo>` to every `gh` command but `gh api`, which gets the host instead (`--hostname <host>` when `host` is not `github.com`), since gh otherwise may pick another remote, such as `upstream`. When the command fails with exit code 1, report its error and stop.
+
+2. Find the labels in `labels` from step 1: `<needs-human>` is `labels.needsHuman`, `<skip>` is `labels.skip` and `<ready>` is `labels.ready`. When `labels.ready` is `""`, leave out `--add-label "<ready>"` below, since the worker then claims every open issue.
 3. List the waiting issues, oldest first:
 
    ```bash
@@ -31,7 +38,7 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
    gh issue view --repo <repo> <number> --json comments --jq '.comments[].author.login'
    ```
 
-   For each author, `<login>`, ask GitHub for their permission, as the worker does. `<hostname>` is `--hostname <host>` when `<repo>` has a host, and empty otherwise:
+   For each author, `<login>`, ask GitHub for their permission, as the worker does. `<hostname>` is `--hostname <host>` when `host` from step 1 is not `github.com`, and empty otherwise:
 
    ```bash
    gh api <hostname> repos/<owner>/<name>/collaborators/<login>/permission --jq '.permission'

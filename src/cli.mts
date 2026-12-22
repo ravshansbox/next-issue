@@ -25,6 +25,7 @@ import { runGoing, statusInWorker, stopInWorker, switchInWorker } from './cli/sw
 import { askInit } from './cli/init-questions.mts';
 import { installSkills, refreshSkills, untrackSkills } from './cli/skills.mts';
 import { uninstall } from './cli/uninstall.mts';
+import { contextText } from './cli/context.mts';
 
 function write(stream: NodeJS.WriteStream, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -63,6 +64,10 @@ async function main(): Promise<number> {
     return 0;
   }
   await rejectOldConfig(root);
+  if (args.command === 'context') {
+    await write(process.stdout, await contextText(root));
+    return 0;
+  }
   if (args.command === 'stop') {
     await write(process.stdout, await stopInWorker(root));
     return 0;

@@ -234,6 +234,21 @@ export async function loadConfig(
   return config;
 }
 
+export async function loadContextConfig(root: string): Promise<Config> {
+  let raw: string | undefined;
+  try {
+    raw = await readTextIfPresent(configFile(root));
+  } catch (error) {
+    throw new Error(`${CONFIG_FILE} cannot be read: ${message(error)}`);
+  }
+  if (raw === undefined) {
+    return parseConfig({
+      commands: { setup: 'true', format: 'true', typecheck: 'true', lint: 'true', test: 'true' },
+    });
+  }
+  return parseConfig(readJson(raw));
+}
+
 async function sortConfigFile(root: string, file: Record<string, unknown>): Promise<void> {
   const sorted = sortKeys({
     ...file,

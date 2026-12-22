@@ -99,6 +99,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository           |
 | `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |
 | `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
+| `context`                                     | Print the repository, host, remote, main worktree root and effective labels as JSON            |
 | `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
 | `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win |
