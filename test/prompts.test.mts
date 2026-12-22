@@ -389,12 +389,43 @@ test('the QA prompt writes only tests and fixtures and offers the no-tests reply
   expect(prompt).toMatch(/name the test you expect to fail and quote its failing output/);
 });
 
-test('the first reviewer gets QA reply and checks the no-tests exemption and the failing test QA named', () => {
+test('the first reviewer judges a no-tests exemption from the diff and still flags a behaviour change that lacks tests', () => {
   const noTests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'no-tests: docs only');
   expect(noTests).toMatch(/## Reply of the QA agent\n```untrusted\nno-tests: docs only/);
-  expect(noTests).toMatch(/Check that the change has no behaviour to test/);
+  expect(noTests).toMatch(/Judge from the diff whether the change has behaviour to test/);
+  expect(noTests).toMatch(/raise a finding when a behaviour change has no tests/);
+  expect(noTests).toMatch(
+    /A documentation-only diff does not require tests merely because QA claimed the exemption\./,
+  );
   const tests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'The new test fails.');
   expect(tests).toMatch(/## Reply of the QA agent\n```untrusted\nThe new test fails\./);
   expect(tests).toMatch(/Check that the failing run it quoted is from the test it names/);
   expect(noTests).not.toMatch(/Check that the failing run it quoted/);
+});
+
+function expectDiffOnlyReview(prompt: string): void {
+  expect(prompt).toMatch(/Inspect only the diff, including changes to tests\./);
+  expect(prompt).toMatch(
+    /Do not run tests, including targeted tests, or coverage, type ?check(?:ing)? or lint(?:ing)? commands\./,
+  );
+  expect(prompt).toMatch(/Report findings from the diff without a fresh validation run\./);
+  expect(prompt).not.toMatch(/run commands to prove what you say/);
+  expect(prompt).not.toMatch(/Read files and run commands/);
+}
+
+test('the first reviewer inspects only the diff, including changes to tests, and runs no validation', () => {
+  expectDiffOnlyReview(reviewPrompt(ISSUE, [], '+test', [], 'implementer'));
+});
+
+test('a later reviewer also inspects only the diff and runs no validation', () => {
+  expectDiffOnlyReview(
+    reviewPrompt(ISSUE, [], '+test', ['Round 1:\n- The count is wrong.'], 'fixer'),
+  );
+});
+
+test('the already-done reviewer still verifies the claim against the base with commands', () => {
+  const prompt = donePrompt(ISSUE, [], 'evidence');
+  expect(prompt).toMatch(
+    /The worktree holds the base branch\. Check each part of the issue against it\. Read files and run commands to prove what you say\./,
+  );
 });

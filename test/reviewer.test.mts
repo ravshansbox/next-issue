@@ -90,12 +90,14 @@ test('the worker counts a verdict of the wrong shape as no verdict', async (t) =
   expect((await target.run()).reason).toBe('no verdict');
 });
 
-test('the reviewer can run commands in the worktree', async (t) => {
+test('the reviewer is told to inspect the diff only and run no validation commands', async (t) => {
   const target = await harness(t);
   await target.run();
-  const reviewer = target.profiles.find((entry) => entry.role === 'reviewer')!;
-  expect(reviewer.profile.disallowedTools.includes('Bash')).toBe(false);
-  expect(target.prompts.at(-1)!.prompt).toMatch(/run commands to prove what you say/);
+  const prompt = target.prompts.at(-1)!.prompt;
+  expect(prompt).toMatch(/Inspect only the diff, including changes to tests\./);
+  expect(prompt).toMatch(/Do not run tests, including targeted tests/);
+  expect(prompt).toMatch(/Report findings from the diff without a fresh validation run\./);
+  expect(prompt).not.toMatch(/run commands to prove what you say/);
 });
 
 test('a user who resumes issue 7 after a stop now during the fixer gets a reviewer that sees only the branch 7 commit, and the change that lands is what the reviewer saw', async (t) => {

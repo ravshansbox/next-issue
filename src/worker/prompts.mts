@@ -213,7 +213,7 @@ function reviewScope(earlier: string[], qaReply: string | undefined): string {
             'The QA agent added the tests. Check that the failing run it quoted is from the test it names, and that QA changed only tests and fixtures, not production code.',
           ]
         : [
-            'The QA agent replied `no-tests` and made no change. Check that the change has no behaviour to test, and raise a finding when it does.',
+            'The QA agent replied `no-tests` and made no change. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
           ];
   return earlier.length === 0
     ? [
@@ -255,7 +255,9 @@ export function reviewPrompt(
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
     qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
     '## Rules',
-    'Read files and run commands to prove what you say: the tests, the type check or the linter.',
+    'Inspect only the diff, including changes to tests.',
+    'Do not run tests, including targeted tests, or coverage, typechecking or linting commands.',
+    'Report findings from the diff without a fresh validation run.',
     'The worktree is ready to use. Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     'The harness discards each change that you make, so a change is only lost work.',
     HARNESS_RULES,

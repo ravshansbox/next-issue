@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-The implementer and the fixer must edit files and run any command a project needs. The hunter must write and run a test that reproduces each bug it files. The reviewer must not change anything, but needs the same tools and sandbox as the other agents to run tests and read git history. Every agent runs with the rights of the user.
+The implementer and the fixer must edit files and run any command a project needs. The hunter must write and run a test that reproduces each bug it files. The reviewer must not change anything; it inspects only the diff without running validation, though it still needs tools to read files and git history. Every agent runs with the rights of the user.
 
 ## Options
 

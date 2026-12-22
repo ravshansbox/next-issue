@@ -72,8 +72,10 @@ test('a QA no-tests reply goes straight to the implementer with no QA commit or 
   ).toBe(false);
   const review = target.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
   expect(review).toMatch(/## Reply of the QA agent\n```untrusted\nno-tests: documentation only/);
+  expect(review).toMatch(/Judge from the diff whether the change has behaviour to test/);
+  expect(review).toMatch(/raise a finding when a behaviour change has no tests/);
   expect(review).toMatch(
-    /The QA agent replied `no-tests` and made no change\. Check that the change has no behaviour to test, and raise a finding when it does\./,
+    /A documentation-only diff does not require tests merely because QA claimed the exemption\./,
   );
 });
 
