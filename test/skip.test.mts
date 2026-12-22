@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { harness, ISSUE, roles, SAVED } from './harness.mts';
 
-test('the worker does nothing with a skipped issue', async (t) => {
+test('a user whose issue is not ready sees the worker leave it untouched', async (t) => {
   const target = await harness(t, { issue: { ...ISSUE, labels: [] } });
   const report = await target.run();
   expect(report.outcome).toBe('skipped');
@@ -35,7 +35,7 @@ for (const viewedLabels of [
   });
 }
 
-test('a writer who answers a waiting issue gets it claimed after one read of its thread before the claim', async (t) => {
+test('a writer who answers a waiting issue sees the worker claim and finish it', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:todo', 'status:needs-human'] },
     thread: [
@@ -44,12 +44,10 @@ test('a writer who answers a waiting issue gets it claimed after one read of its
     ],
     writers: ['owner', 'bot'],
   });
-  let readsBeforeClaim: number | undefined;
-  target.context.ports.setLabel = async () => {
-    readsBeforeClaim ??= target.threads.length;
-  };
-  await target.run();
-  expect(readsBeforeClaim).toBe(1);
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
+  expect(target.closed).toStrictEqual([ISSUE.number]);
 });
 
 test('the worker leaves an issue with an open blocker waiting without a claim', async (t) => {

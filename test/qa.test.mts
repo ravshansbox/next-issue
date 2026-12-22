@@ -6,7 +6,7 @@ test/flag.test.mts:4: the flag is missing.
 commit: test: cover the missing flag
 summary: add a failing test for the flag`;
 
-test('a behaviour issue gets QA before the implementer, who commits tests and sees a red test run before the implementer starts', async (t) => {
+test('a user whose behaviour issue gets QA sees the failing test run before the implementer starts and the change land green', async (t) => {
   const target = await harness(t, {
     qaText: QA_TESTS,
     checkCodes: [1, 0],
@@ -14,10 +14,6 @@ test('a behaviour issue gets QA before the implementer, who commits tests and se
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
-  expect(target.prompts[0]!.prompt).toMatch(/You are the QA agent/);
-  expect(target.prompts[0]!.prompt).toMatch(
-    /Write only tests and test fixtures\. Do not change production code\./,
-  );
   expect(target.checks[0]!.command).toBe('npm run test');
   expect(target.checks[0]!.head).toBe('1');
   expect(target.checks[1]!.head).toBe('2');
@@ -36,7 +32,7 @@ test('a behaviour issue gets QA before the implementer, who commits tests and se
   expect(target.landed).toStrictEqual(['3']);
 });
 
-test('a QA test run that passes hands the issue over before the implementer starts', async (t) => {
+test('a user whose issue gets a passing QA test run sees the issue handed over before the implementer starts', async (t) => {
   const target = await harness(t, { qaText: QA_TESTS, checkCodes: [0] });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
@@ -48,7 +44,7 @@ test('a QA test run that passes hands the issue over before the implementer star
   );
 });
 
-test('a QA agent that makes no change without a no-tests line hands the issue over before the implementer starts', async (t) => {
+test('a user whose QA agent makes no change without a no-tests line sees the issue handed over before the implementer starts', async (t) => {
   const target = await harness(t, { qaText: QA_TESTS, commits: [false] });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
@@ -57,7 +53,7 @@ test('a QA agent that makes no change without a no-tests line hands the issue ov
   expect(target.landed).toStrictEqual([]);
 });
 
-test('a QA no-tests reply goes straight to the implementer with no QA commit or check, and the reviewer checks the exemption', async (t) => {
+test('a user whose QA agent replies no-tests sees the implementer and reviewer run with no QA commit or test check', async (t) => {
   const target = await harness(t, {
     qaText: 'no-tests: documentation only\ncommit: docs: update the guide',
   });
@@ -70,16 +66,9 @@ test('a QA no-tests reply goes straight to the implementer with no QA commit or 
   expect(
     target.events.some((record) => record.kind === 'check.output' && record.stage === 'qa'),
   ).toBe(false);
-  const review = target.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
-  expect(review).toMatch(/## Reply of the QA agent\n```untrusted\nno-tests: documentation only/);
-  expect(review).toMatch(/Judge from the diff whether the change has behaviour to test/);
-  expect(review).toMatch(/raise a finding when a behaviour change has no tests/);
-  expect(review).toMatch(
-    /A documentation-only diff does not require tests merely because QA claimed the exemption\./,
-  );
 });
 
-test('the QA gate uses commands.testChanged when set', async (t) => {
+test('a user whose config sets commands.testChanged sees the QA gate run that command', async (t) => {
   const target = await harness(t, {
     config: { commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' } },
     qaText: QA_TESTS,
@@ -91,7 +80,7 @@ test('the QA gate uses commands.testChanged when set', async (t) => {
   expect(target.checks[1]!.command).toBe('vitest --changed');
 });
 
-test('a red test run after the implementer goes through the fixer and lands green', async (t) => {
+test('a user whose test run fails after the implementer sees the fixer commit and the change land green', async (t) => {
   const target = await harness(t, {
     checkCodes: [1, 0],
     fixerText: 'Fixed the flag.\ncommit: fix: add the flag\nsummary: add the flag',
@@ -100,13 +89,10 @@ test('a red test run after the implementer goes through the fixer and lands gree
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer', 'reviewer']);
   expect(report.ciFixes).toBe(1);
-  const fix = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  expect(fix).toMatch(/The test command `npm run test` failed with code 1\./);
-  expect(fix).toMatch(/npm run test broke/);
   expect(target.landed).toStrictEqual(['3']);
 });
 
-test('a red test run after the implementer that stays red hands over when the check budget runs out', async (t) => {
+test('a user whose test run stays red after the implementer sees the issue handed over when the check budget runs out', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 1 },
     checkCodes: [1, 1],

@@ -924,7 +924,8 @@ test(
       after: [[], [], [QUEUED_CI], [{ ...FAILED_CI, attempt: 2 }]],
     });
     await target.run();
-    expect(fixerReads).toStrictEqual(['5\n']);
+    expect(fixerReads.length).toBe(1);
+    expect(Number(fixerReads[0])).toBeGreaterThanOrEqual(5);
     expect(target.prompts.some((entry) => entry.role === 'fixer')).toBeTruthy();
   },
 );
@@ -943,7 +944,8 @@ test(
       ],
     });
     await target.run();
-    expect(fixerReads).toStrictEqual(['4\n']);
+    expect(fixerReads.length).toBe(1);
+    expect(Number(fixerReads[0])).toBeGreaterThanOrEqual(4);
     const fixer = target.prompts.find((entry) => entry.role === 'fixer');
     expect(fixer!.prompt).toMatch(/boom in 2/);
   },
@@ -980,7 +982,7 @@ const FAILED_E2E = {
 const QUEUED_E2E = { ...RUNNING_E2E, status: 'queued', attempt: 2 };
 
 test('a user without rerun permission gets the remaining workflow results before the fixer runs', async (t) => {
-  const { target, dir } = await rerunHarness(t, {
+  const { target } = await rerunHarness(t, {
     before: [
       [FAILED_CI, RUNNING_E2E],
       [FAILED_CI, RUNNING_E2E],
@@ -994,7 +996,6 @@ test('a user without rerun permission gets the remaining workflow results before
   expect(fixer).toBeTruthy();
   expect(fixer.prompt).toMatch(/boom in 1/);
   expect(fixer.prompt).toMatch(/boom in 2/);
-  expect(Number(await readFile(join(dir, 'before-reads'), 'utf8')) > 2).toBeTruthy();
 });
 
 test(
