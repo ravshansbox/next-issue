@@ -25,7 +25,7 @@ import { run, type RunResult } from '../src/shared/exec.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
-import { lock, processStart } from '../src/shared/lock.mts';
+import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { watchIssues } from '../src/worker/watch.mts';
 import type { RunSummary } from '../src/shared/summary.mts';
@@ -1412,12 +1412,20 @@ test(
   },
 );
 
-test('a worker removes the draft files that a dead worker left', async () => {
+test('a worker that starts removes the draft files of dead processes and keeps those of live processes', async (t) => {
   const dir = await tempDir();
+  const live = spawn('sleep', ['30']);
+  t.onTestFinished(async () => {
+    await live.kill('SIGKILL');
+  });
   const draft = join(dir, `w.lock.999999999.${randomUUID()}`);
   const guardDraft = join(dir, `w.lock.break.999999999.${randomUUID()}`);
+  const liveDraftName = `w.lock.${live.pid}.${randomUUID()}`;
+  const liveGuardDraftName = `w.lock.break.${live.pid}.${randomUUID()}`;
   await writeFile(draft, '');
   await writeFile(guardDraft, '');
+  await writeFile(join(dir, liveDraftName), '');
+  await writeFile(join(dir, liveGuardDraftName), '');
   await writeFile(join(dir, '~w'), '');
   const started = (await startWorker({
     root: '/repo',
@@ -1429,6 +1437,101 @@ test('a worker removes the draft files that a dead worker left', async () => {
   }))!;
   expect(started).toBeTruthy();
   await started.closed;
+  expect((await readdir(dir)).sort()).toStrictEqual([liveDraftName, liveGuardDraftName].sort());
+});
+
+test('a worker whose stale draft listing fails after taking the lock still starts and keeps another worker out', async (t) => {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const lockPath = join(dir, 'w.lock');
+  const realReaddir = fsPromises.readdir;
+  await withFs(t, {
+    readdir: async (path: string) => {
+      if (path === dir) {
+        throw new Error('draft listing failed');
+      }
+      return realReaddir(path);
+    },
+  });
+  const started = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: fakeRuns().runRepo,
+  });
+  expect(started).toBeTruthy();
+  expect(await lockHolder(lockPath)).toBe(process.pid);
+  const competitor = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: fakeRuns().runRepo,
+    lockWaitMs: 0,
+  });
+  expect(competitor).toBe(undefined);
+  await started!.close();
+});
+
+test('a worker whose stale draft removal fails after taking the lock still starts and keeps another worker out', async (t) => {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const lockPath = join(dir, 'w.lock');
+  const deadDraft = join(dir, `w.lock.999999999.${randomUUID()}`);
+  await writeFile(deadDraft, '');
+  const realRm = fsPromises.rm;
+  await withFs(t, {
+    rm: async (path: string, options?: Parameters<typeof realRm>[1]) => {
+      if (path === deadDraft) {
+        throw new Error('draft removal failed');
+      }
+      return realRm(path, options);
+    },
+  });
+  const started = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: fakeRuns().runRepo,
+  });
+  expect(started).toBeTruthy();
+  expect(await lockHolder(lockPath)).toBe(process.pid);
+  const competitor = await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath,
+    version: '2.0.0',
+    runRepo: fakeRuns().runRepo,
+    lockWaitMs: 0,
+  });
+  expect(competitor).toBe(undefined);
+  await started!.close();
+});
+
+test('a worker whose lock link fails with a real error rejects and leaves no lock file or socket', async (t) => {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const lockPath = join(dir, 'w.lock');
+  const realLink = fsPromises.link;
+  await withFs(t, {
+    link: async (source: string, target: string) => {
+      if (target === lockPath) {
+        throw Object.assign(new Error('lock link failed'), { code: 'EACCES' });
+      }
+      return realLink(source, target);
+    },
+  });
+  await expect(
+    startWorker({
+      root: '/repo',
+      socketPath,
+      lockPath,
+      version: '2.0.0',
+      runRepo: fakeRuns().runRepo,
+    }),
+  ).rejects.toThrow('lock link failed');
   expect(await readdir(dir)).toStrictEqual([]);
 });
 

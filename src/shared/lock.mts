@@ -150,10 +150,20 @@ function isAlive(pid: number): boolean {
 
 async function removeDeadDrafts(path: string): Promise<void> {
   const name = basename(path);
-  for (const entry of await readdir(dirname(path))) {
+  let entries: string[] = [];
+  try {
+    entries = await readdir(dirname(path));
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
     const pid = /^\.(?:break\.)?(\d+)\.[0-9a-f-]{36}$/.exec(entry.slice(name.length))?.[1];
     if (entry.startsWith(name) && pid !== undefined && !isAlive(Number(pid))) {
-      await rm(join(dirname(path), entry), { force: true });
+      try {
+        await rm(join(dirname(path), entry), { force: true });
+      } catch {
+        continue;
+      }
     }
   }
 }
