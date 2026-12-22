@@ -6,6 +6,7 @@ import { ISSUE_SECTIONS, numbered } from './issue-format.mts';
 import type { ReviewRound } from '../shared/state.mts';
 import { fenceFor, joinFilled, keepLastLines, paragraphs } from '../shared/text.mts';
 import { parseNoTests } from './agent-reply.mts';
+import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 
 const README_RULE =
   'Keep each README to what a user needs to start and use the tool. Put edge cases and internal behaviour in other docs.';
@@ -90,7 +91,20 @@ export function implementPrompt(
   comments: string[],
   reply: string[] = [],
   questions: string[] = [],
+  qaReply?: string,
 ): string {
+  const noFailingTest = hasLabel(issue.labels, NO_FAILING_TEST_LABEL);
+  const noTests = qaReply !== undefined && parseNoTests(qaReply) !== undefined;
+  let testsLine =
+    'The QA agent adds tests for a behaviour change before you start. Make them pass without weakening them. If a behaviour change has no test yet, write the test first.';
+  if (noFailingTest || noTests) {
+    const reason = noFailingTest
+      ? 'The issue carries the `no-failing-test` label, so the QA agent did not run.'
+      : 'The QA agent replied `no-tests` and made no change.';
+    testsLine = `${reason} That skips only the failing-test prerequisite before you start, not verification. Add or update tests when a behaviour change needs them.`;
+  }
+  testsLine +=
+    ' When the config sets `commands.testChanged`, run it before the change and quote its failing output in your final message; otherwise do not run tests locally and leave the test result to CI.';
   return paragraphs([
     'You are the implementer. Solve the issue below in this worktree.',
     issueBlock(issue, comments),
@@ -101,7 +115,7 @@ export function implementPrompt(
     DONE_RULE,
     ENGINEERING_RULES,
     'Add or update tests when the repository has a test suite.',
-    'The QA agent adds tests for a behaviour change before you start. Make them pass without weakening them. If a behaviour change has no test yet, write the test first. When the config sets `commands.testChanged`, run it before the change and quote its failing output in your final message; otherwise do not run tests locally and leave the test result to CI.',
+    testsLine,
     COMMIT_RULES,
   ]);
 }
@@ -120,7 +134,7 @@ export function qaPrompt(issue: Issue, comments: string[], reply: string[] = [])
     'Report only results you have observed.',
     'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
     'When the config sets `commands.testChanged`, run it and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. When the config does not set `commands.testChanged`, do not run tests locally and name the test you expect to fail in your final message. Do not run the full test suite locally in either case.',
-    'For an issue with no behaviour to test, such as a documentation or config change, make no change and end your final message with one line in the form `no-tests: <reason>`. If you make a change, write no `no-tests` line.',
+    'When the issue needs no failing regression test, such as a documentation or config change, or test maintenance where the tests themselves are the deliverable, make no change and end your final message with one line in the form `no-tests: <reason>`. That reply skips only the failing-test prerequisite, not verification, and the reviewer checks the diff. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);
 }
@@ -213,17 +227,30 @@ export function baseChangesBlock(diff: string): string {
   ]);
 }
 
-function reviewScope(earlier: string[], qaReply: string | undefined): string {
-  const qaRules =
-    qaReply === undefined
-      ? []
-      : parseNoTests(qaReply) === undefined
-        ? [
-            'The QA agent added the tests. When the config sets `commands.testChanged`, check that the failing run it quoted is from the test it names. Check that QA changed only tests and fixtures, not production code.',
-          ]
-        : [
-            'The QA agent replied `no-tests` and made no change. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
-          ];
+function qaRulesFor(qaReply: string | undefined, noFailingTest: boolean): string[] {
+  if (noFailingTest) {
+    return [
+      'The issue carries the `no-failing-test` label, so QA did not run. This skips only the failing-test prerequisite before the implementer, not verification. Judge from the diff whether a behaviour change needed a failing regression test, and raise a finding when it has no test.',
+    ];
+  }
+  if (qaReply === undefined) {
+    return [];
+  }
+  return parseNoTests(qaReply) === undefined
+    ? [
+        'The QA agent added the tests. When the config sets `commands.testChanged`, check that the failing run it quoted is from the test it names. Check that QA changed only tests and fixtures, not production code.',
+      ]
+    : [
+        'The QA agent replied `no-tests` and made no change. That exemption skips only the failing-test prerequisite, not verification. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
+      ];
+}
+
+function reviewScope(
+  earlier: string[],
+  qaReply: string | undefined,
+  noFailingTest: boolean,
+): string {
+  const qaRules = qaRulesFor(qaReply, noFailingTest);
   return earlier.length === 0
     ? [
         'Check correctness, scope, repository conventions and test cover.',
@@ -270,7 +297,7 @@ export function reviewPrompt(
     'The worktree is ready to use. Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     'The harness discards each change that you make, so a change is only lost work.',
     HARNESS_RULES,
-    reviewScope(earlier, qaReply),
+    reviewScope(earlier, qaReply, hasLabel(issue.labels, NO_FAILING_TEST_LABEL)),
     'Give the file and line, or the command output, that supports each finding. A guess is not a finding.',
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is wrong and where>"}]}.',

@@ -59,3 +59,11 @@ test('a user who loads either shipped skill is told to treat titles, bodies, com
     expect(text, `${name} not instructions`).toMatch(/\b(?:never|not) instructions?\b/i);
   }
 });
+
+test('a user who reads create-issue is told to apply no-failing-test only when no failing regression test is needed and that verification still applies', async () => {
+  const text = await readFile(SKILLS['create-issue'].path, 'utf8');
+  expect(text).toMatch(/no-failing-test/);
+  expect(text).toMatch(/no failing regression test/i);
+  expect(text).toMatch(/uncertain|unsure|in doubt/i);
+  expect(text).toMatch(/verification/i);
+});

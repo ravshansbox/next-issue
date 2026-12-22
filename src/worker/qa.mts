@@ -9,6 +9,7 @@ import { commitWork, escalateCheckFix, fixRound } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import { type Finished, type Run, runRole, titleSubject } from './job.mts';
 import { qaPrompt } from './prompts.mts';
+import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { outputBlock } from '../shared/text.mts';
 import { writeState } from '../shared/state.mts';
 
@@ -17,6 +18,9 @@ type TestRun = CheckResult & { command: string };
 export async function prepareQa(job: Run): Promise<Finished | undefined> {
   const { context, issue, log, state, worktree, branch, comments, reply } = job;
   const { repo, ports } = context;
+  if (hasLabel(issue.labels, NO_FAILING_TEST_LABEL)) {
+    return undefined;
+  }
   if (state.qaReply !== undefined) {
     return parseNoTests(state.qaReply) === undefined && state.qaRed !== true
       ? requireRed(job)

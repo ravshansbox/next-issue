@@ -547,3 +547,36 @@ test('a user with a GitHub permission failure sees recovery steps and no issue i
   expect((await gh.readState()).issues).toStrictEqual([]);
   expect(worker.calls).toHaveLength(0);
 });
+
+test('a user who marks a new issue noFailingTest gets the no-failing-test label with the ready label before the worker starts', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t);
+  const worker = await fakeWorker(t, root);
+  const result = await createIssueCommand(root, {
+    issues: [
+      {
+        title: 'Update the tests',
+        body: 'The tests are the deliverable.',
+        noFailingTest: true,
+      },
+    ],
+  });
+  expect(result.code, result.stderr).toBe(0);
+  const state = await gh.readState();
+  expect(state.issues).toHaveLength(1);
+  expect([...state.issues[0]!.labels].sort()).toStrictEqual(['no-failing-test', 'status:todo']);
+  expect(worker.calls).toHaveLength(1);
+});
+
+test('a user who sends a non-boolean noFailingTest gets an error and no issue is written', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t);
+  const worker = await fakeWorker(t, root);
+  const result = await createIssueCommand(root, {
+    issues: [{ title: 'Update the tests', body: 'Body', noFailingTest: 'yes' }],
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/noFailingTest/);
+  expect((await gh.readState()).issues).toStrictEqual([]);
+  expect(worker.calls).toHaveLength(0);
+});

@@ -198,3 +198,53 @@ test('a user who stops a run during the fixer of a failed test after the impleme
   expect(report.ciFixes).toBe(1);
   expect(roles(resumed)).toStrictEqual(['fixer', 'reviewer']);
 });
+
+test('a user whose issue carries the no-failing-test label sees the implementer and reviewer run with no QA agent while the usual test and local checks still run', async (t) => {
+  const target = await harness(t, {
+    config: { commands: CHANGED_COMMANDS },
+    issue: { ...ISSUE, labels: ['status:todo', 'no-failing-test'] },
+    checkCodes: [0, 0, 0, 0],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['implementer', 'reviewer']);
+  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    CHANGED_COMMANDS.testChanged,
+    CHANGED_COMMANDS.typecheck,
+    CHANGED_COMMANDS.lint,
+    CHANGED_COMMANDS.testChanged,
+  ]);
+  expect(
+    target.events.some((record) => record.kind === 'check.output' && record.stage === 'qa'),
+  ).toBe(false);
+  expect(target.events.some((record) => record.kind === 'qa.red')).toBe(false);
+  expect(target.comments.some((comment) => /QA: committed/.test(comment))).toBe(false);
+  const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
+  expect(reviewer).toMatch(/no-failing-test|no failing test|failing-test prerequisite/i);
+  expect(reviewer).toMatch(/behaviour change/i);
+  expect(reviewer).toMatch(/raise a finding/i);
+});
+
+test('a user whose unlabelled issue gets a no-tests QA reply with commands.testChanged sees no QA test run while the implementer test run and local checks still run', async (t) => {
+  const target = await harness(t, {
+    config: { commands: CHANGED_COMMANDS },
+    qaText: 'no-tests: test maintenance, the tests themselves are the deliverable',
+    checkCodes: [0, 0, 0, 0],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
+  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    CHANGED_COMMANDS.testChanged,
+    CHANGED_COMMANDS.typecheck,
+    CHANGED_COMMANDS.lint,
+    CHANGED_COMMANDS.testChanged,
+  ]);
+  expect(
+    target.events.some((record) => record.kind === 'check.output' && record.stage === 'qa'),
+  ).toBe(false);
+  expect(target.comments.some((comment) => /QA: committed/.test(comment))).toBe(false);
+  const reviewer = target.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
+  expect(reviewer).toMatch(/no-tests/i);
+  expect(reviewer).toMatch(/raise a finding/i);
+});

@@ -6,7 +6,7 @@ import { prettyJson, readTextIfPresent, replaceJson, sortKeys } from '../shared/
 import { gh, ghJson, ghOnce } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
 import { setIssueStatus } from '../shared/github.mts';
-import { ensureLabel } from '../shared/labels.mts';
+import { ensureLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { isRecord } from '../shared/records.mts';
 import { stateDir } from '../shared/state.mts';
 import { run, succeeded } from '../shared/exec.mts';
@@ -17,6 +17,7 @@ type PlanIssue = {
   body: string;
   blockedBy: number[];
   dependsOn: number[];
+  noFailingTest: boolean;
 };
 
 type Plan = { issues: PlanIssue[] };
@@ -28,6 +29,7 @@ type StateIssue = PlanIssue & {
   pendingCreate?: boolean;
   status?: 'Todo' | 'failed';
   labeled?: boolean;
+  noFailingTestLabeled?: boolean;
 };
 
 type State = { issues: StateIssue[] };
@@ -86,12 +88,15 @@ function parsePlan(raw: string): Plan {
   const issues = input.issues.map((item, index) => {
     const what = `issues[${index}]`;
     const record = fieldRecord(item, what);
-    onlyFields(record, ['title', 'body', 'blockedBy', 'dependsOn'], what);
+    onlyFields(record, ['title', 'body', 'blockedBy', 'dependsOn', 'noFailingTest'], what);
     if (typeof record.title !== 'string' || record.title.trim() === '') {
       throw new Error(`${what}.title must be a non-empty string`);
     }
     if (typeof record.body !== 'string') {
       throw new Error(`${what}.body must be a string`);
+    }
+    if (record.noFailingTest !== undefined && typeof record.noFailingTest !== 'boolean') {
+      throw new Error(`${what}.noFailingTest must be a boolean`);
     }
     const blockedBy = numberList(record.blockedBy, `${what}.blockedBy`, 1);
     const dependsOn = numberList(record.dependsOn, `${what}.dependsOn`, 0);
@@ -100,7 +105,13 @@ function parsePlan(raw: string): Plan {
         throw new Error(`${what}.dependsOn must name an earlier issue of the split`);
       }
     }
-    return { title: record.title, body: record.body, blockedBy, dependsOn };
+    return {
+      title: record.title,
+      body: record.body,
+      blockedBy,
+      dependsOn,
+      noFailingTest: record.noFailingTest === true,
+    };
   });
   return { issues };
 }
@@ -118,7 +129,8 @@ function samePlan(state: State, plan: Plan): boolean {
         item.title === wanted.title &&
         item.body === wanted.body &&
         sameNumbers(item.blockedBy, wanted.blockedBy) &&
-        sameNumbers(item.dependsOn ?? [], wanted.dependsOn)
+        sameNumbers(item.dependsOn ?? [], wanted.dependsOn) &&
+        (item.noFailingTest === true) === wanted.noFailingTest
       );
     })
   );
@@ -286,6 +298,18 @@ export async function createIssueText(root: string): Promise<string> {
         } catch {
           item.status = 'failed';
         }
+        await saveState(root, state);
+      }
+      if (item.noFailingTest && item.noFailingTestLabeled !== true) {
+        await ensureLabel(repo, NO_FAILING_TEST_LABEL);
+        await gh(repo, [
+          'issue',
+          'edit',
+          String(item.number),
+          '--add-label',
+          NO_FAILING_TEST_LABEL,
+        ]);
+        item.noFailingTestLabeled = true;
         await saveState(root, state);
       }
       if (ready === '') {

@@ -440,3 +440,26 @@ test('the already-done reviewer still verifies the claim against the base with c
     /The worktree holds the base branch\. Check each part of the issue against it\. Read files and run commands to prove what you say\./,
   );
 });
+
+test('the implementer of a no-failing-test issue is told QA did not run and verification still applies', () => {
+  const prompt = implementPrompt({ ...ISSUE, labels: ['no-failing-test'] }, []);
+  expect(prompt).not.toMatch(/The QA agent adds tests/);
+  expect(prompt).toMatch(/no-failing-test/);
+  expect(prompt).toMatch(/failing-test prerequisite/);
+  expect(prompt).toMatch(/verification/);
+});
+
+test('the implementer of a no-tests issue is told QA made no change and verification still applies', () => {
+  const prompt = implementPrompt(ISSUE, [], [], [], 'no-tests: docs only');
+  expect(prompt).not.toMatch(/The QA agent adds tests/);
+  expect(prompt).toMatch(/no-tests/);
+  expect(prompt).toMatch(/failing-test prerequisite/);
+  expect(prompt).toMatch(/verification/);
+});
+
+test('the QA prompt offers the no-tests fallback when no failing regression test is needed, including test maintenance, and keeps verification', () => {
+  const prompt = qaPrompt(ISSUE, []);
+  expect(prompt).toMatch(/no failing regression test/i);
+  expect(prompt).toMatch(/test maintenance|tests themselves are the deliverable/i);
+  expect(prompt).toMatch(/verification/i);
+});

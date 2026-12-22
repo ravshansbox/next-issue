@@ -5,6 +5,7 @@ import type { Repo } from './git.mts';
 import { lines } from './text.mts';
 
 const KNOWN_LABELS = new Map<string, Set<string>>();
+export const NO_FAILING_TEST_LABEL = 'no-failing-test';
 const MACHINE_PREFIX = 'machine:';
 
 async function labelsOf(repo: Repo, issue: number): Promise<string[]> {
