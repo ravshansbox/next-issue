@@ -36,26 +36,22 @@ async function withFailingPs(t: TestContext): Promise<void> {
   });
 }
 
-test(
-  'a client that reads a lock with the local start time written by an older worker in another time zone sees no holder',
-  { skip: process.platform === 'linux' },
-  async (t) => {
-    const pid = liveProcess(t);
-    const zone = process.env.TZ;
-    process.env.TZ = 'Asia/Tokyo';
-    t.onTestFinished(() => {
-      if (zone === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = zone;
-      }
-    });
-    const { stdout } = await promisify(execFile)('ps', ['-o', 'lstart=', '-p', String(pid)], {
-      env: { ...process.env, LC_ALL: 'C' },
-    });
-    expect(await lockHolder(await lockFile(`${pid} ${stdout.trim()}\n`))).toBe(undefined);
-  },
-);
+test('a client that reads a lock with the local start time written by an older worker in another time zone sees no holder', async (t) => {
+  const pid = liveProcess(t);
+  const zone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.onTestFinished(() => {
+    if (zone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = zone;
+    }
+  });
+  const { stdout } = await promisify(execFile)('ps', ['-o', 'lstart=', '-p', String(pid)], {
+    env: { ...process.env, LC_ALL: 'C' },
+  });
+  expect(await lockHolder(await lockFile(`${pid} ${stdout.trim()}\n`))).toBe(undefined);
+});
 
 test('a client that cannot read the start time of a live lock holder sees that process hold the lock', async (t) => {
   const pid = liveProcess(t);

@@ -1,4 +1,4 @@
-import { writeSync } from 'node:fs';
+import { readFileSync, readdirSync, readlinkSync, writeSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -35,12 +35,59 @@ function completeLines(text: string, tail?: number): { shown: string[]; rest: st
   return { shown: tail === undefined ? filled : filled.slice(-tail), rest };
 }
 
+function fdFlags(pid: string, fd: string): number | undefined {
+  try {
+    const info = readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8');
+    const match = /^flags:\s*([0-7]+)/m.exec(info);
+    const digits = match?.[1];
+    return digits === undefined ? undefined : Number.parseInt(digits, 8);
+  } catch {
+    return undefined;
+  }
+}
+
+function pipeHasReader(link: string): boolean {
+  for (const pid of readdirSync('/proc')) {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) {
+      continue;
+    }
+    let fds: string[];
+    try {
+      fds = readdirSync(`/proc/${pid}/fd`);
+    } catch {
+      continue;
+    }
+    for (const fd of fds) {
+      try {
+        if (readlinkSync(`/proc/${pid}/fd/${fd}`) !== link) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      const flags = fdFlags(pid, fd);
+      if (flags !== undefined && (flags & 3) === 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function stdoutOpen(): boolean {
   try {
     writeSync(process.stdout.fd, '');
-    return true;
   } catch {
     return false;
+  }
+  if (process.platform !== 'linux') {
+    return true;
+  }
+  try {
+    const link = readlinkSync(`/proc/${process.pid}/fd/${process.stdout.fd}`);
+    return !link.startsWith('pipe:[') || pipeHasReader(link);
+  } catch {
+    return true;
   }
 }
 
