@@ -2,7 +2,17 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs, { closeSync, existsSync, openSync, statSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { createServer as createHttpServer } from 'node:http';
 import { createConnection, Server } from 'node:net';
@@ -23,7 +33,7 @@ import { daemonPaths, workerPaths } from '../src/shared/worker-paths.mts';
 import { WebSocket, WebSocketServer } from 'ws';
 import { fakeClock } from './fake-clock.mts';
 import { fullDisk } from './full-disk.mts';
-import { sleep } from './helpers.mts';
+import { sleep, until } from './helpers.mts';
 import { issue, report } from './loop-harness.mts';
 import { tempDir } from './temp-dir.mts';
 import { stopWorker } from './worker-process.mts';
@@ -1039,6 +1049,42 @@ async function servingWorker(t: TestContext, root: string) {
     () => stopWorker(root),
   );
 }
+
+test('a worker whose socket is replaced removes its own lock and a later release leaves a replacement socket and a replacement lock that reuses its old inode', async (t) => {
+  const { dir, socketPath, lockPath, started } = await socketWorker(t, {
+    socketCheckMs: 100,
+  });
+  const client = await connect(t, socketPath);
+  await client.next(runsOf);
+  const oldLockId = (await stat(lockPath)).ino;
+  const lockText = await readFile(lockPath, 'utf8');
+  const savedLock = join(dir, 'saved.lock');
+  await link(lockPath, savedLock);
+  const replacementSocket = join(dir, 'replacement.sock');
+  const replacementServer = new Server();
+  await new Promise<void>((resolve) => replacementServer.listen(replacementSocket, resolve));
+  t.onTestFinished(async () => {
+    await new Promise<void>((resolve) => replacementServer.close(() => resolve()));
+  });
+  const replacementSocketId = (await stat(replacementSocket)).ino;
+  await rename(replacementSocket, socketPath);
+  await started.closed;
+  await until(() => !existsSync(lockPath), 'the worker to remove its own lock after socket loss');
+  await rename(savedLock, lockPath);
+  expect((await stat(lockPath)).ino).toBe(oldLockId);
+  started.release();
+  expect(existsSync(lockPath)).toBe(true);
+  expect((await stat(lockPath)).ino).toBe(oldLockId);
+  expect(await readFile(lockPath, 'utf8')).toBe(lockText);
+  expect((await stat(socketPath)).isSocket()).toBe(true);
+  expect((await stat(socketPath)).ino).toBe(replacementSocketId);
+  const connection = createConnection(socketPath);
+  await new Promise<void>((resolve, reject) => {
+    connection.once('connect', resolve);
+    connection.once('error', reject);
+  });
+  connection.destroy();
+});
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
   test(`a worker that gets ${signal} leaves a socket and lock file that are not its own`, async (t) => {

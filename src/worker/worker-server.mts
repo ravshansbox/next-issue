@@ -115,7 +115,12 @@ export function stopListening(server: Server): Promise<void> {
   return whenClosed((done) => server.close(done));
 }
 
-export type Owned = { socketPath: string; lockPath: string; lock: HeldLock; socket: string };
+export type Owned = {
+  socketPath: string;
+  lockPath: string;
+  lock: HeldLock | undefined;
+  socket: string;
+};
 
 export function fileId(path: string): string {
   const found = statSync(path, { throwIfNoEntry: false });
@@ -123,13 +128,14 @@ export function fileId(path: string): string {
 }
 
 export function removeOwned(owned: Owned): void {
-  if (owned.socket !== '') {
-    if (fileId(owned.socketPath) === owned.socket) {
-      rmSync(owned.socketPath, { force: true });
-    }
-    owned.socket = '';
+  const socket = owned.socket;
+  owned.socket = '';
+  if (socket !== '' && fileId(owned.socketPath) === socket) {
+    rmSync(owned.socketPath, { force: true });
   }
-  if (owned.lock.owns()) {
+  const lock = owned.lock;
+  owned.lock = undefined;
+  if (lock?.owns() === true) {
     rmSync(owned.lockPath, { force: true });
   }
 }
