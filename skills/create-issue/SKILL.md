@@ -26,64 +26,41 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
 4. Ask numbered questions about anything that is unclear: the scope, the expected behaviour, the acceptance criteria. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Label options with letters and recommend one. Ask again until no question is open.
 5. List every choice the implementer would have to make, for example the approach, where data comes from, what to delete and which files to change. Ask the user about each choice that has more than one reasonable answer, with lettered options and a recommended one. Ask these with the questions of step 4.
 6. Once the user has decided on the change and no question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write each answered choice in `Decisions`. Leave `Decisions` empty when no choice needed asking. Leave `Open questions` empty.
-7. Find the ready label, `<ready>`: `labels.ready` from step 2, with defaults filled in. The worker claims only issues with that label.
 
-   Create the `<ready>` label when the repository does not have it:
+7. Write the plan as JSON in a temporary file. Pass either one issue or every issue of a confirmed split, in the order they are created:
 
-   ```bash
-   gh label list --repo <repo> --search "<ready>"
-   gh label create --repo <repo> "<ready>"
+   ```json
+   {
+     "issues": [
+       { "title": "<title>", "body": "<body from template.md>" },
+       { "title": "<title>", "body": "<body from template.md>", "blockedBy": [12, 13] }
+     ]
+   }
    ```
 
-   When `labels.ready` is empty (`""`), add no label, since the worker then claims every open issue. Skip the label commands.
-
-   Then create the issue without showing the body first, and without a label. Pass every blocker with `--blocked-by`, so the issue carries its blocker links from the moment it exists and no run can claim it before its blockers, whatever `labels.ready` is:
+   `blockedBy` holds the numbers of existing issues an issue depends on. When an issue of the split depends on an earlier issue of the same split, list its zero-based position there in `dependsOn`, such as `"dependsOn": [0]` for the first issue. Leave out both fields when the issue has no blocker. Run the CLI once with the plan on standard input:
 
    ```bash
-   gh issue create --repo <repo> --title "<title>" --body-file <file> --blocked-by <blockers>
+   npx -y next-issue@latest create-issue < <plan>
    ```
 
-   `<blockers>` is the comma-separated list of the numbers of the issues it depends on. Leave out `--blocked-by <blockers>` when the issue has no blocker. When gh does not know `--blocked-by` (it needs GitHub CLI 2.94.0 or later), do not create the issue: ask the user to upgrade gh.
+   It creates each issue with every blocker linked at creation, sets the native issue status of each new issue to `Todo`, and adds the configured ready label unless it is empty; it adds no other label. A failed status update does not stop it: it goes on to label the issue and run `start`. It needs GitHub CLI 2.94.0 or later for blocker links; when gh is older it refuses before writing any issue and prints the upgrade steps, so ask the user to upgrade gh.
 
-   Then set the native issue status of the new issue to `Todo`, for each created issue including every issue of a split. Take `<owner>/<name>` from `<repo>` without the host:
+   It prints JSON with `issues` in plan order, each holding `title`, `number`, `url` and `progress` (`created`, `status` and `labeled`), and `start` with the outcome of one `start` after the full split. When it fails after creating some issues, such as on a label or network failure, run the same command again with the same plan to resume: it keeps completed issues, reconciles an uncertain create by finding the matching issue before retrying, and does not create duplicates. When it reports an authentication or permission failure, report its recovery steps and let the user restore gh access before running the same plan again.
+
+8. Give the user the issue url, or each url of a split, and the outcome of `start` from the JSON, in one line, and stop. When `start` fails with `the run is stopping`, report that as the outcome and do not retry.
+
+9. When the user asks for a change to the issue, make the change on GitHub. Write the new body into the temporary file and run:
 
    ```bash
-   gh api -X PATCH repos/<owner>/<name>/issues/<n> -f status=Todo
+   gh issue edit --repo <repo> <number> --body-file <file>
    ```
 
-   When the host is not `github.com`, pass `--hostname <host>` so the call acts on that host:
+   To change the title, run:
 
    ```bash
-   gh api --hostname <host> -X PATCH repos/<owner>/<name>/issues/<n> -f status=Todo
+   gh issue edit --repo <repo> <number> --title "<title>"
    ```
-
-   A failed status call does not stop the skill: go on to add the ready label and run `start`.
-
-8. Only once the issue exists with every blocker linked, add the ready label, unless `labels.ready` is empty. Add no label other than `<ready>`:
-
-   ```bash
-   gh issue edit --repo <repo> <number> --add-label "<ready>"
-   ```
-
-   For a confirmed split, repeat steps 6 to 8 for each issue of the split, in order. Create each one with `--blocked-by` the issues of the split it depends on, so it is linked before you add its ready label.
-
-9. Once the issue exists with its ready label, or the last issue of a split has its ready label, run `npx -y next-issue@latest start` once. When `labels.ready` is empty, run it too, since the worker claims every open issue. It starts a run when none is going, and joins a going run.
-
-   When `start` fails with `the run is stopping`, the run is stopping, so the issue waits for the next run. Report this as the outcome, and do not retry `start`.
-
-   Then give the user the issue url, or each url of a split, and the outcome of `start`, in one line, and stop.
-
-10. When the user asks for a change to the issue, make the change on GitHub. Write the new body into the temporary file and run:
-
-    ```bash
-    gh issue edit --repo <repo> <number> --body-file <file>
-    ```
-
-    To change the title, run:
-
-    ```bash
-    gh issue edit --repo <repo> <number> --title "<title>"
-    ```
 
 Once the issue exists, do not implement it in this session. The next-issue worker does the work.
 
