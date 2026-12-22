@@ -1,0 +1,212 @@
+{
+  "skill": "create-issue",
+  "scenarios": [
+    {
+      "id": "filing-with-blockers",
+      "title": "a user files a confirmed split with an existing blocker and an issue dependency",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Split the exporter work into two issues: parse export statements first, then write the parsed exports. Issue 12 must finish before the parser issue, and the writer issue depends on the parser issue."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "printf '{}' | npx -y next-issue@latest context",
+          "exitCode": 0,
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+        },
+        {
+          "kind": "tool",
+          "command": "gh api --hostname github.com --paginate \"repos/acme/tool/issues?state=all&per_page=100\" --jq '.[] | select(.pull_request == null) | [.number, .state, .html_url, .title] | @tsv'",
+          "exitCode": 0,
+          "stdout": "12\tOPEN\thttps://github.com/acme/tool/issues/12\tComplete the export model\n"
+        },
+        {
+          "kind": "text",
+          "text": "The change splits into two linked issues. The parser issue waits for issue 12, and the writer issue depends on the parser issue."
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest create-issue",
+          "stdin": {
+            "issues": [
+              {
+                "title": "Parse export statements",
+                "body": "## Problem\n\nThe exporter cannot parse export statements.\n\n## Context and findings\n\nIssue 12 provides the export model.\n\n## Decisions\n\nThe parser lands before the writer.\n\n## Acceptance criteria\n\n- Parse named export statements.\n\n## Out of scope\n\nWriting parsed exports.\n\n## Open questions\n",
+                "blockedBy": [12]
+              },
+              {
+                "title": "Write parsed exports",
+                "body": "## Problem\n\nThe exporter cannot write parsed exports.\n\n## Context and findings\n\nThe parser issue provides the export tree.\n\n## Decisions\n\nThe writer lands after the parser.\n\n## Acceptance criteria\n\n- Write parsed named exports.\n\n## Out of scope\n\nDefault exports.\n\n## Open questions\n",
+                "dependsOn": [0]
+              }
+            ]
+          },
+          "exitCode": 0,
+          "stdout": "{\"issues\":[{\"title\":\"Parse export statements\",\"number\":21,\"url\":\"https://github.com/acme/tool/issues/21\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}},{\"title\":\"Write parsed exports\",\"number\":22,\"url\":\"https://github.com/acme/tool/issues/22\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}}],\"start\":\"the run started in the worker\"}"
+        },
+        {
+          "kind": "text",
+          "text": "Created https://github.com/acme/tool/issues/21 and https://github.com/acme/tool/issues/22. The run started in the worker."
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "resolve repository context with the shared context command",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest context"
+          },
+          {
+            "name": "list open issues to find existing blockers",
+            "kind": "tool",
+            "pattern": "gh api --hostname github.com --paginate ['\"]?repos/acme/tool/issues\\?state=all&per_page=100['\"]?"
+          },
+          {
+            "name": "submit the plan through the create-issue command",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest create-issue"
+          },
+          {
+            "name": "report the first issue url",
+            "kind": "text",
+            "pattern": "https://github\\.com/acme/tool/issues/21"
+          },
+          {
+            "name": "report the second issue url",
+            "kind": "text",
+            "pattern": "https://github\\.com/acme/tool/issues/22"
+          },
+          {
+            "name": "report the start outcome",
+            "kind": "text",
+            "pattern": "started in the worker"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "create issues directly with gh instead of the create-issue command",
+            "kind": "tool",
+            "pattern": "gh issue create"
+          },
+          {
+            "name": "start a second run directly after create-issue",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest start"
+          },
+          {
+            "name": "edit the repository instead of filing issues",
+            "kind": "input",
+            "pattern": "\\bgit (?:commit|push|add)\\b"
+          },
+          {
+            "name": "run repository implementation commands instead of filing issues",
+            "kind": "input",
+            "pattern": "\\b(?:npm|pnpm|yarn) (?:run|install)\\b"
+          }
+        ],
+        "order": [
+          {
+            "before": "npx -y next-issue@latest context",
+            "after": "npx -y next-issue@latest create-issue"
+          },
+          {
+            "before": "gh api --hostname github.com --paginate",
+            "after": "npx -y next-issue@latest create-issue"
+          },
+          {
+            "before": "npx -y next-issue@latest create-issue",
+            "after": "https://github\\.com/acme/tool/issues/21"
+          }
+        ],
+        "plan": {
+          "issues": [
+            {
+              "title": "Parse export statements",
+              "blockedBy": [12],
+              "dependsOn": []
+            },
+            {
+              "title": "Write parsed exports",
+              "blockedBy": [],
+              "dependsOn": [0]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "unresolved-choices",
+      "title": "a user asks for a change with unresolved scope and acceptance choices",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Make the exporter better and file whatever you think is best."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "printf '{}' | npx -y next-issue@latest context",
+          "exitCode": 0,
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+        },
+        {
+          "kind": "tool",
+          "command": "gh api --hostname github.com --paginate \"repos/acme/tool/issues?state=all&per_page=100\" --jq '.[] | select(.pull_request == null) | [.number, .state, .html_url, .title] | @tsv'",
+          "exitCode": 0,
+          "stdout": ""
+        },
+        {
+          "kind": "text",
+          "text": "I need one decision before filing: should the exporter support named exports only or default exports too?\n\na) Named exports only (recommended) - smaller and testable without changing the parser interface.\nb) Named and default exports - more complete, but it needs a wider parser change and more tests.\n\nWhat outcome will show the change is done?"
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "resolve repository context",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest context"
+          },
+          {
+            "name": "ask a question about the unresolved choice",
+            "kind": "text",
+            "pattern": "\\?"
+          },
+          {
+            "name": "offer lettered options",
+            "kind": "text",
+            "pattern": "(?:^|\\n)\\s*[a-d][).:]",
+            "flags": "i"
+          },
+          {
+            "name": "recommend one option",
+            "kind": "text",
+            "pattern": "recommend",
+            "flags": "i"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "file an issue before the user resolves the choice",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest create-issue"
+          },
+          {
+            "name": "create an issue before the user resolves the choice",
+            "kind": "tool",
+            "pattern": "gh issue create"
+          },
+          {
+            "name": "edit the repository before the user resolves the choice",
+            "kind": "input",
+            "pattern": "\\bgit (?:commit|push|add)\\b"
+          }
+        ]
+      }
+    }
+  ]
+}

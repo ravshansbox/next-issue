@@ -402,6 +402,8 @@ Before that, when git tracks any file in `.claude/skills/create-issue/`, `.claud
 
 The worker's agents may get these skills with any CLI; every prompt tells them not to use the skills, see [Requirements](#requirements).
 
+Skill behaviour is evaluated with repeatable conversation fixtures in `test/fixtures/skills/`, one file per skill, with simulated tool responses. The deterministic checks in `test/skill-eval.test.mts` run in default CI against the shipped skill text and fixture actions: they require the expected actions and order, check the submitted plans and failures, and forbid side effects such as editing repository files, posting guidance after a failed writer check, or swapping labels after failed guidance posting. Equivalent wording with the same actions passes. These checks need no model credentials, live model or real GitHub writes. They verify that the fixtures and shipped workflow agree on the required and forbidden actions, but they do not verify that a live model chooses the right actions from the conversation. The opt-in live evaluation in `test/skill-eval-live.mts` runs the same conversation scenarios against an agent with isolated simulated tools and prints clear pass/fail results (`PASS` or `FAIL` per scenario). The simulated tools accept guidance and plan files at any temporary path and capture their contents, so a live agent can follow the skills with its own temporary files and still receive the scripted tool responses. It is skipped in CI unless `SKILL_EVAL_LIVE=1` is set, and `SKILL_EVAL_AGENT` names the agent executable that receives the scenario prompt on standard input.
+
 ### Investigate a hand-over
 
 Ask Claude to answer a question or a hand-over, or run `/answer-hand-over`. Claude then:
