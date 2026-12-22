@@ -53,8 +53,8 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
 
    `<repo>` is `<owner>/<name>` when `host` from step 1 is `github.com`, and `<host>/<owner>/<name>` on any other host. Pass `--repo <repo>` to the `gh run` commands. For `local checks failed: <command>`, the command is the failed check of `commands` in `.next-issue/config.json` (`typecheck`, `lint` or `test`), as written there. Ask the user before you run it in `<root>/.worktrees/next-issue-<number>`.
 
-6. Explain the blocker to the user in plain words: what the worker tried, what stopped it and what it needs from a person. Quote the reason and the questions of the hand-over where that helps.
-7. Ask numbered questions, with the answers of the questions of the hand-over among them. Label options with letters and recommend one. Ask again until you know whether to retry, retry with guidance or give up, and, for guidance, its text.
+6. Compare the current blocker with trusted earlier hand-overs, replies and available logs or diffs. Explain the evidence for a transient failure, a technical blocker or a human decision and state what remains uncertain. For a repeated failure, explain what should change rather than recommending an unchanged retry without new evidence, and offer concrete guidance where the evidence supports it. Explain the blocker to the user in plain words: what the worker tried, what stopped it and what it needs from a person. Quote the reason and the questions of the hand-over where that helps.
+7. Ask the user for confirmation before you respond. Ask numbered questions, with the answers of the questions of the hand-over among them. Label options with letters and recommend one. Ask again until you know whether to retry, retry with guidance or give up, and, for guidance, its text.
 8. Answer the hand-over with one CLI command. It applies the configured labels and returns JSON:
 
    - Retry: swap the needs-human label for the ready label, so the next run resumes the issue. When the ready label is empty, it only removes the needs-human label.
