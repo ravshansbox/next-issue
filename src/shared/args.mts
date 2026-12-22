@@ -23,6 +23,7 @@ type Command =
   | 'workers'
   | 'context'
   | 'create-issue'
+  | 'hand-over'
   | 'daemon';
 
 export type Args = {
@@ -68,6 +69,7 @@ const COMMANDS: Command[] = [
   'workers',
   'context',
   'create-issue',
+  'hand-over',
   'daemon',
 ];
 
@@ -101,6 +103,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   workers           show the workers of all your repositories, with their runs and running issues; works outside a repository
   context           print the repository, host, remote, main worktree root and effective labels as JSON
   create-issue      create one issue or a split from a JSON plan on standard input, set status and label, then start a run
+  hand-over         list, read and answer hand-overs from JSON on standard input
   get [key]         print the value of a config key, such as labels.ready, or the whole config with the defaults filled in
   set <key> <value>|--null|--default|--append <value>|--remove <value>
                     change one key of ${CONFIG_FILE}: a value, null (models.* only), its default, or add or remove a value of a list

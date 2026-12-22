@@ -27,6 +27,7 @@ import { installSkills, refreshSkills, untrackSkills } from './cli/skills.mts';
 import { uninstall } from './cli/uninstall.mts';
 import { contextText } from './cli/context.mts';
 import { createIssueText } from './cli/create-issue.mts';
+import { handOverText } from './cli/hand-over.mts';
 
 function write(stream: NodeJS.WriteStream, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -71,6 +72,10 @@ async function main(): Promise<number> {
   }
   if (args.command === 'create-issue') {
     await write(process.stdout, await createIssueText(root));
+    return 0;
+  }
+  if (args.command === 'hand-over') {
+    await write(process.stdout, await handOverText(root));
     return 0;
   }
   if (args.command === 'stop') {
