@@ -60,7 +60,7 @@ Every agent prompt holds the body of the issue and the comments of users with wr
 
 1. `Problem`
 2. `Context and findings`
-3. `Decisions`, empty when no choice needed asking
+3. `Decisions`, empty when the user made no decision
 4. `Acceptance criteria`
 5. `Out of scope`
 6. `Open questions`, empty when the issue is created
@@ -421,7 +421,7 @@ Ask Claude to write an issue, discuss, decide on or ask for a change in a reposi
 
 1. restates the problem, reads the code when the problem touches it, and finds the open issues that must be done first;
 2. judges whether the change addresses one logical change and fits one atomic commit that leaves the trunk green. When the change has unrelated parts, even two one-line fixes, or does not fit one atomic commit that leaves the trunk green, it proposes a split into issues that each address one logical change, land alone and keep the trunk green, and it links only actual dependencies. It keeps related work together when it fits one atomic commit that leaves the trunk green;
-3. asks numbered questions until none is open, including whether you confirm the split before it files it;
+3. asks all unresolved material questions together, including whether you confirm the split before it files it, each with lettered options, trade-offs and a recommended option. It delegates routine implementation choices that an established repository pattern covers, such as file placement, and asks only about behaviour, scope and meaningful trade-offs. It records only your actual decisions in `Decisions` and attributes no inferred or routine choice to you;
 4. writes the issue or confirmed split as a JSON plan, with the body from [`template.md`](../skills/create-issue/template.md), the existing blocker numbers in `blockedBy` and, for a blocker that is an earlier issue of the same split, its zero-based position in `dependsOn`, without showing the body first. It runs `npx -y next-issue@latest create-issue` once with the plan, which creates each issue with every blocker linked from the moment it exists, sets its native status to `Todo`, adds the configured ready label unless empty and adds no other label, then runs `start` once after the full split. The issue carries its blocker links from the moment it exists, so the worker waits for them even when `labels.ready` is empty. Blocker links need GitHub CLI 2.94.0 or later: the CLI refuses before writing any issue when gh is older and prints the upgrade steps. A failed status call does not stop it, and the issue still gets its ready label and `start` runs;
 5. reports the issue url, or each url of a split, and the outcome of `start`, such as `the run is stopping`, from the CLI output in one line, and stops. When `start` fails with `the run is stopping`, the issue waits for the next run, and the skill does not retry it;
 6. when the CLI fails, such as on a label or network failure, runs the same plan again to resume: it keeps completed issues, reconciles an uncertain create by finding the matching open or closed issue before retrying, and creates no duplicate. An authentication or permission failure exits 1 with recovery steps, which the skill reports before you restore gh access;

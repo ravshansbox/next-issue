@@ -23,9 +23,9 @@ Run any next-issue command as `npx -y next-issue@latest <command>`. Never run it
    Investigate the code when the problem touches it. Read the relevant files and note what you find, with file paths. Run `gh issue list --repo <repo>` and note each open issue that must be done first, including the issues you create in the same session.
 
 3. Judge whether the change addresses one logical change and fits one atomic commit that leaves the trunk green. When either condition is not met, propose a split into issues that each address one logical change, land alone and keep the trunk green, in the order they land, and note which issues of the split each one depends on, linking only actual dependencies.
-4. Ask numbered questions about anything that is unclear: the scope, the expected behaviour, the acceptance criteria. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Label options with letters and recommend one. Ask again until no question is open.
-5. List every choice the implementer would have to make, for example the approach, where data comes from, what to delete and which files to change. Ask the user about each choice that has more than one reasonable answer, with lettered options and a recommended one. Ask these with the questions of step 4.
-6. Once the user has decided on the change and no question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write each answered choice in `Decisions`. Leave `Decisions` empty when no choice needed asking. Leave `Open questions` empty.
+4. Ask all unresolved material questions together about the scope, the expected behaviour, the acceptance criteria and meaningful trade-offs. State what remains uncertain and how to verify it, give lettered options, the trade-offs of each option and one recommendation. When you propose a split, ask the user to confirm the split before filing it, with the other questions. Ask again until no material question is open.
+5. Delegate routine implementation details to established repository patterns, such as where files go, naming, data sources, what to delete and equivalent choices. Do not ask the user about these routine choices. People decide behaviour, scope and meaningful trade-offs.
+6. Once the user has decided on the change and no material question is open, create the issue without asking whether to file it or whether to edit files directly. Write the body from `template.md` into a temporary file. Keep every heading of the template and its order. Write only the actual decisions the user made in `Decisions`. Inferred and routine choices are not user decisions: do not infer them or attribute them to the user, and do not record them in `Decisions`. Leave `Decisions` empty when the user made no decision. Leave `Open questions` empty.
 
 7. Write the plan as JSON in a temporary file. Pass either one issue or every issue of a confirmed split, in the order they are created:
 
@@ -68,7 +68,7 @@ Once the issue exists, do not implement it in this session. The next-issue worke
 
 - Problem: what is wrong or missing, and who it affects.
 - Context and findings: what you found in the code and the docs, with paths.
-- Decisions: each choice the user made about how to do the change, with the chosen option. Empty when no choice needed asking.
+- Decisions: each actual decision the user made about how to do the change, with the chosen option. Leave out routine choices delegated to repository patterns and do not record inferred choices. Empty when the user made no decision.
 - Acceptance criteria: a list of checks that show the issue is done, each one observable. Name each concrete target, such as each file, test or item, instead of a count or a general phrase like "update the docs". Write each check as a plain bullet (`- `), not a task-list checkbox (`- [ ]`), since nothing ticks the boxes.
 - Out of scope: what the issue does not cover.
 - Open questions: empty when the issue is created.
