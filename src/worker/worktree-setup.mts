@@ -24,8 +24,6 @@ export async function setUp(job: Run): Promise<Round> {
       if (edits !== undefined) {
         await job.context.ports.restoreEdits(job.worktree, edits);
       }
-    } else {
-      await recordSetupHead(job, saved);
     }
     return ROUND_CONTINUE;
   }
@@ -44,22 +42,13 @@ async function setupStart(job: Run, current: string): Promise<string> {
     if (state.qaHead !== undefined) {
       return current === state.qaHead ? state.qaHead : current;
     }
-    return state.setupHead !== undefined && current === state.setupHead ? state.setupBase : current;
+    return state.setupBase;
   }
   if (!job.resumed && state.setupBase === undefined) {
     state.setupBase = current;
     await writeState(job.context.repo, state);
   }
   return current;
-}
-
-async function recordSetupHead(job: Run, saved: string): Promise<void> {
-  const head = await job.context.ports.revision(job.worktree);
-  if (head === saved) {
-    return;
-  }
-  job.state.setupHead = head;
-  await writeState(job.context.repo, job.state);
 }
 
 export async function setUpMergedBase(
