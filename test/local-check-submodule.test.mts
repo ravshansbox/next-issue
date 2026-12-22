@@ -39,8 +39,8 @@ test('a user whose setup generates a file inside a submodule gets the local chec
           'git -c protocol.file.allow=always submodule update --init && touch vendor/generated.conf',
         format: 'true',
         typecheck: 'true',
-        lint: 'true',
-        test: 'test -f vendor/generated.conf',
+        lint: 'test -f vendor/generated.conf',
+        test: 'true',
       },
     },
   });
@@ -85,8 +85,8 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
         ].join(' && '),
         format: 'true',
         typecheck: 'test -f vendor/generated.conf',
-        lint: 'true',
-        test: `test ! -f ${marker} || test ! -f implementer.txt || test -f vendor/new-api.txt`,
+        lint: `test ! -f ${marker} || test ! -f implementer.txt || test -f vendor/new-api.txt`,
+        test: 'true',
       },
     },
   });
@@ -124,9 +124,9 @@ test('a worker discards tracked submodule edits between local checks and hands o
       commands: {
         setup: 'git -c protocol.file.allow=always submodule update --init',
         format: 'true',
-        typecheck: 'true',
-        lint: 'echo updated > vendor/source.txt',
-        test: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+        typecheck: 'echo updated > vendor/source.txt',
+        lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+        test: 'true',
       },
     },
   });
@@ -166,8 +166,8 @@ test('a worker discards the reviewer’s tracked submodule edits and hands over 
         setup: 'git -c protocol.file.allow=always submodule update --init',
         format: 'true',
         typecheck: 'true',
-        lint: 'true',
-        test: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+        lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+        test: 'true',
       },
     },
   });

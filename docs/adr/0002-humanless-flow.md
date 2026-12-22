@@ -36,12 +36,12 @@ Option A.
 
 These safeguards replace the human checks. The harness enforces the first one.
 
-- The local gate: the `typecheck`, `lint` and `test` commands of the config, which the harness requires and runs before each push (ADR 11). The `format` command writes the formatting before each commit (ADR 13).
+- The local gate: the `typecheck` and `lint` commands of the config, which the harness requires and runs before each push, plus the optional `testChanged` command; without `testChanged` no local test runs and the full test suite runs only in CI (ADR 11). The `format` command writes the formatting before each commit (ADR 13).
 - A different model for the reviewer than for the implementer and the fixer, in `models`.
 - The whole harness in a container (ADR 7).
 
 ## Consequences
 
-- Every change passes the local gate before it reaches the base branch; CI runs only after that (ADR 3).
+- Every change passes the local gate before it reaches the base branch; CI runs only after that (ADR 3). Without `testChanged`, local red–green verification is lost and CI is the first test run.
 - By default every agent role uses the same model.
 - The reviewer prompt names correctness, scope, conventions and test cover, not security.

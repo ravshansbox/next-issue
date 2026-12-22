@@ -26,7 +26,7 @@ The earlier design required a root `package.json` with the scripts `format`, `li
 Option B.
 
 - A required `commands` field holds `setup`, `format`, `typecheck`, `lint` and `test`, with no defaults. A missing or unknown command stops the run when the config is read.
-- The harness runs `setup` in a new worktree and after merging the base (before the squash and before the local checks), runs `format` before each commit that can reach the base (ADR 13), and before each push runs the local gate of `typecheck`, `lint` and `test`, in that order.
+- The harness runs `setup` in a new worktree and after merging the base (before the squash and before the local checks), runs `format` before each commit that can reach the base (ADR 13), and before each push runs the local gate of `typecheck` and `lint`, plus `testChanged` when the config sets it, in that order. Without `testChanged` the gate runs no local test command and leaves `test` to CI.
 - `init` asks for each command in the terminal.
 - `setupCommand` is removed; the harness no longer reads `package.json` or lock files.
 

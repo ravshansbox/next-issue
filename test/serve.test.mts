@@ -2804,6 +2804,15 @@ test('a worker whose socket notifications are unavailable detects a replaced soc
   await replaceWorkerSocket(t, { socketCheckMs: 100 });
 });
 
+test('a worker whose socket notification is missed just after startup stops when its socket is replaced', async (t) => {
+  vi.spyOn(fs, 'watch').mockImplementation((() => ({
+    on: () => undefined,
+    unref: () => undefined,
+    close: () => undefined,
+  })) as never);
+  await replaceWorkerSocket(t, { socketCheckMs: 60_000 });
+});
+
 test('a worker whose socket disappears stops claiming, ends its agent, disconnects from the daemon and exits', async (t) => {
   const home = await tempDir();
   const previousHome = process.env['HOME'];

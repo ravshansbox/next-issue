@@ -38,8 +38,8 @@ test('a worker rejects a stale lockfile even when setup commits a repair and lea
         ].join(' && '),
         format: 'true',
         typecheck: 'true',
-        lint: 'true',
-        test: command,
+        lint: command,
+        test: 'true',
       },
     },
   });

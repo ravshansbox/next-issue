@@ -5,7 +5,7 @@ import { runIssues } from '../src/worker/loop.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { fakeClaude } from './fake-claude.mts';
-import { type Harness, harness, ISSUE, roles } from './harness.mts';
+import { HARNESS_COMMANDS, type Harness, harness, ISSUE, roles } from './harness.mts';
 
 const NO_CREDIT = 'Your credit balance is too low to access the Anthropic API.';
 
@@ -196,7 +196,10 @@ test('a user whose implementer fails with the error invalid_request still gets t
 });
 
 test('a user whose fixer of a failed test after the implementer fails with an account error gets the check fix given back and the next run fixes the test', async (t) => {
-  const config = { maxCiFixes: 1 };
+  const config = {
+    maxCiFixes: 1,
+    commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' },
+  };
   const first = await harness(t, { config, checkCodes: [1] });
   await failAgent(t, first, { role: 'fixer' });
   await expect(first.run()).rejects.toThrow(

@@ -22,15 +22,8 @@ export const OPTIONAL_COMMAND_NAMES = ['testChanged'] as const;
 
 const CONFIG_COMMAND_NAMES = [...COMMAND_NAMES, ...OPTIONAL_COMMAND_NAMES] as const;
 
-export const TEST_CHANGED_NOTE =
-  'commands.testChanged is not set; falling back to commands.test (the full test suite)';
-
 export type Commands = Record<(typeof COMMAND_NAMES)[number], string> &
   Partial<Record<(typeof OPTIONAL_COMMAND_NAMES)[number], string>>;
-
-export function testCommand(commands: Commands): string {
-  return commands.testChanged ?? commands.test;
-}
 
 export const CLIS = ['pi', 'claude', 'codex'] as const;
 

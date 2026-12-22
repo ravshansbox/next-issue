@@ -92,6 +92,7 @@ const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const VERSION_CHECK_MS = 120_000;
 const NPM_CHECK_MS = 60 * 60_000;
 const SOCKET_CHECK_MS = 60_000;
+const SOCKET_SETTLE_MS = 250;
 
 export async function startWorker(options: WorkerOptions): Promise<Worker | undefined> {
   checkSocketPath(options.socketPath);
@@ -239,7 +240,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       settle ??= setTimeout(() => {
         settle = undefined;
         checkOwnership();
-      }, 250);
+      }, SOCKET_SETTLE_MS);
       settle.unref();
     };
     try {
@@ -254,7 +255,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     const timer = setInterval(checkOwnership, options.socketCheckMs ?? SOCKET_CHECK_MS);
     timer.unref();
+    const startup = setTimeout(checkOwnership, SOCKET_SETTLE_MS);
+    startup.unref();
     stopSocketCheck = () => {
+      clearTimeout(startup);
       clearTimeout(settle);
       settle = undefined;
       watcher?.close();

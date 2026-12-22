@@ -1,12 +1,6 @@
 import type { Args } from '../shared/args.mts';
 import { recordCommands } from './command-records.mts';
-import {
-  type Cli,
-  type Config,
-  type HuntSeverity,
-  TEST_CHANGED_NOTE,
-  loadConfig,
-} from '../shared/config.mts';
+import { type Cli, type Config, type HuntSeverity, loadConfig } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { withDefaultTimeout } from '../shared/exec.mts';
@@ -183,9 +177,6 @@ async function startRun(
     recorder.event('labels.ready.empty', {
       note: 'labels.ready is empty, so every open issue can be claimed',
     });
-  }
-  if (config.commands.testChanged === undefined) {
-    recorder.event('test.fallback', { note: TEST_CHANGED_NOTE });
   }
   return {
     repo,

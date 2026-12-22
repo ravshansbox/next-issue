@@ -3,7 +3,6 @@ import { CODING } from './agents.mts';
 import { type CheckResult } from './ports.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
-import { testCommand } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
 import { commitWork, escalateCheckFix, fixRound } from './fix.mts';
@@ -54,7 +53,11 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
 async function requireRed(job: Run): Promise<Finished | undefined> {
   const { context, log, state } = job;
   const { config } = context;
-  const result = await runTest(job, 'qa');
+  const command = config.commands.testChanged;
+  if (command === undefined) {
+    return undefined;
+  }
+  const result = await runTest(job, 'qa', command);
   if (result.timedOut) {
     return escalateAndFinish(
       job,
@@ -77,12 +80,16 @@ async function requireRed(job: Run): Promise<Finished | undefined> {
 
 export async function verifyImplementer(job: Run): Promise<Finished | undefined> {
   const { context, state, worktree } = job;
-  const { ports } = context;
+  const { ports, config } = context;
+  const command = config.commands.testChanged;
+  if (command === undefined) {
+    return undefined;
+  }
   if (state.testedHead === (await ports.revision(worktree))) {
     return undefined;
   }
   for (;;) {
-    const result = await runTest(job, 'implementer');
+    const result = await runTest(job, 'implementer', command);
     if (succeeded(result)) {
       state.testedHead = await ports.revision(worktree);
       await writeState(context.repo, state);
@@ -130,14 +137,11 @@ async function failedTest(job: Run, result: TestRun): Promise<Finished | undefin
   return undefined;
 }
 
-async function runTest(job: Run, stage: 'qa' | 'implementer'): Promise<TestRun> {
+async function runTest(job: Run, stage: 'qa' | 'implementer', command: string): Promise<TestRun> {
   const { context, log, worktree, branch } = job;
   const { config, ports } = context;
-  const command = testCommand(config.commands);
   const head = await ports.revision(worktree);
-  if (config.commands.testChanged !== undefined) {
-    await ports.uncommit(worktree, head, context.base, config.remote);
-  }
+  await ports.uncommit(worktree, head, context.base, config.remote);
   const result = await log.step('check', { cmd: command, stage }, () =>
     ports.runCheck(command, worktree, minutesToMs(config.checksTimeoutMinutes), config.logMaxChars),
   );

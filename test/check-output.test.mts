@@ -29,8 +29,8 @@ async function checked(
         ...HARNESS_COMMANDS,
         format: 'true',
         typecheck: 'true',
-        lint: 'true',
-        test: check,
+        lint: check,
+        test: 'true',
       },
     },
   });

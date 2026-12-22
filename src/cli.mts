@@ -3,7 +3,6 @@ import { parseArgs, USAGE } from './shared/args.mts';
 import {
   configValueText,
   loadConfig,
-  TEST_CHANGED_NOTE,
   moveOldConfig,
   rejectOldConfig,
   setCommands,
@@ -104,7 +103,7 @@ async function main(): Promise<number> {
   if (args.command === 'logs') {
     return logs(root);
   }
-  const { remote, commands } = await loadConfig(root);
+  const { remote } = await loadConfig(root);
   await excludeStateDirectories(root, process.stderr);
   if (args.command === 'start') {
     await detectRepo(root, remote);
@@ -117,9 +116,6 @@ async function main(): Promise<number> {
   }
   for (const note of [...(await untrackSkills(root)), ...(await refreshSkills(root))]) {
     await write(process.stderr, `${note}\n`);
-  }
-  if (commands.testChanged === undefined) {
-    await write(process.stderr, `${TEST_CHANGED_NOTE}\n`);
   }
   await write(process.stderr, await startInWorker(root, argv.slice(1)));
   return 0;

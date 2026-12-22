@@ -101,7 +101,7 @@ export function implementPrompt(
     DONE_RULE,
     ENGINEERING_RULES,
     'Add or update tests when the repository has a test suite.',
-    'The QA agent adds the failing tests for a behaviour change before you start. Make them pass without weakening them. If a behaviour change has no test yet, write the test first, run it before the change and quote its failing output in your final message.',
+    'The QA agent adds tests for a behaviour change before you start. Make them pass without weakening them. If a behaviour change has no test yet, write the test first. When the config sets `commands.testChanged`, run it before the change and quote its failing output in your final message; otherwise do not run tests locally and leave the test result to CI.',
     COMMIT_RULES,
   ]);
 }
@@ -119,7 +119,7 @@ export function qaPrompt(issue: Issue, comments: string[], reply: string[] = [])
     'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
     'Report only results you have observed.',
     'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
-    'Run the test command, which is `commands.testChanged` when the config sets it and `commands.test` otherwise, and see the new test fail before you finish. In your final message, name the test you expect to fail and quote its failing output.',
+    'When the config sets `commands.testChanged`, run it and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. When the config does not set `commands.testChanged`, do not run tests locally and name the test you expect to fail in your final message. Do not run the full test suite locally in either case.',
     'For an issue with no behaviour to test, such as a documentation or config change, make no change and end your final message with one line in the form `no-tests: <reason>`. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);
@@ -219,7 +219,7 @@ function reviewScope(earlier: string[], qaReply: string | undefined): string {
       ? []
       : parseNoTests(qaReply) === undefined
         ? [
-            'The QA agent added the tests. Check that the failing run it quoted is from the test it names, and that QA changed only tests and fixtures, not production code.',
+            'The QA agent added the tests. When the config sets `commands.testChanged`, check that the failing run it quoted is from the test it names. Check that QA changed only tests and fixtures, not production code.',
           ]
         : [
             'The QA agent replied `no-tests` and made no change. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
@@ -227,7 +227,7 @@ function reviewScope(earlier: string[], qaReply: string | undefined): string {
   return earlier.length === 0
     ? [
         'Check correctness, scope, repository conventions and test cover.',
-        'Raise a finding when a behaviour change has no failing run of its test in the reply of the implementer.',
+        'When the config sets `commands.testChanged`, raise a finding when a behaviour change has no failing run of its test in the reply of the implementer.',
         ...qaRules,
         'Check that the change updates the documentation when it changes behaviour or adds or removes a feature, and that it removes the tests of a removed feature or behaviour.',
         'Check that each test checks behaviour that a user can observe, and that its description names the actor, the action and the observable outcome.',
@@ -327,7 +327,7 @@ const KIND_RULES: Record<FixKind, string> = {
   tests: UNRELATED_RULE,
   review: [
     DISPUTE_RULE,
-    'For a behaviour change, run its test before the change and quote its failing output in your final message.',
+    'For a behaviour change, when the config sets `commands.testChanged`, run its test before the change and quote its failing output in your final message. When the config does not set `commands.testChanged`, do not run tests locally.',
   ].join('\n'),
   conflict: CONFLICT_RULE,
 };

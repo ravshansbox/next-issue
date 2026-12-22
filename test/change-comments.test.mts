@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { changes, type Harness, harness, ISSUE, APPROVE } from './harness.mts';
+import { changes, HARNESS_COMMANDS, type Harness, harness, ISSUE, APPROVE } from './harness.mts';
 
 function link(sha: string): string {
   return `[\`${sha}\`](https://github.com/acme/tool/commit/${sha})`;
@@ -69,6 +69,7 @@ test('a user whose fixer commits a fix for failed checks on the base gets a comm
 
 test('a user whose fixer commits a fix for failed local checks gets a comment on the issue with the linked commit and the summary of the fixer', async (t) => {
   const target = await harness(t, {
+    config: { commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' } },
     checkCodes: [0, 0, 0, 1],
     fixerText: 'summary: Makes the test pass.\ncommit: fix: make the test pass',
   });

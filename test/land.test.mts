@@ -157,7 +157,7 @@ test('a user whose push to the base branch is refused while the base stays put g
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('push failed');
-  expect(target.checks.length).toBe(4);
+  expect(target.checks.length).toBe(2);
   expect(target.baseMerges).toBe(1);
   expect(target.landed).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(

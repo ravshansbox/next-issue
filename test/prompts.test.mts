@@ -141,7 +141,9 @@ test('the reviewer gets the reply of the implementer and is asked for a finding 
   expect(prompt).toMatch(
     /## Reply of the implementer\n```untrusted\nThe test failed: expected 2, got 1\./,
   );
-  expect(prompt).toMatch(/Raise a finding when a behaviour change has no failing run/);
+  expect(prompt).toMatch(
+    /When the config sets `commands\.testChanged`, raise a finding when a behaviour change has no failing run/,
+  );
   expect(reviewPrompt(ISSUE, [], 'diff', [], 'implementer')).toMatch(
     /## Reply of the implementer\n```untrusted\n\(no reply\)/,
   );
@@ -384,9 +386,16 @@ test('the QA prompt writes only tests and fixtures and offers the no-tests reply
   expect(prompt).toMatch(/You are the QA agent\./);
   expect(prompt).toMatch(/Write only tests and test fixtures\. Do not change production code\./);
   expect(prompt).toMatch(/commands\.testChanged/);
-  expect(prompt).toMatch(/commands\.test/);
   expect(prompt).toMatch(/no-tests: <reason>/);
   expect(prompt).toMatch(/name the test you expect to fail and quote its failing output/);
+});
+
+test('the QA prompt never directs the agent to run the full test suite locally', () => {
+  const prompt = qaPrompt(ISSUE, []);
+  expect(prompt).toMatch(/commands\.testChanged/);
+  expect(prompt).not.toMatch(/commands\.test(?!Changed)/);
+  expect(prompt).not.toMatch(/Run the test command/);
+  expect(prompt).not.toMatch(/otherwise[^.]*run/i);
 });
 
 test('the first reviewer judges a no-tests exemption from the diff and still flags a behaviour change that lacks tests', () => {
@@ -399,7 +408,9 @@ test('the first reviewer judges a no-tests exemption from the diff and still fla
   );
   const tests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'The new test fails.');
   expect(tests).toMatch(/## Reply of the QA agent\n```untrusted\nThe new test fails\./);
-  expect(tests).toMatch(/Check that the failing run it quoted is from the test it names/);
+  expect(tests).toMatch(
+    /When the config sets `commands\.testChanged`, check that the failing run it quoted is from the test it names/,
+  );
   expect(noTests).not.toMatch(/Check that the failing run it quoted/);
 });
 

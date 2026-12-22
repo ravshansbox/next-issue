@@ -41,13 +41,11 @@ esac
   return records;
 }
 
-test('a user who starts a run without commands.testChanged sees the fallback recorded in the run log', async (t) => {
+test('a user who starts a run without commands.testChanged sees no full-suite fallback recorded in the run log', async (t) => {
   const records = await startRun(t, COMMANDS);
-  const fallback = records.find((record) => record.kind === 'test.fallback')!;
-  expect(fallback).toBeTruthy();
-  expect(fallback.note).toBe(
-    'commands.testChanged is not set; falling back to commands.test (the full test suite)',
-  );
+  expect(records.some((record) => record.kind === 'run.start')).toBeTruthy();
+  expect(records.some((record) => record.kind === 'test.fallback')).toBe(false);
+  expect(JSON.stringify(records)).not.toMatch(/falling back|full test suite/i);
 });
 
 test('a user who starts a run with commands.testChanged sees no fallback recorded in the run log', async (t) => {

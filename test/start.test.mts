@@ -113,11 +113,7 @@ async function fakeWorker(
 function withoutSetupNotes(text: string): string {
   return text
     .replace(/^added .* to .*\/info\/exclude\n/gm, '')
-    .replace(/^wrote .*\/\.(claude|agents)\/skills\/.*\n/gm, '')
-    .replace(
-      /^commands\.testChanged is not set; falling back to commands\.test \(the full test suite\)\n/gm,
-      '',
-    );
+    .replace(/^wrote .*\/\.(claude|agents)\/skills\/.*\n/gm, '');
 }
 
 const STARTED =
@@ -139,19 +135,14 @@ test('a user who runs start sees one line that the run started naming logs and s
   fake.finish();
 });
 
-test('a user who runs start without commands.testChanged sees one note that the harness falls back to commands.test', async (t) => {
+test('a user who runs start without commands.testChanged sees no full-suite fallback note', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
   expect(await started.exited, started.stderr()).toBe(0);
-  const notes = started
-    .stderr()
-    .split('\n')
-    .filter((line) => line.includes('testChanged'));
-  expect(notes).toStrictEqual([
-    'commands.testChanged is not set; falling back to commands.test (the full test suite)',
-  ]);
+  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
+  expect(started.stderr()).not.toMatch(/testChanged|falling back|full test suite/i);
   fake.finish();
 });
 

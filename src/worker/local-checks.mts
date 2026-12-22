@@ -6,7 +6,7 @@ import { escalateCheckFix, fixRound } from './fix.mts';
 import type { Finished, Run } from './job.mts';
 import type { CheckResult } from './ports.mts';
 import { writeState } from '../shared/state.mts';
-import { CHECKS, testCommand } from '../shared/config.mts';
+import { CHECKS } from '../shared/config.mts';
 import { outputBlock } from '../shared/text.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
@@ -42,9 +42,11 @@ async function runChecks(job: Run, change: string): Promise<Failed | undefined> 
   const { config, ports } = context;
   const head = await ports.revision(worktree);
   for (const check of CHECKS) {
-    const changed = check === 'test' && config.commands.testChanged !== undefined;
-    const command = check === 'test' ? testCommand(config.commands) : config.commands[check];
-    if (changed) {
+    const command = check === 'test' ? config.commands.testChanged : config.commands[check];
+    if (command === undefined) {
+      continue;
+    }
+    if (check === 'test') {
       await ports.uncommit(worktree, change);
     }
     const result = await log.step('check', { cmd: command }, () =>

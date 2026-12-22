@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { hunt } from '../src/worker/hunt.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
-import { APPROVE, changes, type Harness, harness, ISSUE } from './harness.mts';
+import { APPROVE, changes, HARNESS_COMMANDS, type Harness, harness, ISSUE } from './harness.mts';
 
 function agentClis(target: Harness, onCall: () => void = () => undefined): string[] {
   const used: string[] = [];
@@ -16,7 +16,7 @@ function agentClis(target: Harness, onCall: () => void = () => undefined): strin
 
 test('a person who switches the CLI from pi to claude while an issue runs sees that issue run its reviewer, fixer, conflict fixer and check fixer with pi, and the issue claimed next run its implementer, reviewer and fixer with claude', async (t) => {
   const target = await harness(t, {
-    config: { cli: 'pi' },
+    config: { cli: 'pi', commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' } },
     verdicts: [changes('Add a test.'), APPROVE, changes('Add a test.'), APPROVE],
     merges: [['src/a.ts']],
     checkCodes: [0, 0, 0, 1],

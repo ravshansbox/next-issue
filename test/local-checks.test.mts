@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
-import { harness, ISSUE, roles } from './harness.mts';
+import { HARNESS_COMMANDS, harness, ISSUE, roles } from './harness.mts';
 import { useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -47,8 +47,8 @@ test('a user whose local check switches to another branch gets that branch kept 
         setup: SETUP_OUTPUT,
         format: 'true',
         typecheck: 'git checkout -q other',
-        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-        test: 'test -f implementer.txt && { [ ! -f setup-output.txt ] || echo temp > check-temp.txt; }',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt && echo temp > check-temp.txt`,
+        test: 'true',
       },
     },
   });
@@ -88,8 +88,8 @@ test('a user whose local check switches to another branch and fails gets that br
         setup: SETUP_OUTPUT,
         format: 'true',
         typecheck: 'git checkout -q other',
-        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt`,
-        test: 'if [ -f setup-output.txt ]; then git checkout -q other && echo temp > check-temp.txt && exit 1; fi',
+        lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt && git checkout -q other && echo temp > check-temp.txt && exit 1`,
+        test: 'true',
       },
     },
   });
@@ -116,29 +116,45 @@ test('a user whose local check switches to another branch and fails gets that br
   expect(await git(repoRoot, 'rev-parse', 'other')).toBe(otherTip);
 });
 
-test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and test run in that order as written before the push, with no format check', async (t) => {
+test('a user with commands in the config and no package.json gets the setup run in the new worktree and after the merge of the base, then setup, typecheck, lint and testChanged run in that order as written before the push, with no format check', async (t) => {
   const commands = {
     setup: 'cargo fetch --locked',
     format: 'cargo fmt --check',
     typecheck: 'cargo check',
     lint: 'cargo clippy -- -D warnings',
     test: 'cargo test',
+    testChanged: 'cargo test --changed',
   };
   const target = await harness(t, { config: { commands } });
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(target.setups).toStrictEqual([commands.setup, commands.setup, commands.setup]);
   expect(target.checks).toStrictEqual([
-    { command: commands.test, head: '1' },
+    { command: commands.testChanged, head: '1' },
     { command: commands.typecheck, head: '2' },
     { command: commands.lint, head: '2' },
-    { command: commands.test, head: '2' },
+    { command: commands.testChanged, head: '2' },
   ]);
   expect(
     target.events.filter((record) => record.kind === 'check.end').map((record) => record.cmd),
-  ).toStrictEqual([commands.test, commands.typecheck, commands.lint, commands.test]);
+  ).toStrictEqual([commands.testChanged, commands.typecheck, commands.lint, commands.testChanged]);
   expect(target.landed).toStrictEqual(['2']);
   expect(report.ciFixes).toBe(0);
+});
+
+test('a user whose config has no commands.testChanged sees a local lint failure block landing while no local test runs', async (t) => {
+  const target = await harness(t, {
+    config: { maxCiFixes: 0 },
+    checkCodes: [0, 1],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('local checks failed: npm run lint');
+  expect(target.landed).toStrictEqual([]);
+  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    'npm run typecheck',
+    'npm run lint',
+  ]);
 });
 
 test('a user whose config sets commands.testChanged gets testChanged run as the test check instead of commands.test', async (t) => {
@@ -163,6 +179,7 @@ test('a user whose config sets commands.testChanged gets testChanged run as the 
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
+    config: { commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' } },
     checkCodes: [0, 0, 0, 1],
     implementerText: ['Done.\ncommit: feat: add the flag'],
     fixerText: 'commit: fix: make the test pass',
@@ -171,13 +188,17 @@ test('a user whose check fails gets the fixer with the command and its output, a
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
   const fix = target.prompts.at(-1)!.prompt;
-  expect(fix).toMatch(/`npm run test` failed/);
-  expect(fix).toMatch(/npm run test broke/);
-  expect(target.checks.map((entry) => `${entry.command}@${entry.head}`)).toStrictEqual(
-    ['test', 'typecheck', 'lint', 'test', 'typecheck', 'lint', 'test'].map(
-      (script, index) => `npm run ${script}@${[1, 2, 2, 2, 4, 4, 4][index]}`,
-    ),
-  );
+  expect(fix).toMatch(/`vitest --changed` failed/);
+  expect(fix).toMatch(/vitest --changed broke/);
+  expect(target.checks.map((entry) => `${entry.command}@${entry.head}`)).toStrictEqual([
+    'vitest --changed@1',
+    'npm run typecheck@2',
+    'npm run lint@2',
+    'vitest --changed@2',
+    'npm run typecheck@4',
+    'npm run lint@4',
+    'vitest --changed@4',
+  ]);
   expect(target.baseMerges).toBe(2);
   expect(target.landed).toStrictEqual(['4']);
   expect(report.ciFixes).toBe(1);
@@ -187,24 +208,41 @@ test('a user whose check fails gets the fixer with the command and its output, a
 
 test('a user whose check keeps failing gets the issue handed over with the command named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
-    config: { maxCiFixes: 1 },
+    config: { maxCiFixes: 1, commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' } },
     checkCodes: [0, 0, 0, 1, 0, 0, 1],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('local checks failed: npm run test');
+  expect(report.reason).toBe('local checks failed: vitest --changed');
   expect(target.landed).toStrictEqual([]);
   expect(target.reverts).toStrictEqual([]);
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
-  expect(target.comments.at(-1)!).toMatch(/`npm run test` failed/);
-  expect(target.comments.at(-1)!).toMatch(/npm run test broke/);
+  expect(target.comments.at(-1)!).toMatch(/`vitest --changed` failed/);
+  expect(target.comments.at(-1)!).toMatch(/vitest --changed broke/);
   expect(target.labels.at(-1)!.label).toBe('status:needs-human');
+});
+
+test('a user whose configured commands.testChanged fails gets that command named, no fallback to commands.test, and nothing pushed', async (t) => {
+  const target = await harness(t, {
+    config: {
+      maxCiFixes: 0,
+      commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' },
+    },
+    checkCodes: [0, 0, 0, 1],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('local checks failed: vitest --changed');
+  expect(target.checks.map((entry) => entry.command)).toContain('vitest --changed');
+  expect(target.checks.map((entry) => entry.command)).not.toContain(HARNESS_COMMANDS.test);
+  expect(target.comments.at(-1)!).toMatch(/`vitest --changed` failed/);
+  expect(target.landed).toStrictEqual([]);
 });
 
 test('a user whose check does not finish in time gets the issue handed over with the timeout named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 0, checksTimeoutMinutes: 7 },
-    checkCodes: [0, 'timeout'],
+    checkCodes: ['timeout'],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
@@ -217,7 +255,7 @@ test('a user whose check does not finish in time gets the issue handed over with
 
 test('a user whose fixer calls the failed check unrelated gets the issue handed over and nothing pushed', async (t) => {
   const target = await harness(t, {
-    checkCodes: [0, 1],
+    checkCodes: [1],
     fixerText: 'unrelated: the test is broken on main',
   });
   const report = await target.run();
@@ -251,7 +289,7 @@ test('a user who stops the run while a check runs gets nothing pushed, and the n
   });
   expect((await next.run()).outcome).toBe('done');
   expect(roles(next)).toStrictEqual([]);
-  expect(next.checks.length).toBe(3);
+  expect(next.checks.length).toBe(2);
   expect(next.landed).toStrictEqual([next.checks[0]!.head]);
 });
 
