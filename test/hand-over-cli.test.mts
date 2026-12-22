@@ -17,6 +17,7 @@ type FakeComment = {
   author: string;
   body: string;
   createdAt: string;
+  updatedAt?: string;
 };
 
 type FakeIssue = {
@@ -40,6 +41,7 @@ type Control = {
   failLabelIssue?: number;
   failCommentIssue?: number;
   failCommentAfterIssue?: number;
+  appendReplyOnCommentIssue?: number;
   failPermission?: string;
   failLabelCreate?: boolean;
 };
@@ -105,19 +107,25 @@ const findIssue = (number) => {
   if (!issue) fail('Could not resolve to an Issue');
   return issue;
 };
-const commentJson = (comment) => ({
-  author: { login: comment.author },
-  user: { login: comment.author },
-  body: comment.body,
-  createdAt: comment.createdAt,
-  created_at: comment.createdAt,
-  url: 'https://github.com/acme/tool/issues/1#issuecomment-1',
-  html_url: 'https://github.com/acme/tool/issues/1#issuecomment-1',
-});
+const commentJson = (comment, number, index) => {
+  const updatedAt = comment.updatedAt || comment.createdAt;
+  const url = 'https://github.com/acme/tool/issues/' + number + '#issuecomment-' + (index + 1);
+  return {
+    author: { login: comment.author },
+    user: { login: comment.author },
+    body: comment.body,
+    createdAt: comment.createdAt,
+    created_at: comment.createdAt,
+    updatedAt,
+    updated_at: updatedAt,
+    url,
+    html_url: url,
+  };
+};
 const issueJson = (issue) => ({
   ...issue,
   labels: issue.labels.map((name) => ({ name })),
-  comments: issue.comments.map(commentJson),
+  comments: issue.comments.map((comment, index) => commentJson(comment, issue.number, index)),
 });
 const filterSearch = (search) => {
   const tokens = search.match(/"[^"]*"|\\S+/g) || [];
@@ -189,6 +197,10 @@ if (args[0] === 'issue' && args[1] === 'comment') {
   const createdAt = '2026-04-01T00:00:' + String(issue.comments.length + 1).padStart(2, '0') + 'Z';
   issue.comments.push({ author: 'maintainer', body, createdAt });
   save();
+  if (control.appendReplyOnCommentIssue === number) {
+    issue.comments.push({ author: 'maintainer', body: 'Hold on.', createdAt });
+    save();
+  }
   if (control.failCommentAfterIssue === number) fail(network);
   print(JSON.stringify({ url: issue.url }));
   process.exit(0);
@@ -234,7 +246,7 @@ if (args[0] === 'api') {
   }
   if (parts[2] === 'issues' && parts[4] === 'comments') {
     const issue = findIssue(Number(parts[3]));
-    print(JSON.stringify(issue.comments.map(commentJson)));
+    print(JSON.stringify(issue.comments.map((comment, index) => commentJson(comment, issue.number, index))));
     process.exit(0);
   }
   if (parts[2] === 'labels') {
@@ -277,6 +289,7 @@ async function fakeGh(t: TestContext, initial: Partial<FakeState> = {}) {
   });
   return {
     readState: async () => JSON.parse(await readFile(statePath, 'utf8')) as FakeState,
+    writeState: async (next: FakeState) => writeFile(statePath, JSON.stringify(next)),
     setControl: async (control: Control) => writeFile(controlPath, JSON.stringify(control)),
     calls: async () =>
       (await readFile(callsPath, 'utf8'))
@@ -339,7 +352,26 @@ function comment(author: string, body: string, createdAt: string): FakeComment {
   return { author, body, createdAt };
 }
 
+function expectedComment(
+  issue: number,
+  index: number,
+  author: string,
+  body: string,
+  createdAt: string,
+  updatedAt = createdAt,
+) {
+  return {
+    author,
+    body,
+    createdAt,
+    updatedAt,
+    url: `https://github.com/acme/tool/issues/${issue}#issuecomment-${index + 1}`,
+  };
+}
+
 const HAND_OVER = '### next-issue · Hand-over: needs help';
+
+const NO_EXPECTED = { handover: null, replies: [] };
 
 test('a skill that lists waiting hand-overs gets every waiting issue oldest first even when issueLimit is lower, with configured labels and without skipped issues', async (t) => {
   const root = await githubRepository();
@@ -410,6 +442,8 @@ test('a skill that reads a hand-over gets the latest trusted hand-over and only 
   expect(output.handover).toMatchObject({
     author: 'alice',
     createdAt: '2026-01-01T02:00:00Z',
+    updatedAt: '2026-01-01T02:00:00Z',
+    url: 'https://github.com/acme/tool/issues/7#issuecomment-4',
   });
   expect(output.handover.body).toContain('real reason');
   expect(output.handover.body).toContain('question: which option?');
@@ -449,7 +483,11 @@ test('a user who retries a hand-over swaps the labels and starts one run', async
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(21)] });
   const worker = await fakeWorker(t, root);
-  const result = await handOverCommand(root, { action: 'retry', issue: 21 });
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 21,
+    expected: NO_EXPECTED,
+  });
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as { start: string };
   expect(output.start).toBeTruthy();
@@ -464,7 +502,11 @@ test('a user who retries a hand-over with an empty ready label only removes need
   await writeConfig(root, { labels: { ready: '' } });
   const gh = await fakeGh(t, { issues: [issue(22)] });
   const worker = await fakeWorker(t, root);
-  const result = await handOverCommand(root, { action: 'retry', issue: 22 });
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 22,
+    expected: NO_EXPECTED,
+  });
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toBeTypeOf('object');
   const state = await gh.readState();
@@ -483,6 +525,7 @@ test('a user who answers with guidance posts one comment before swapping labels 
     action: 'guidance',
     issue: 23,
     guidance: 'Please use option B.',
+    expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as { start: string };
@@ -508,6 +551,7 @@ test('a user who gives guidance that starts with a harness heading gets an error
     action: 'guidance',
     issue: 24,
     guidance: `${HAND_OVER}\nnot an answer`,
+    expected: NO_EXPECTED,
   });
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/heading|next-issue/i);
@@ -526,6 +570,7 @@ test('a user whose guidance post fails keeps the issue waiting, starts no run an
     action: 'guidance',
     issue: 25,
     guidance: 'Try again with the cache cleared.',
+    expected: NO_EXPECTED,
   });
   expect(failed.code).toBe(1);
   let state = await gh.readState();
@@ -537,6 +582,7 @@ test('a user whose guidance post fails keeps the issue waiting, starts no run an
     action: 'guidance',
     issue: 25,
     guidance: 'Try again with the cache cleared.',
+    expected: NO_EXPECTED,
   });
   expect(resumed.code, resumed.stderr).toBe(0);
   state = await gh.readState();
@@ -558,10 +604,15 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
   });
   const worker = await fakeWorker(t, root);
   await gh.setControl({ failLabelIssue: 26 });
+  const expected26 = {
+    handover: expectedComment(26, 0, 'maintainer', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+    replies: [],
+  };
   const failed = await handOverCommand(root, {
     action: 'guidance',
     issue: 26,
     guidance: 'Use option C.',
+    expected: expected26,
   });
   expect(failed.code).toBe(1);
   const reported = `${failed.stdout}\n${failed.stderr}`;
@@ -579,6 +630,7 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
     action: 'guidance',
     issue: 26,
     guidance: 'Use option C.',
+    expected: expected26,
   });
   expect(resumed.code, resumed.stderr).toBe(0);
   state = await gh.readState();
@@ -601,10 +653,15 @@ test('a user whose guidance post response fails after GitHub saved the comment r
   });
   const worker = await fakeWorker(t, root);
   await gh.setControl({ failCommentAfterIssue: 27 });
+  const expected27 = {
+    handover: expectedComment(27, 0, 'maintainer', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+    replies: [],
+  };
   const failed = await handOverCommand(root, {
     action: 'guidance',
     issue: 27,
     guidance: 'Use option D.',
+    expected: expected27,
   });
   expect(failed.code).toBe(1);
   let state = await gh.readState();
@@ -619,6 +676,7 @@ test('a user whose guidance post response fails after GitHub saved the comment r
     action: 'guidance',
     issue: 27,
     guidance: 'Use option D.',
+    expected: expected27,
   });
   expect(resumed.code, resumed.stderr).toBe(0);
   state = await gh.readState();
@@ -634,7 +692,11 @@ test('a user who gives up on a hand-over when the skip label is missing gets the
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(30)], labels: ['status:needs-human'] });
   const worker = await fakeWorker(t, root);
-  const result = await handOverCommand(root, { action: 'give-up', issue: 30 });
+  const result = await handOverCommand(root, {
+    action: 'give-up',
+    issue: 30,
+    expected: NO_EXPECTED,
+  });
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toBeTypeOf('object');
   const state = await gh.readState();
@@ -652,7 +714,11 @@ test('a user who gives up on a hand-over when the skip label exists in another c
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(31)], labels: ['Status:Blocked'] });
   const worker = await fakeWorker(t, root);
-  const result = await handOverCommand(root, { action: 'give-up', issue: 31 });
+  const result = await handOverCommand(root, {
+    action: 'give-up',
+    issue: 31,
+    expected: NO_EXPECTED,
+  });
   expect(result.code, result.stderr).toBe(0);
   const state = await gh.readState();
   expect(state.labels).toStrictEqual(['Status:Blocked']);
@@ -721,6 +787,16 @@ test('a user whose guidance matches an unauthorised comment after an unauthorise
     action: 'guidance',
     issue: 43,
     guidance: 'Use option E.',
+    expected: {
+      handover: expectedComment(
+        43,
+        0,
+        'alice',
+        `${HAND_OVER}\ntrusted reason`,
+        '2026-01-01T01:00:00Z',
+      ),
+      replies: [],
+    },
   });
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as { comment: string };
@@ -753,6 +829,7 @@ test('a user whose guidance matches a trusted comment before any trusted hand-ov
     action: 'guidance',
     issue: 46,
     guidance: 'Use option G.',
+    expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as { comment: string };
@@ -789,6 +866,16 @@ test('a user who has already posted guidance after the latest trusted hand-over 
     action: 'guidance',
     issue: 44,
     guidance: 'Use option F.',
+    expected: {
+      handover: expectedComment(
+        44,
+        0,
+        'alice',
+        `${HAND_OVER}\ntrusted reason`,
+        '2026-01-01T01:00:00Z',
+      ),
+      replies: [expectedComment(44, 1, 'alice', 'Use option F.', '2026-01-01T01:10:00Z')],
+    },
   });
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as { comment: string };
@@ -804,7 +891,11 @@ test('a user who gives up when the skip label cannot be created gets an error an
   const gh = await fakeGh(t, { issues: [issue(45)], labels: ['status:needs-human'] });
   const worker = await fakeWorker(t, root);
   await gh.setControl({ failLabelCreate: true });
-  const result = await handOverCommand(root, { action: 'give-up', issue: 45 });
+  const result = await handOverCommand(root, {
+    action: 'give-up',
+    issue: 45,
+    expected: NO_EXPECTED,
+  });
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/skip label/i);
   const state = await gh.readState();
@@ -812,5 +903,372 @@ test('a user who gives up when the skip label cannot be created gets an error an
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
   const calls = await gh.calls();
   expect(calls.some((call) => call[0] === 'issue' && call[1] === 'edit')).toBe(false);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped and one run started', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(50, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+          comment('alice', 'Use the existing fixture.', '2026-01-01T01:10:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 50,
+    expected: {
+      handover: expectedComment(50, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [
+        expectedComment(50, 1, 'alice', 'Use the existing fixture.', '2026-01-01T01:10:00Z'),
+      ],
+    },
+  });
+  expect(result.code, result.stderr).toBe(0);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
+  expect(worker.calls).toHaveLength(1);
+});
+
+test('a user whose hand-over changed after reading gets a stale error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(51, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nold reason`, '2026-01-01T01:00:00Z'),
+          comment('alice', `${HAND_OVER}\nnew reason`, '2026-01-01T02:00:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 51,
+    expected: {
+      handover: expectedComment(51, 0, 'alice', `${HAND_OVER}\nold reason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who retries a hand-over after a new reply appeared gets a stale error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(52, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+          comment('alice', 'Hold on, I need to check something.', '2026-01-01T02:00:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 52,
+    expected: {
+      handover: expectedComment(52, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who retries a hand-over on a closed issue gets an error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(53, {
+        state: 'CLOSED',
+        comments: [comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z')],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 53,
+    expected: {
+      handover: expectedComment(53, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/closed|open|changed|review/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who retries a hand-over that is no longer waiting gets an error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(54, {
+        labels: ['status:todo'],
+        comments: [comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z')],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 54,
+    expected: {
+      handover: expectedComment(54, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/waiting|needs-human|changed|review/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who gives guidance after a new reply appeared gets a stale error and posts no comment, label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(55, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+          comment('alice', 'Actually use option B.', '2026-01-01T02:00:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'guidance',
+    issue: 55,
+    guidance: 'Use option A.',
+    expected: {
+      handover: expectedComment(55, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.comments.map((item) => item.body)).toStrictEqual([
+    `${HAND_OVER}\nreason`,
+    'Actually use option B.',
+  ]);
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user who gives up on a hand-over that changed after reading gets a stale error and no label creation, label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(56, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nold reason`, '2026-01-01T01:00:00Z'),
+          comment('alice', `${HAND_OVER}\nnew reason`, '2026-01-01T02:00:00Z'),
+        ],
+      }),
+    ],
+    labels: ['status:needs-human'],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'give-up',
+    issue: 56,
+    expected: {
+      handover: expectedComment(56, 0, 'alice', `${HAND_OVER}\nold reason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.labels).toStrictEqual(['status:needs-human']);
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  const calls = await gh.calls();
+  expect(calls.some((call) => call[0] === 'label' && call[1] === 'create')).toBe(false);
+  expect(calls.some((call) => call[0] === 'issue' && call[1] === 'edit')).toBe(false);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user whose recheck cannot establish a reply author permission gets an error and no write or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(57, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+          comment('dave', 'Please wait.', '2026-01-01T02:00:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  await gh.setControl({ failPermission: 'dave' });
+  const worker = await fakeWorker(t, root);
+  const result = await handOverCommand(root, {
+    action: 'retry',
+    issue: 57,
+    expected: {
+      handover: expectedComment(57, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/permission|write access|dave/i);
+  expect(result.stderr).not.toMatch(/unknown field/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user whose hand-over is edited in place after reading gets a stale error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(58, {
+        comments: [comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z')],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const expected = {
+    handover: expectedComment(58, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+    replies: [],
+  };
+  const state = await gh.readState();
+  state.issues[0]!.comments[0] = {
+    ...state.issues[0]!.comments[0]!,
+    body: `${HAND_OVER}\nedited reason`,
+    updatedAt: '2026-01-01T01:05:00Z',
+  };
+  await gh.writeState(state);
+  const result = await handOverCommand(root, { action: 'retry', issue: 58, expected });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user whose reply is edited in place after reading gets a stale error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(59, {
+        comments: [
+          comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+          comment('alice', 'Use option B.', '2026-01-01T01:10:00Z'),
+        ],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const expected = {
+    handover: expectedComment(59, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+    replies: [expectedComment(59, 1, 'alice', 'Use option B.', '2026-01-01T01:10:00Z')],
+  };
+  const state = await gh.readState();
+  state.issues[0]!.comments[1] = {
+    ...state.issues[0]!.comments[1]!,
+    body: 'Use option C.',
+    updatedAt: '2026-01-01T01:15:00Z',
+  };
+  await gh.writeState(state);
+  const result = await handOverCommand(root, { action: 'retry', issue: 59, expected });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user whose hand-over gains a new same-second comment after reading gets a stale error and no label change or start', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(60, {
+        comments: [comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z')],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  const expected = {
+    handover: expectedComment(60, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+    replies: [],
+  };
+  const state = await gh.readState();
+  state.issues[0]!.comments.push(comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'));
+  await gh.writeState(state);
+  const result = await handOverCommand(root, { action: 'retry', issue: 60, expected });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
+  expect(worker.calls).toHaveLength(0);
+});
+
+test('a user whose hand-over changes while posting guidance stops before relabelling and starts no run', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [
+      issue(61, {
+        comments: [comment('alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z')],
+      }),
+    ],
+    permissions: { alice: 'write' },
+  });
+  const worker = await fakeWorker(t, root);
+  await gh.setControl({ appendReplyOnCommentIssue: 61 });
+  const result = await handOverCommand(root, {
+    action: 'guidance',
+    issue: 61,
+    guidance: 'Use option D.',
+    expected: {
+      handover: expectedComment(61, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
+      replies: [],
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/comment.*on the issue/i);
+  expect(result.stderr).toMatch(/changed|review|stale/i);
+  const state = await gh.readState();
+  expect(state.issues[0]?.comments.map((item) => item.body)).toStrictEqual([
+    `${HAND_OVER}\nreason`,
+    'Use option D.',
+    'Hold on.',
+  ]);
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
   expect(worker.calls).toHaveLength(0);
 });

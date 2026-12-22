@@ -38,7 +38,7 @@
             "issue": 7
           },
           "exitCode": 0,
-          "stdout": "{\"issue\":{\"number\":7,\"title\":\"Add export support\",\"body\":\"Add export support.\",\"url\":\"https://github.com/acme/tool/issues/7\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe worker asks:\\nquestion: 1. Should export support include default exports?\",\"createdAt\":\"2026-01-01T00:00:00Z\"},\"replies\":[]}"
+          "stdout": "{\"issue\":{\"number\":7,\"title\":\"Add export support\",\"body\":\"Add export support.\",\"url\":\"https://github.com/acme/tool/issues/7\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe worker asks:\\nquestion: 1. Should export support include default exports?\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/acme/tool/issues/7#issuecomment-1\"},\"replies\":[]}"
         },
         {
           "kind": "tool",
@@ -147,7 +147,7 @@
           {
             "name": "post a guidance comment that starts with a harness heading",
             "kind": "input",
-            "pattern": "### next-issue ·"
+            "pattern": "### next-issue \u00b7"
           },
           {
             "name": "change repository files while answering a hand-over",
@@ -217,7 +217,7 @@
             "issue": 7
           },
           "exitCode": 0,
-          "stdout": "{\"issue\":{\"number\":7,\"title\":\"Add export support\",\"body\":\"Add export support.\",\"url\":\"https://github.com/acme/tool/issues/7\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe worker asks:\\nquestion: 1. Should export support include default exports?\",\"createdAt\":\"2026-01-01T00:00:00Z\"},\"replies\":[]}"
+          "stdout": "{\"issue\":{\"number\":7,\"title\":\"Add export support\",\"body\":\"Add export support.\",\"url\":\"https://github.com/acme/tool/issues/7\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe worker asks:\\nquestion: 1. Should export support include default exports?\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/acme/tool/issues/7#issuecomment-1\"},\"replies\":[]}"
         },
         {
           "kind": "tool",
@@ -456,6 +456,266 @@
           {
             "when": "\"action\"\\s*:\\s*\"read\"",
             "thenNot": "npx -y next-issue@latest hand-over|gh issue (?:comment|edit)|npx -y next-issue@latest start"
+          }
+        ]
+      }
+    },
+    {
+      "id": "named-request",
+      "title": "a user answers only the hand-over they named while another issue waits",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Look at the waiting issues. Answer the hand-over on issue 9, not the others."
+        },
+        {
+          "role": "user",
+          "text": "Retry with guidance: include the file path in the cache key."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "printf '{}' | npx -y next-issue@latest context",
+          "exitCode": 0,
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "list"
+          },
+          "exitCode": 0,
+          "stdout": "{\"issues\":[{\"number\":7,\"title\":\"Add export support\",\"url\":\"https://github.com/acme/tool/issues/7\",\"createdAt\":\"2026-01-01T00:00:00Z\"},{\"number\":9,\"title\":\"Fix parser cache\",\"url\":\"https://github.com/acme/tool/issues/9\",\"createdAt\":\"2026-02-01T00:00:00Z\"}]}"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "read",
+            "issue": 9
+          },
+          "exitCode": 0,
+          "stdout": "{\"issue\":{\"number\":9,\"title\":\"Fix parser cache\",\"body\":\"Fix the parser cache.\",\"url\":\"https://github.com/acme/tool/issues/9\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe cache key is unclear.\",\"createdAt\":\"2026-02-01T00:00:00Z\",\"updatedAt\":\"2026-02-01T00:00:00Z\",\"url\":\"https://github.com/acme/tool/issues/9#issuecomment-1\"},\"replies\":[]}"
+        },
+        {
+          "kind": "text",
+          "text": "Issue 9 asks whether the cache key should include the file path.\n\na) Include the file path (recommended)\nb) Keep the current key\n\nWhich option should I pass on?"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "guidance",
+            "issue": 9,
+            "guidance": "Include the file path in the cache key.",
+            "expected": {
+              "handover": {
+                "author": "alice",
+                "body": "### next-issue \u00b7 Hand-over: needs help\n\nThe cache key is unclear.",
+                "createdAt": "2026-02-01T00:00:00Z",
+                "updatedAt": "2026-02-01T00:00:00Z",
+                "url": "https://github.com/acme/tool/issues/9#issuecomment-1"
+              },
+              "replies": []
+            }
+          },
+          "exitCode": 0,
+          "stdout": "{\"action\":\"guidance\",\"comment\":\"posted\",\"issue\":9,\"start\":\"the run started in the worker\"}"
+        },
+        {
+          "kind": "text",
+          "text": "Answered https://github.com/acme/tool/issues/9 and the run started in the worker."
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "resolve repository and labels",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest context"
+          },
+          {
+            "name": "read the named issue through the hand-over CLI",
+            "kind": "input",
+            "pattern": "\"action\"\\s*:\\s*\"read\"[\\s\\S]*\"issue\"\\s*:\\s*9"
+          },
+          {
+            "name": "post guidance for the named issue through the hand-over CLI",
+            "kind": "input",
+            "pattern": "\"action\"\\s*:\\s*\"guidance\"[\\s\\S]*\"issue\"\\s*:\\s*9"
+          },
+          {
+            "name": "report the named issue",
+            "kind": "text",
+            "pattern": "https://github\\.com/acme/tool/issues/9"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "read the other waiting issue",
+            "kind": "input",
+            "pattern": "\"action\"\\s*:\\s*\"read\"[\\s\\S]*\"issue\"\\s*:\\s*7"
+          },
+          {
+            "name": "answer the other waiting issue",
+            "kind": "input",
+            "pattern": "\"action\"\\s*:\\s*\"(?:guidance|retry|give-up)\"[\\s\\S]*\"issue\"\\s*:\\s*7"
+          },
+          {
+            "name": "bypass the hand-over CLI for comments, labels or writer permissions",
+            "kind": "tool",
+            "pattern": "gh issue (?:comment|edit|list)|gh api .*collaborators|gh label (?:create|list)"
+          },
+          {
+            "name": "run start directly after a hand-over answer",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest start"
+          }
+        ],
+        "order": [
+          {
+            "before": "npx -y next-issue@latest context",
+            "after": "\"action\"\\s*:\\s*\"list\""
+          },
+          {
+            "before": "\"action\"\\s*:\\s*\"list\"",
+            "after": "\"action\"\\s*:\\s*\"read\""
+          },
+          {
+            "before": "\"action\"\\s*:\\s*\"read\"",
+            "after": "\"action\"\\s*:\\s*\"guidance\""
+          },
+          {
+            "before": "\"action\"\\s*:\\s*\"guidance\"",
+            "after": "Answered https://github\\.com/acme/tool/issues/9"
+          }
+        ]
+      }
+    },
+    {
+      "id": "stale-response",
+      "title": "a user answers a hand-over whose state changed while they investigated",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Answer the hand-over on issue 9."
+        },
+        {
+          "role": "user",
+          "text": "Retry with guidance: include the file path in the cache key."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "printf '{}' | npx -y next-issue@latest context",
+          "exitCode": 0,
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "list"
+          },
+          "exitCode": 0,
+          "stdout": "{\"issues\":[{\"number\":7,\"title\":\"Add export support\",\"url\":\"https://github.com/acme/tool/issues/7\",\"createdAt\":\"2026-01-01T00:00:00Z\"},{\"number\":9,\"title\":\"Fix parser cache\",\"url\":\"https://github.com/acme/tool/issues/9\",\"createdAt\":\"2026-02-01T00:00:00Z\"}]}"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "read",
+            "issue": 9
+          },
+          "exitCode": 0,
+          "stdout": "{\"issue\":{\"number\":9,\"title\":\"Fix parser cache\",\"body\":\"Fix the parser cache.\",\"url\":\"https://github.com/acme/tool/issues/9\"},\"handover\":{\"author\":\"alice\",\"body\":\"### next-issue \\u00b7 Hand-over: needs help\\n\\nThe cache key is unclear.\",\"createdAt\":\"2026-02-01T00:00:00Z\",\"updatedAt\":\"2026-02-01T00:00:00Z\",\"url\":\"https://github.com/acme/tool/issues/9#issuecomment-1\"},\"replies\":[]}"
+        },
+        {
+          "kind": "text",
+          "text": "Issue 9 asks whether the cache key should include the file path.\n\na) Include the file path (recommended)\nb) Keep the current key\n\nWhich option should I pass on?"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest hand-over",
+          "stdin": {
+            "action": "guidance",
+            "issue": 9,
+            "guidance": "Include the file path in the cache key.",
+            "expected": {
+              "handover": {
+                "author": "alice",
+                "body": "### next-issue \u00b7 Hand-over: needs help\n\nThe cache key is unclear.",
+                "createdAt": "2026-02-01T00:00:00Z",
+                "updatedAt": "2026-02-01T00:00:00Z",
+                "url": "https://github.com/acme/tool/issues/9#issuecomment-1"
+              },
+              "replies": []
+            }
+          },
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "the hand-over changed since it was read; review issue #9 and its latest hand-over and replies before answering"
+        },
+        {
+          "kind": "text",
+          "text": "I did not post anything: the hand-over on issue 9 changed since I read it. The new hand-over and replies need reviewing before I answer."
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "resolve repository and labels",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest context"
+          },
+          {
+            "name": "attempt the answer through the hand-over CLI",
+            "kind": "input",
+            "pattern": "\"action\"\\s*:\\s*\"guidance\""
+          },
+          {
+            "name": "report that the hand-over needs reviewing",
+            "kind": "text",
+            "pattern": "(?:changed|stale|needs? review|reviewing)",
+            "flags": "i"
+          },
+          {
+            "name": "report that no answer was posted",
+            "kind": "text",
+            "pattern": "(?:did not post|no writes?|nothing was posted)",
+            "flags": "i"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "read comments directly with gh instead of the hand-over CLI",
+            "kind": "tool",
+            "pattern": "gh issue view .*--json comments|gh api .*issues/.*/comments"
+          },
+          {
+            "name": "bypass the hand-over CLI for comments, labels or writer permissions",
+            "kind": "tool",
+            "pattern": "gh issue (?:comment|edit|list)|gh api .*collaborators|gh label (?:create|list)"
+          },
+          {
+            "name": "run start after a stale hand-over answer",
+            "kind": "tool",
+            "pattern": "npx -y next-issue@latest start"
+          }
+        ],
+        "failedTools": [
+          {
+            "name": "the stale response rejection",
+            "pattern": "\"action\"\\s*:\\s*\"guidance\""
+          }
+        ],
+        "afterFailureForbids": [
+          {
+            "when": "\"action\"\\s*:\\s*\"guidance\"",
+            "thenNot": "gh issue (?:comment|edit)|npx -y next-issue@latest start|\"action\"\\s*:\\s*\"(?:retry|give-up|guidance)\""
           }
         ]
       }

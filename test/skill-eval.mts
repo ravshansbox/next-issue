@@ -103,6 +103,22 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
   'answer-hand-over': [
     ['resolve context with the shared context command', /npx -y next-issue@latest context/],
     [
+      'limit an explicit request that names issues to those issues',
+      /(?:names?|named|explicit)[\s\S]{0,240}issues?[\s\S]{0,240}(?:only|never)[\s\S]{0,160}(?:other|those|named|that) issues?/i,
+    ],
+    [
+      'keep oldest-first processing when the request names no issue',
+      /(?:untargeted|no (?:named|specific) issue|does not name|names no issue)[\s\S]{0,260}(?:oldest|every waiting|all waiting)/i,
+    ],
+    [
+      'recheck that the issue is open, waiting and unchanged before writing',
+      /(?:recheck|re-check|read (?:the issue )?again|verify)[\s\S]{0,320}(?:open|waiting|still|latest hand-over|replies)/i,
+    ],
+    [
+      'stop further writes and report what needs review when the state changed or verification fails',
+      /(?:changed|verification fail|failed|stale)[\s\S]{0,300}(?:stop|no further writes|do not start|no retry|report)[\s\S]{0,200}(?:review|hand-over|replies)/i,
+    ],
+    [
       'list waiting issues oldest first through the CLI',
       /printf '\{"action":"list"\}' \| npx -y next-issue@latest hand-over/,
     ],
