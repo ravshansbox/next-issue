@@ -116,6 +116,7 @@ test('a person with write access who answers a hand-over gets the answer into th
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
+  expect([...new Set(target.threads)]).toStrictEqual([ISSUE.number]);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
   expect(fixer).toMatch(
     /## Answer of a person to the hand-over[\s\S]*@owner: Use the fixture in test\/data\./,
@@ -150,6 +151,7 @@ test('a person who answers a hand-over before the implementation gets the answer
     writers: ['owner', 'bot'],
   });
   await target.run();
+  expect([...new Set(target.threads)]).toStrictEqual([ISSUE.number]);
   const implementer = target.prompts.find((entry) => entry.role === 'implementer')!.prompt;
   expect(implementer).toMatch(/## Answer of a person to the hand-over/);
   expect(implementer).toMatch(/@owner: Use the fixture in test\/data\./);

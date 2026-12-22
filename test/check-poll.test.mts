@@ -23,6 +23,7 @@ test('the worker waits out the grace time on a passing build before it reports p
   const target = probe(['some'], ['pass']);
   const time = fakeClock();
   expect(await pollChecks(target, OPTIONS, time)).toBe('pass');
+  expect(target.polls).toBe(7);
   expect(time.time).toBe(60_000);
 });
 
@@ -41,6 +42,7 @@ test('the worker waits and asks again while a build is pending', async () => {
   const target = probe(['some'], ['pending', 'pending', 'pass']);
   const time = fakeClock();
   expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('pass');
+  expect(target.polls).toBe(3);
   expect(time.time).toBe(20_000);
 });
 
@@ -48,6 +50,7 @@ test('the worker does not read a check that starts late as no check', async () =
   const target = probe(['none', 'none', 'some'], ['pass']);
   const time = fakeClock();
   expect(await pollChecks(target, OPTIONS, time)).toBe('pass');
+  expect(target.polls).toBe(7);
   expect(time.time).toBe(60_000);
 });
 
@@ -55,6 +58,7 @@ test('the worker reports none when no check shows up within the grace time', asy
   const target = probe(['none'], []);
   const time = fakeClock();
   expect(await pollChecks(target, OPTIONS, time)).toBe('none');
+  expect(target.polls).toBe(7);
   expect(time.time).toBe(60_000);
 });
 
@@ -63,6 +67,7 @@ test('the worker times out at the deadline instead of accepting an earlier pass 
   const target = probe(['some'], ['pass']);
   const options = { intervalSeconds: 15, graceMs: 60_000, timeoutMs: 60_000 };
   expect(await pollChecks(target, options, time)).toBe('timeout');
+  expect(target.polls).toBe(4);
   expect(time.time).toBe(60_000);
 });
 
@@ -71,6 +76,7 @@ test('the worker times out at the deadline instead of accepting an earlier none 
   const target = probe(['none'], []);
   const options = { intervalSeconds: 15, graceMs: 60_000, timeoutMs: 60_000 };
   expect(await pollChecks(target, options, time)).toBe('timeout');
+  expect(target.polls).toBe(4);
   expect(time.time).toBe(60_000);
 });
 
@@ -94,9 +100,8 @@ test('the worker reports timeout for a build still pending at the deadline', asy
 
 test('the worker reports none at once when the grace time is zero', async () => {
   const target = probe(['none'], []);
-  const time = fakeClock();
-  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('none');
-  expect(time.time).toBe(0);
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, fakeClock())).toBe('none');
+  expect(target.polls).toBe(1);
 });
 
 test('the worker stops waiting for the checks at the deadline', async () => {

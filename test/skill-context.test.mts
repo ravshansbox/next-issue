@@ -8,6 +8,9 @@ import { linkedWorktree, repository, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
+const CREATE_SKILL = fileURLToPath(new URL('../skills/create-issue/SKILL.md', import.meta.url));
+const ANSWER_SKILL = fileURLToPath(new URL('../skills/answer-hand-over/SKILL.md', import.meta.url));
+
 const DEFAULT_LABELS = {
   ready: 'status:todo',
   inProgress: 'status:in-progress',
@@ -225,4 +228,14 @@ test('a skill that resolves context with an unparseable remote gets an actionabl
   expect(result.stdout).toBe('');
   expect(result.stderr).toMatch(/Cannot parse the git remote URL: acme\/tool/);
   expect((await readdir(root)).sort()).toStrictEqual(['.git', '.next-issue']);
+});
+
+test('both skills resolve repository and labels with the shared JSON context command instead of repeating resolution', async () => {
+  for (const file of [CREATE_SKILL, ANSWER_SKILL]) {
+    const skill = await readFile(file, 'utf8');
+    expect(skill).toMatch(/npx -y next-issue@latest context/);
+    expect(skill).not.toMatch(/ssh -G/);
+    expect(skill).not.toMatch(/git worktree list --porcelain/);
+    expect(skill).not.toMatch(/git remote get-url/);
+  }
 });
