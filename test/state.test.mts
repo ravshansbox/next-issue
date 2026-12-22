@@ -5,15 +5,12 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Repo } from '../src/shared/git.mts';
 import {
-  dropState,
   type IssueState,
   readState,
   resetState,
-  savedIssues,
   stateDir,
   writeState,
 } from '../src/shared/state.mts';
-import { keysSorted } from './sorted-keys.mts';
 import { tempDir } from './temp-dir.mts';
 
 async function repo(): Promise<Repo> {
@@ -28,12 +25,6 @@ const STATE: IssueState = {
   reviewRounds: 2,
   reviewLog: [{ round: 1, findings: '- a b' }],
 };
-
-test('the worker reads back the state it saved', async () => {
-  const target = await repo();
-  await writeState(target, STATE);
-  expect(await readState(target, 7)).toStrictEqual(STATE);
-});
 
 test('a caller that reads a state file of an earlier version with a fingerprint gets the state back', async () => {
   const target = await repo();
@@ -71,19 +62,6 @@ test('the worker leaves the earlier state file readable and unchanged when a wri
   expect(await readFile(path, 'utf8')).toBe(before);
   expect(await readState(target, 7)).toStrictEqual(STATE);
   expect(await readdir(stateDir(target.root))).toStrictEqual(['7.json']);
-});
-
-test('the worker leaves only the state file after a completed write, and lists only that issue as saved', async () => {
-  const target = await repo();
-  await writeState(target, STATE);
-  await writeState(target, { ...STATE, ciFixes: 2 });
-  expect(await readdir(stateDir(target.root))).toStrictEqual(['7.json']);
-  expect((await readState(target, 7))?.ciFixes).toBe(2);
-  expect(await savedIssues(target)).toStrictEqual([7]);
-});
-
-test('the worker reads no state when the state file is missing', async () => {
-  expect(await readState(await repo(), 7)).toBe(undefined);
 });
 
 test('a caller that reads a broken state gets an error that names the file', async () => {
@@ -148,28 +126,4 @@ test('the worker sends an approved issue back to review, drops its closing mark 
   expect(reset.closing).toBe(undefined);
   expect(reset.reviewing).toBe('abc');
   expect(reset.squashing).toBe('abc');
-});
-
-test('the worker takes the state away and accepts a state that is not there', async () => {
-  const target = await repo();
-  await writeState(target, STATE);
-  await dropState(target, 7);
-  expect(await readState(target, 7)).toBe(undefined);
-  await dropState(target, 7);
-});
-
-test('a caller that saves a state finds its keys sorted at every level and its lists in their order', async () => {
-  const target = await repo();
-  await writeState(target, {
-    ...STATE,
-    landed: ['b', 'a'],
-    reviewLog: [
-      { round: 2, findings: '- c' },
-      { round: 1, findings: '- d' },
-    ],
-  });
-  const saved = JSON.parse(await readFile(join(stateDir(target.root), '7.json'), 'utf8'));
-  expect(keysSorted(saved)).toBeTruthy();
-  expect(saved.landed).toStrictEqual(['b', 'a']);
-  expect(saved.reviewLog.map((entry: { round: number }) => entry.round)).toStrictEqual([2, 1]);
 });

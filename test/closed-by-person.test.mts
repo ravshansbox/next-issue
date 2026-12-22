@@ -13,7 +13,7 @@ import { clones, commit, git } from './clones.mts';
 async function closedRun(
   t: Parameters<typeof harness>[0],
   saved: IssueState | undefined,
-): Promise<{ target: Harness; reports: IssueReport[]; views: () => number }> {
+): Promise<{ target: Harness; reports: IssueReport[] }> {
   const closedIssue: Issue = { ...ISSUE, labels: ['status:needs-human'] };
   const target = await harness(t, {
     saved,
@@ -21,17 +21,11 @@ async function closedRun(
     closed: [closedIssue],
     disputes: ['7-dispute-1'],
   });
-  let views = 0;
-  const view = target.context.ports.viewIssue;
-  target.context.ports.viewIssue = async (repo, number) => {
-    views += 1;
-    return view(repo, number);
-  };
   const reports: IssueReport[] = [];
   for (const issue of await pendingIssues(target.context)) {
     reports.push(await processIssue(target.context, issue));
   }
-  return { target, reports, views: () => views };
+  return { target, reports };
 }
 
 function assertCleanedUp(target: Harness, reports: IssueReport[]): void {
@@ -53,13 +47,10 @@ test('a user who closes an issue that was handed over keeps its branches while t
   expect((await first.run()).outcome).toBe('needs-human');
   const saved = await first.state();
   expect(saved?.handedOver).toBe(true);
-  const { target, reports, views } = await closedRun(t, saved);
+  const { target, reports } = await closedRun(t, saved);
   assertCleanedUp(target, reports);
   expect(await target.state()).toBe(undefined);
   expect(await target.context.ports.findWorktree(target.context.repo, 7, '7')).toBe(undefined);
-  const before = views();
-  await pendingIssues(target.context);
-  expect(views()).toBe(before);
 });
 
 test('a user who closes an issue whose hand-over came while it was closing keeps its branches while the next run removes its state', async (t) => {

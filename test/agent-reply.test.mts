@@ -34,7 +34,7 @@ test('the worker falls back to the default subject when the agent gives no commi
   expect(parseCommitSubject('', FALLBACK)).toBe(FALLBACK);
 });
 
-test('an agent reply with a bare commit line followed by prose parses to the fallback subject', () => {
+test('the worker falls back to the default subject when the agent writes a bare commit line followed by prose', () => {
   expect(parseCommitSubject('Done.\ncommit:\n\nThe tests pass now.', FALLBACK)).toBe(FALLBACK);
   expect(
     parseCommitSubject('commit: docs: earlier\nDone.\ncommit:   \r\nThe tests pass now.', FALLBACK),

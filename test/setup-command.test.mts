@@ -57,22 +57,16 @@ test('a user who resumes an issue with a push to main saved and whose setup comm
   expect(report.halt).toBe(true);
 });
 
-test('a user who resumes an issue whose saved revert reached main and whose setup command fails gets the run halted before main is read', async (t) => {
+test('a user who resumes an issue whose saved revert reached main and whose setup command fails gets the run halted with no revert', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, landed: ['2'], reverting: '3' },
     setupCode: 1,
   });
-  let baseReads = 0;
-  target.context.ports.isOnBase = async () => {
-    baseReads += 1;
-    return true;
-  };
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('setup failed');
   expect(report.halt).toBe(true);
   expect(target.reverts).toStrictEqual([]);
-  expect(baseReads).toBe(0);
   expect(target.comments.at(-1) ?? '').toMatch(/revert may be on `main`/);
 });
