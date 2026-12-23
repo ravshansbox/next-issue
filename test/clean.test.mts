@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { access, appendFile, writeFile } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type TestContext, test } from 'vitest';
@@ -7,7 +7,7 @@ import { newState, STATE_DIR, writeState } from '../src/shared/state.mts';
 import { packageVersion } from '../src/shared/version.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
-import { git } from './clones.mts';
+import { commit, git } from './clones.mts';
 import { DENIED, fakeIssues, type Issues } from './fake-gh.mts';
 import { repository, serveBase, until } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -307,6 +307,28 @@ test('a user who runs clean --yes keeps a dirty worktree with its branch and bra
   for (const name of [/next-issue-1007/, /\b1009\b/, /\b1010\b/]) {
     expect(run.output()).toMatch(name);
   }
+});
+
+test('a user whose submodule git config hides untracked files runs clean --yes and keeps the worktree of a closed issue with its untracked submodule file', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'dependency.txt');
+  const worktree = await issueWorktree(root, 1007);
+  await git(worktree, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
+  await git(worktree, 'commit', '-qm', 'Add dependency');
+  const vendor = join(worktree, 'vendor');
+  await git(vendor, 'config', 'status.showUntrackedFiles', 'no');
+  const unsaved = join(vendor, 'unsaved.txt');
+  await writeFile(unsaved, 'unsaved\n');
+
+  const run = clean(t, root, ['--yes']);
+  await run.exited;
+
+  expect(await exists(unsaved), run.output()).toBe(true);
+  expect(await readFile(unsaved, 'utf8')).toBe('unsaved\n');
+  expect(lines(run.output(), /next-issue-1007/), run.output()).toMatch(/kept /);
 });
 
 test('a user whose local and remote branches move after clean listed them keeps both and is told that they moved', async (t) => {

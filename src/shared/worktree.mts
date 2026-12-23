@@ -16,6 +16,7 @@ import {
   type Repo,
   resetHard,
   revision,
+  SHOW_UNTRACKED,
   succeeds,
 } from './git.mts';
 
@@ -304,7 +305,7 @@ export async function removeWorktree(
   options?: { force: boolean },
 ): Promise<boolean> {
   const force = options?.force ? ['--force'] : [];
-  if (await succeeds(repo.root, ['worktree', 'remove', ...force, path])) {
+  if (await succeeds(repo.root, [...SHOW_UNTRACKED, 'worktree', 'remove', ...force, path])) {
     return true;
   }
   try {
@@ -350,7 +351,10 @@ async function initialisedSubmodules(path: string): Promise<string[]> {
 }
 
 async function isClean(path: string): Promise<boolean> {
-  return (await git(path, ['status', '--porcelain', '--ignore-submodules=none'])) === '';
+  return (
+    (await git(path, [...SHOW_UNTRACKED, 'status', '--porcelain', '--ignore-submodules=none'])) ===
+    ''
+  );
 }
 
 async function isPublished(path: string): Promise<boolean> {

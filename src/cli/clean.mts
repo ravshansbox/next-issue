@@ -14,6 +14,7 @@ import {
   isDirty,
   remoteDeleteFailure,
   type Repo,
+  SHOW_UNTRACKED,
 } from '../shared/git.mts';
 import { closedIssuesWith, defaultBranch, NO_ISSUE } from '../shared/github.mts';
 import { hasLabel, removeLabels } from '../shared/labels.mts';
@@ -235,7 +236,7 @@ async function findLeftovers(
       const detached = worktree.branch === undefined ? await notLanded(worktree.head) : '';
       add(`${name}${detached}`, async () => {
         if (!(await removeWorktree(repo, worktree.path))) {
-          await git(repo.root, ['worktree', 'remove', worktree.path]);
+          await git(repo.root, [...SHOW_UNTRACKED, 'worktree', 'remove', worktree.path]);
         }
         return undefined;
       });

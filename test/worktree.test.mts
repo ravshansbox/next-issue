@@ -97,6 +97,42 @@ test('the worker keeps a worktree whose initialised submodule commit looks publi
   expect(await readFile(join(vendor, 'local.txt'), 'utf8')).toBe('local\n');
 });
 
+test('a user whose git config hides untracked files keeps an issue worktree and its untracked file when the worker removes it', async () => {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await git(path, 'config', 'status.showUntrackedFiles', 'no');
+  const unsaved = join(path, 'unsaved.txt');
+  await writeFile(unsaved, 'unsaved\n');
+  expect({ removed: await removeWorktree(repo, path), exists: existsSync(unsaved) }).toStrictEqual({
+    removed: false,
+    exists: true,
+  });
+  expect(await readFile(unsaved, 'utf8')).toBe('unsaved\n');
+});
+
+test('a user whose submodule git config hides untracked files keeps the issue worktree and the untracked submodule file when the worker removes it', async () => {
+  const { repo, path } = await submoduleWorktree();
+  const vendor = join(path, 'vendor');
+  await git(vendor, 'config', 'status.showUntrackedFiles', 'no');
+  const unsaved = join(vendor, 'unsaved.txt');
+  await writeFile(unsaved, 'unsaved\n');
+  expect({ removed: await removeWorktree(repo, path), exists: existsSync(unsaved) }).toStrictEqual({
+    removed: false,
+    exists: true,
+  });
+  expect(await readFile(unsaved, 'utf8')).toBe('unsaved\n');
+});
+
+test('a user whose git config hides untracked files still gets a clean issue worktree with an initialised submodule removed by the worker', async () => {
+  const { repo, path } = await submoduleWorktree();
+  await git(path, 'config', 'status.showUntrackedFiles', 'no');
+  await git(join(path, 'vendor'), 'config', 'status.showUntrackedFiles', 'no');
+  expect({ removed: await removeWorktree(repo, path), exists: existsSync(path) }).toStrictEqual({
+    removed: true,
+    exists: false,
+  });
+});
+
 test('a user whose issue lands after setup initialises a clean submodule gets the issue worktree and local branch removed', async (t) => {
   const { repo } = await submoduleWorktree();
   await git(repo.root, 'config', 'user.name', 't');

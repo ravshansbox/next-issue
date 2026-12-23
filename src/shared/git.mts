@@ -75,8 +75,10 @@ export function branchIssue(branch: string): number | undefined {
   return match === null ? undefined : Number(match[1]);
 }
 
+export const SHOW_UNTRACKED = ['-c', 'status.showUntrackedFiles=normal'];
+
 export async function isDirty(cwd: string): Promise<boolean> {
-  const status = await git(cwd, ['status', '--porcelain', '--untracked-files=normal']);
+  const status = await git(cwd, [...SHOW_UNTRACKED, 'status', '--porcelain']);
   return status.length > 0;
 }
 
