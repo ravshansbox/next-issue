@@ -403,15 +403,17 @@ test('a user whose base deletes a file with a non-ASCII name that the branch cha
   expect(comment).not.toMatch(/\\303/);
 });
 
-test('a user whose fixer checks out another branch and then fails gets the merge undone on the issue branch and the other branch untouched', async (t) => {
-  let before = '';
+test('a user whose fixer checks out another branch and then fails gets a hand-over with both branches and its checkout intact', async (t) => {
+  let strayHead = '';
+  let worktree = '';
   let otherHead = '';
   const { target } = await realMerge(t, async (cwd) => {
-    before = await git(cwd, 'rev-parse', 'HEAD');
+    worktree = cwd;
     await git(cwd, 'merge', '--abort');
     await writeFile(join(cwd, 'stray.txt'), 'stray\n');
     await git(cwd, 'add', 'stray.txt');
     await git(cwd, 'commit', '-q', '-m', 'stray');
+    strayHead = await git(cwd, 'rev-parse', 'HEAD');
     await git(cwd, 'checkout', '-q', '-b', 'other', 'origin/main');
     await writeFile(join(cwd, 'other.txt'), 'other\n');
     await git(cwd, 'add', 'other.txt');
@@ -419,17 +421,11 @@ test('a user whose fixer checks out another branch and then fails gets the merge
     otherHead = await git(cwd, 'rev-parse', 'HEAD');
     throw new Error('the fixer timed out');
   });
-  const { ports } = target.context;
-  const removeWorktree = ports.removeWorktree;
-  let removedOn: string | undefined;
-  ports.removeWorktree = async (repo, path) => {
-    removedOn = await currentBranch(path);
-    return removeWorktree(repo, path);
-  };
   const report = await target.run();
-  expect(report.outcome).toBe('error');
+  expect(report.reason).toBe('agent changed HEAD');
+  expect(target.comments.at(-1)).toContain('the fixer timed out');
   expect(await git(target.context.repo.root, 'rev-parse', 'other')).toBe(otherHead);
-  expect(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH)).toBe(before);
-  expect(removedOn).toBe(ISSUE_BRANCH);
-  expect(await findWorktree(target.context.repo, ISSUE.number, ISSUE_BRANCH)).toBe(undefined);
+  expect(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH)).toBe(strayHead);
+  expect(await currentBranch(worktree)).toBe('other');
+  expect(target.pushed.length).toBe(1);
 });

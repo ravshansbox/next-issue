@@ -567,18 +567,19 @@ for (const failure of [
   'The reviewer agent did not finish in 60000 ms.',
   'The reviewer agent failed: overloaded',
 ]) {
-  test(`a reviewer that commits on branch 7 and then ends with "${failure}" leaves branch 7 at the commit it held before the review`, async (t) => {
+  test(`a reviewer that commits on branch 7 and then ends with "${failure}" gets a hand-over with its commit kept on branch 7`, async (t) => {
     const repo = await gitRepo();
     const target = await harness(t, { root: repo.root });
-    let before = '';
+    let committed = '';
     withGit(target, async (worktree) => {
-      before = await git(worktree, 'rev-parse', 'HEAD');
       await reviewerCommit(worktree, []);
+      committed = await git(worktree, 'rev-parse', 'HEAD');
       throw new Error(failure);
     });
     const report = await target.run();
-    expect(report.outcome).toBe('error');
-    expect(await git(repo.root, 'rev-parse', '7')).toBe(before);
+    expect(report.reason).toBe('agent changed HEAD');
+    expect(target.comments.at(-1)).toContain(failure);
+    expect(await git(repo.root, 'rev-parse', '7')).toBe(committed);
   });
 }
 

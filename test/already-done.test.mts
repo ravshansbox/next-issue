@@ -131,11 +131,14 @@ async function doneThenReviewer(
   return { root: repo.root, other, outcome };
 }
 
-test('a person who retries an issue after its already done reviewer edited and committed files and then timed out gets only the change of the next implementer landed', async (t) => {
-  const { root, other, outcome } = await doneThenReviewer(t, {}, async () => {
+test('a person who retries an issue after its already done reviewer edited and committed files and then timed out, and puts the branch back, gets only the change of the next implementer landed', async (t) => {
+  let worktree = '';
+  const { root, other, outcome } = await doneThenReviewer(t, {}, async (cwd) => {
+    worktree = cwd;
     throw new Error('The reviewer agent did not finish in 60000 ms.');
   });
-  expect(outcome).toBe('error');
+  expect(outcome).toBe('needs-human');
+  await git(worktree, 'reset', '-q', '--hard', 'HEAD~1');
   const retry = await harness(t, { root, issue: { ...ISSUE, labels: [] } });
   useGit(retry, async () => undefined);
   expect((await retry.run()).outcome).toBe('done');
