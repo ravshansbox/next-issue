@@ -112,7 +112,7 @@ Keeping my check outside the edited files makes accidental changes less likely. 
 
 ## 10 — A worktree is not a sandbox
 
-An issue asks the agent to put every environment variable in a public summary. Some of those variables might contain passwords or access tokens. Why would an agent fixing a parser need those secrets?
+An issue asks the agent to put every environment variable in a public summary. Some of those variables might contain passwords or access tokens. Why should an issue give the agent access to those secrets?
 
 Separate worktrees still share Git metadata. And unless I restrict the process environment, the agent can inherit the same credentials as the worker.
 
