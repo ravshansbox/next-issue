@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, type TestContext } from 'vitest';
 import { hunter, huntWorktree } from '../src/worker/hunt.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, commit, git } from './clones.mts';
@@ -625,5 +625,141 @@ test('a user who resumes an issue in review on a changed base whose conflict the
   expect(await git(other, 'log', '-1', '--format=%s', landed)).toBe('feat: add the flag (#7)');
   const files = await landedFiles(other);
   expect(files['a.txt']?.trim()).toBe('resolved');
+  expect(files['implementer.txt']?.trim()).toBe('implementer');
+});
+
+async function stoppedDuringLandedChecks(t: TestContext): Promise<{
+  root: string;
+  other: string;
+  saved: Awaited<ReturnType<Harness['state']>>;
+  landed: string;
+}> {
+  const { repo, other } = await initClones();
+  const first = await harness(t, { root: repo.root, config: CONFIG });
+  useRealGit(first);
+  let landed = '';
+  first.context.ports.waitForCiChecks = async (_repo, sha) => {
+    landed = sha;
+    first.stopNow();
+    throw new Error('The run stopped.');
+  };
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(await remoteMain(other)).toBe(landed);
+  return { root: repo.root, other, saved: (await first.state())!, landed };
+}
+
+test('a user who resumes a run that stopped during the checks of a landed commit after the base moved gets the checks of the landed commit awaited and the issue closed as done', async (t) => {
+  const { root, other, saved, landed } = await stoppedDuringLandedChecks(t);
+  await pushBase(other, { 'framework.txt': 'a\n' });
+  const resumed = await harness(t, {
+    root,
+    saved,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    config: CONFIG,
+  });
+  useRealGit(resumed);
+
+  const report = await resumed.run();
+  expect(report.outcome, report.reason).toBe('done');
+  expect(report.reason).toBe(undefined);
+  expect(resumed.baseWaits).toStrictEqual([landed]);
+  expect(resumed.closed).toStrictEqual([7]);
+  expect(resumed.comments.join('\n')).not.toMatch(/empty change/);
+  const main = await remoteMain(other);
+  expect(await git(other, 'log', '--format=%s', `${landed}..${main}`)).not.toMatch(/^revert/i);
+  const files = await landedFiles(other);
+  expect(files['framework.txt']?.trim()).toBe('a');
+  expect(files['implementer.txt']?.trim()).toBe('implementer');
+});
+
+test('a user who resumes a run that stopped during the checks of a landed commit after the base moved and whose checks fail gets the fixer to fix them and the issue closed as done', async (t) => {
+  const { root, other, saved, landed } = await stoppedDuringLandedChecks(t);
+  await pushBase(other, { 'framework.txt': 'a\n' });
+  const resumed = await harness(t, {
+    root,
+    saved,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    config: CONFIG,
+    baseChecks: ['fail', 'pass'],
+  });
+  useRealGit(resumed);
+  const agent = resumed.context.ports.runAgent;
+  resumed.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'fixer') {
+      await writeFile(join(request.cwd, 'fixer.txt'), 'fixed\n');
+    }
+    return agent(recorder, request);
+  };
+
+  const report = await resumed.run();
+  expect(report.outcome, report.reason).toBe('done');
+  expect(resumed.baseWaits[0]).toBe(landed);
+  expect(resumed.baseWaits.length).toBeGreaterThanOrEqual(2);
+  expect(roles(resumed)).toContain('fixer');
+  expect(resumed.closed).toStrictEqual([7]);
+  const main = await remoteMain(other);
+  expect(await git(other, 'log', '--format=%s', `${landed}..${main}`)).not.toMatch(/^revert/i);
+  const files = await landedFiles(other);
+  expect(files['framework.txt']?.trim()).toBe('a');
+  expect(files['implementer.txt']?.trim()).toBe('implementer');
+  expect(files['fixer.txt']?.trim()).toBe('fixed');
+});
+
+test('a user who resumes after the base moved with a committed unlanded fix on top of the landed commit gets that fix landed first', async (t) => {
+  const { root, other, saved, landed } = await stoppedDuringLandedChecks(t);
+  const worktree = join(root, '.worktrees', 'next-issue-7');
+  await writeFile(join(worktree, 'fixer.txt'), 'fixed\n');
+  await git(worktree, 'add', 'fixer.txt');
+  await git(worktree, 'commit', '-q', '-m', 'fix: address the checks');
+  await pushBase(other, { 'framework.txt': 'a\n' });
+  const resumed = await harness(t, {
+    root,
+    saved,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    config: CONFIG,
+  });
+  useRealGit(resumed);
+
+  const report = await resumed.run();
+  expect(report.outcome, report.reason).toBe('done');
+  expect(resumed.closed).toStrictEqual([7]);
+  const main = await remoteMain(other);
+  expect(resumed.baseWaits.at(-1)).toBe(main);
+  expect(await git(other, 'log', '--format=%s', `${landed}..${main}`)).not.toMatch(/^revert/i);
+  const files = await landedFiles(other);
+  expect(files['framework.txt']?.trim()).toBe('a');
+  expect(files['implementer.txt']?.trim()).toBe('implementer');
+  expect(files['fixer.txt']?.trim()).toBe('fixed');
+});
+
+test('a user who resumes a handed-over issue with no new commit from a person after the base moved gets the checks of the landed commit awaited and the issue closed as done', async (t) => {
+  const { repo, other } = await initClones();
+  const first = await harness(t, { root: repo.root, config: CONFIG });
+  useRealGit(first);
+  let landed = '';
+  first.context.ports.waitForCiChecks = async (_repo, sha) => {
+    landed = sha;
+    return 'timeout';
+  };
+  const firstReport = await first.run();
+  expect(firstReport.outcome, firstReport.reason).toBe('needs-human');
+  expect(firstReport.reason).toBe('main checks timeout');
+  const saved = (await first.state())!;
+  expect(saved.handedOver).toBe(true);
+  expect(saved.landed).toStrictEqual([landed]);
+
+  await pushBase(other, { 'framework.txt': 'a\n' });
+  const resumed = await harness(t, { root: repo.root, saved, issue: ISSUE, config: CONFIG });
+  useRealGit(resumed);
+
+  const report = await resumed.run();
+  expect(report.outcome, report.reason).toBe('done');
+  expect(report.reason).not.toBe('empty change');
+  expect(resumed.baseWaits).toStrictEqual([landed]);
+  expect(resumed.closed).toStrictEqual([7]);
+  const main = await remoteMain(other);
+  expect(await git(other, 'log', '--format=%s', `${landed}..${main}`)).not.toMatch(/^revert/i);
+  const files = await landedFiles(other);
+  expect(files['framework.txt']?.trim()).toBe('a');
   expect(files['implementer.txt']?.trim()).toBe('implementer');
 });
