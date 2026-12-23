@@ -306,6 +306,28 @@ export async function deleteBranch(repo: Repo, branch: string): Promise<boolean>
   return succeeds(repo.root, ['branch', '-D', branch]);
 }
 
+export async function deleteRemoteBranch(
+  repo: Repo,
+  remote: string,
+  branch: string,
+  expected: string,
+): Promise<boolean> {
+  return (await remoteDeleteFailure(repo, remote, branch, expected)) === undefined;
+}
+
+export async function remoteDeleteFailure(
+  repo: Repo,
+  remote: string,
+  branch: string,
+  expected: string,
+): Promise<string | undefined> {
+  const ref = `refs/heads/${branch}`;
+  const lease = `--force-with-lease=${ref}:${expected}`;
+  const args = ['push', '--no-verify', '--no-follow-tags', lease, remote, '--delete', ref];
+  const result = await oneFetchAtATime(() => run('git', args, { cwd: repo.root }));
+  return succeeded(result) ? undefined : failedWith(`git ${args.join(' ')}`, result);
+}
+
 export async function succeeds(cwd: string, args: string[]): Promise<boolean> {
   return succeeded(await run('git', args, { cwd, question: true }));
 }

@@ -93,6 +93,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                           |
 | `init`                                        | Ask for the commands, write the config file with them and the defaults, and install the skills |
 | `uninstall`                                   | Remove repository setup and ask before deleting the config                                     |
+| `clean`                                       | List the leftovers of closed issues, ask once and delete them                                  |
 | `stop`                                        | Stop the going run after its current issues                                                    |
 | `status`                                      | Show the versions, the going run and the waiting and running issues                            |
 | `logs`                                        | Show the latest run log and follow it                                                          |
@@ -104,6 +105,7 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
 | `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win |
 | `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
+| `--yes`                                       | With `clean`: delete without asking                                                            |
 | `--help`                                      | Show the option list                                                                           |
 | `--version`                                   | Show the next-issue version                                                                    |
 

@@ -4,7 +4,6 @@ import { run } from '../shared/exec.mts';
 import { commitAll, saveSetupOutput } from '../shared/git-commit.mts';
 import {
   baseMoved,
-  deleteRemoteBranch,
   pushBranch,
   pushToBase,
   reapplyRevert,
@@ -15,6 +14,7 @@ import { abortMerge, commitMerge, startMerge } from './git-merge.mts';
 import {
   changedFiles,
   deleteBranch,
+  deleteRemoteBranch,
   diff,
   diffFiles,
   discardChanges,

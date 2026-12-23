@@ -5,8 +5,7 @@ import { processIssue } from '../src/worker/pipeline.mts';
 import { type IssueState, newState } from '../src/shared/state.mts';
 import { APPROVE, type Harness, harness, ISSUE, roles } from './harness.mts';
 import type { IssueReport } from '../src/shared/summary.mts';
-import { deleteBranch } from '../src/shared/git.mts';
-import { deleteRemoteBranch } from '../src/worker/git-land.mts';
+import { deleteBranch, deleteRemoteBranch } from '../src/shared/git.mts';
 import { findWorktree, removeWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 

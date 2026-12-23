@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
+import { deleteRemoteBranch } from '../src/shared/git.mts';
+import { pushBranch } from '../src/worker/git-land.mts';
 import { clones, commit, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';

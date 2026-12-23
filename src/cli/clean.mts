@@ -1,0 +1,299 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
+import { errorMatches, message } from '../shared/errors.mts';
+import { unlessMissing } from '../shared/files.mts';
+import { viewJson } from '../shared/gh.mts';
+import {
+  fetchBase,
+  git,
+  gitFetch,
+  isAncestor,
+  isDirty,
+  remoteDeleteFailure,
+  type Repo,
+} from '../shared/git.mts';
+import { defaultBranch, NO_ISSUE } from '../shared/github.mts';
+import { going } from '../shared/protocol.mts';
+import { dropState, savedIssues, STATE_DIR } from '../shared/state.mts';
+import { lines } from '../shared/text.mts';
+import {
+  type ListedWorktree,
+  listWorktrees,
+  removeWorktree,
+  samePath,
+  worktreePath,
+} from '../shared/worktree.mts';
+import { confirm } from './confirm.mts';
+import { currentRun } from './current-run.mts';
+
+type Report = (note: string) => Promise<void>;
+
+type Leftover = {
+  issue: number;
+  text: string;
+  remove: () => Promise<string | undefined>;
+};
+
+type Found = { leftovers: Leftover[]; kept: { issue: number; text: string }[] };
+
+type Refs = { local: Map<string, string>; remote: Map<string, string> };
+
+export async function clean(
+  repo: Repo,
+  remote: string,
+  yes: boolean,
+  report: Report,
+): Promise<number> {
+  const refs = await readRefs(repo, remote);
+  const worktrees = await listWorktrees(repo);
+  const { closed, failures } = await closedIssues(repo, await candidates(repo, refs, worktrees));
+  const { leftovers, kept } = await findLeftovers(repo, remote, closed, refs, worktrees);
+  for (const failure of failures) {
+    await report(failure);
+  }
+  const code = failures.length === 0 ? 0 : 1;
+  if (leftovers.length === 0 && kept.length === 0) {
+    await report('no leftovers of closed issues: nothing to clean');
+    return code;
+  }
+  for (const issue of closed) {
+    const listed = [
+      ...leftovers.filter((item) => item.issue === issue).map((item) => `  ${item.text}`),
+      ...kept.filter((item) => item.issue === issue).map((item) => `  kept ${item.text}`),
+    ];
+    if (listed.length > 0) {
+      await report([`#${issue}`, ...listed].join('\n'));
+    }
+  }
+  if (leftovers.length === 0) {
+    return code;
+  }
+  if (!yes) {
+    if (process.stdin.isTTY !== true) {
+      await report('nothing deleted: there is no terminal to ask in, use `clean --yes`');
+      return 1;
+    }
+    if (!(await confirm('Delete everything listed?'))) {
+      await report('nothing deleted');
+      return code;
+    }
+  }
+  return (await remove(repo, leftovers, report)) ? code : 1;
+}
+
+async function remove(repo: Repo, leftovers: Leftover[], report: Report): Promise<boolean> {
+  const busy = await busyIssues(repo.root);
+  let complete = true;
+  for (const leftover of leftovers) {
+    if (busy.has(leftover.issue)) {
+      await report(`kept ${leftover.text}: a run is working on #${leftover.issue}`);
+      continue;
+    }
+    try {
+      const kept = await leftover.remove();
+      await report(
+        kept === undefined ? `deleted ${leftover.text}` : `kept ${leftover.text}: ${kept}`,
+      );
+    } catch (error) {
+      complete = false;
+      await report(`kept ${leftover.text}: ${message(error)}`);
+    }
+  }
+  return complete;
+}
+
+async function busyIssues(root: string): Promise<Set<number>> {
+  const progress = await currentRun(root, 'clean');
+  return new Set(going(progress) ? progress!.issues.map((running) => running.issue) : []);
+}
+
+async function readRefs(repo: Repo, remote: string): Promise<Refs> {
+  const local = lines(
+    await git(repo.root, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads']),
+  ).map((line) => line.split(' ') as [string, string]);
+  const listed = lines(await git(repo.root, ['ls-remote', '--refs', remote, 'refs/heads/*'])).map(
+    (line) => line.split('\t').reverse() as [string, string],
+  );
+  const branches = (entries: [string, string][]) =>
+    new Map(entries.map(([ref, sha]) => [ref.slice('refs/heads/'.length), sha]));
+  return { local: branches(local), remote: branches(listed) };
+}
+
+function localIssue(branch: string): number | undefined {
+  const match = /^(\d+)(?:-(?:dispute|detached)-.+)?$/.exec(branch);
+  return match === null ? undefined : Number(match[1]);
+}
+
+async function worktreeIssue(repo: Repo, worktree: ListedWorktree): Promise<number | undefined> {
+  const match = /next-issue-(\d+)$/.exec(worktree.path);
+  if (worktree.main || match === null) {
+    return undefined;
+  }
+  const issue = Number(match[1]);
+  return (await samePath(worktree.path, worktreePath(repo, issue))) ? issue : undefined;
+}
+
+async function candidates(repo: Repo, refs: Refs, worktrees: ListedWorktree[]): Promise<number[]> {
+  const found = [
+    ...(await savedIssues(repo)),
+    ...(await Promise.all(worktrees.map((worktree) => worktreeIssue(repo, worktree)))),
+    ...[...refs.local.keys()].map(localIssue),
+    ...[...refs.remote.keys()].filter((name) => /^\d+$/.test(name)).map(Number),
+  ];
+  const busy = await busyIssues(repo.root);
+  return [...new Set(found)]
+    .filter((issue) => issue !== undefined && !busy.has(issue))
+    .map(Number)
+    .sort((first, second) => first - second);
+}
+
+async function closedIssues(
+  repo: Repo,
+  issues: number[],
+): Promise<{ closed: number[]; failures: string[] }> {
+  const closed: number[] = [];
+  const failures: string[] = [];
+  for (const issue of issues) {
+    try {
+      const found = await viewJson<{ state: string; url?: string }>(repo, issue, 'state,url');
+      if (found.state === 'CLOSED' && found.url?.includes('/pull/') !== true) {
+        closed.push(issue);
+      }
+    } catch (error) {
+      if (!errorMatches(error, NO_ISSUE)) {
+        failures.push(`cannot read the state of #${issue}: ${message(error)}`);
+      }
+    }
+  }
+  return { closed, failures };
+}
+
+async function findLeftovers(
+  repo: Repo,
+  remote: string,
+  closed: number[],
+  refs: Refs,
+  worktrees: ListedWorktree[],
+): Promise<Found> {
+  const found: Found = { leftovers: [], kept: [] };
+  if (closed.length === 0) {
+    return found;
+  }
+  const base = await fetchBase(repo.root, await defaultBranch(repo), remote);
+  const remoteBranches = closed.map(String).filter((name) => refs.remote.has(name));
+  if (remoteBranches.length > 0) {
+    await gitFetch(repo.root, [remote, ...remoteBranches.map((name) => `refs/heads/${name}`)]);
+  }
+  const notLanded = async (sha: string) =>
+    (await isAncestor(repo.root, sha, base)) ? '' : ` (not landed ${sha.slice(0, 7)})`;
+  const saved = await savedIssues(repo);
+  for (const issue of closed) {
+    const add = (text: string, remove: Leftover['remove']) =>
+      found.leftovers.push({ issue, text, remove });
+    const keep = (text: string) => found.kept.push({ issue, text });
+    if (saved.includes(issue)) {
+      add(`state file ${STATE_DIR}/${issue}.json`, async () => {
+        await dropState(repo, issue);
+        return undefined;
+      });
+    }
+    let removable: ListedWorktree | undefined;
+    for (const worktree of worktrees) {
+      if ((await worktreeIssue(repo, worktree)) !== issue) {
+        continue;
+      }
+      const name = `worktree ${relative(repo.root, worktreePath(repo, issue))}`;
+      if (existsSync(worktree.path) && (await isDirty(worktree.path))) {
+        keep(`${name}: it has uncommitted changes`);
+        continue;
+      }
+      removable = worktree;
+      const detached = worktree.branch === undefined ? await notLanded(worktree.head) : '';
+      add(`${name}${detached}`, async () => {
+        if (!(await removeWorktree(repo, worktree.path))) {
+          await git(repo.root, ['worktree', 'remove', worktree.path]);
+        }
+        return undefined;
+      });
+    }
+    for (const [branch, sha] of refs.local) {
+      if (localIssue(branch) !== issue) {
+        continue;
+      }
+      const holder = (await holders(worktrees, branch)).find((worktree) => worktree !== removable);
+      if (holder !== undefined) {
+        keep(`local branch ${branch}: it is checked out in ${holder.path}`);
+        continue;
+      }
+      add(`local branch ${branch}${await notLanded(sha)}`, () => deleteLocal(repo, branch, sha));
+    }
+    const sha = refs.remote.get(String(issue));
+    if (sha !== undefined) {
+      add(`remote branch ${issue} on ${remote}${await notLanded(sha)}`, () =>
+        deleteRemote(repo, remote, String(issue), sha),
+      );
+    }
+  }
+  return found;
+}
+
+async function holders(worktrees: ListedWorktree[], branch: string): Promise<ListedWorktree[]> {
+  const held = await Promise.all(
+    worktrees.map(
+      async (worktree) =>
+        worktree.branch === branch || (await unfinishedBranches(worktree)).includes(branch),
+    ),
+  );
+  return worktrees.filter((_worktree, index) => held[index]);
+}
+
+async function unfinishedBranches(worktree: ListedWorktree): Promise<string[]> {
+  if (worktree.branch !== undefined || !existsSync(worktree.path)) {
+    return [];
+  }
+  const paths = lines(
+    await git(worktree.path, [
+      'rev-parse',
+      '--git-path',
+      'rebase-merge/head-name',
+      '--git-path',
+      'rebase-apply/head-name',
+      '--git-path',
+      'BISECT_START',
+    ]),
+  );
+  const names = await Promise.all(
+    paths.map((path) => unlessMissing(() => readFile(resolve(worktree.path, path), 'utf8'))),
+  );
+  return names.flatMap((name) => (name ? [name.trim().replace(/^refs\/heads\//, '')] : []));
+}
+
+async function deleteLocal(repo: Repo, branch: string, sha: string): Promise<string | undefined> {
+  const [holder] = await holders(await listWorktrees(repo), branch);
+  if (holder !== undefined) {
+    return `it is checked out in ${holder.path}`;
+  }
+  const ref = `refs/heads/${branch}`;
+  if ((await git(repo.root, ['for-each-ref', '--format=%(objectname)', ref])) !== sha) {
+    return 'it moved after it was listed';
+  }
+  await git(repo.root, ['branch', '-D', branch]);
+  return undefined;
+}
+
+async function deleteRemote(
+  repo: Repo,
+  remote: string,
+  branch: string,
+  sha: string,
+): Promise<string | undefined> {
+  const failure = await remoteDeleteFailure(repo, remote, branch, sha);
+  if (failure === undefined) {
+    return undefined;
+  }
+  if ((await readRefs(repo, remote)).remote.get(branch) !== sha) {
+    return 'it moved after it was listed';
+  }
+  throw new Error(failure);
+}

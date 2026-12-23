@@ -37,7 +37,7 @@ export function huntPath(repo: Repo): string {
   return join(repo.root, WORKTREE_DIR, 'next-issue-hunt');
 }
 
-function worktreePath(repo: Repo, issue: number): string {
+export function worktreePath(repo: Repo, issue: number): string {
   return join(repo.root, WORKTREE_DIR, `next-issue-${issue}`);
 }
 
@@ -258,7 +258,7 @@ async function isHunt(repo: Repo, path: string): Promise<boolean> {
   return samePath(path, huntPath(repo));
 }
 
-async function samePath(first: string, second: string): Promise<boolean> {
+export async function samePath(first: string, second: string): Promise<boolean> {
   const real = (target: string) => realpath(target).catch(() => target);
   return (await real(first)) === (await real(second));
 }
@@ -272,6 +272,21 @@ async function holder(
   const lines = blocks[index];
   const path = lines === undefined ? undefined : worktreeLine(lines);
   return path === undefined ? undefined : { path, main: index === 0 };
+}
+
+export type ListedWorktree = { path: string; main: boolean; head: string; branch?: string };
+
+export async function listWorktrees(repo: Repo): Promise<ListedWorktree[]> {
+  return (await worktreeBlocks(repo)).flatMap((lines, index) => {
+    const path = worktreeLine(lines);
+    if (path === undefined) {
+      return [];
+    }
+    const value = (prefix: string) =>
+      lines.find((line) => line.startsWith(prefix))?.slice(prefix.length);
+    const branch = value('branch refs/heads/');
+    return [{ path, main: index === 0, head: value('HEAD ') ?? '', branch }];
+  });
 }
 
 async function worktreeBlocks(repo: Repo): Promise<string[][]> {

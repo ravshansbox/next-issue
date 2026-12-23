@@ -167,6 +167,8 @@ const GHOST = 'ghost';
 
 const ISSUE_GONE = /Could not resolve to an Issue/;
 
+export const NO_ISSUE = /Could not resolve to an issue or pull request/;
+
 type Login = { login: string } | null;
 
 async function editorsJson(repo: Repo, issue: number): Promise<string> {

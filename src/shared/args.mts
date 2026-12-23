@@ -12,6 +12,7 @@ type Command =
   | 'start'
   | 'init'
   | 'uninstall'
+  | 'clean'
   | 'serve'
   | 'stop'
   | 'status'
@@ -32,6 +33,7 @@ export type Args = {
   version: boolean;
   watch: boolean;
   hunt: boolean;
+  yes?: boolean;
   cli?: Cli;
   huntSeverity?: HuntSeverity;
   on?: boolean;
@@ -58,6 +60,7 @@ const COMMANDS: Command[] = [
   'start',
   'init',
   'uninstall',
+  'clean',
   'serve',
   'stop',
   'status',
@@ -97,6 +100,8 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
                     switch hunting of the going run; on also turns watching on; --severity changes the hunt severity of the run
   init              set up the repository: write ${CONFIG_FILE}, add .next-issue/, .worktrees/ and the next-issue skill folders to info/exclude and install the skills
   uninstall         remove repository setup and ask before deleting ${CONFIG_FILE}
+  clean             list the leftovers of closed issues, ask once and delete them
+    --yes           delete without asking
   stop              stop the going run after its current issues
   status            show the going run, its worker, the issues that wait for a person and its running issues
   logs              show the latest run log and follow it
@@ -130,6 +135,9 @@ export function parseArgs(argv: string[]): Args {
     throw new Error(
       `\`${command.join(' ')}\` does not take \`--severity\`: it belongs to \`hunt on\``,
     );
+  }
+  if (args.yes === true && args.command !== undefined && args.command !== 'clean') {
+    throw new Error(`\`${args.command}\` does not take \`--yes\`: it belongs to \`clean\``);
   }
   if (args.command !== undefined && args.command !== 'set' && changeFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${changeFlag}\`: it belongs to \`set\``);
@@ -232,6 +240,8 @@ function readArgs(passed: string[]): {
       changes.push({ kind: LIST_FLAGS.get(arg)!, value: argv[index]! });
     } else if (SWITCHES.has(arg)) {
       args[SWITCHES.get(arg)!] = true;
+    } else if (arg === '--yes') {
+      args.yes = true;
     } else if (arg === '--cli') {
       runFlag ??= arg;
       index += 1;
@@ -282,6 +292,9 @@ function readStartArgs(argv: string[]): { args: Args; given: RunFlags } {
   }
   if (changeFlag !== undefined) {
     throw new Error(`\`start\` does not take \`${changeFlag}\``);
+  }
+  if (args.yes === true) {
+    throw new Error('`start` does not take `--yes`: it belongs to `clean`');
   }
   if (args.severity !== undefined) {
     throw new Error('`start` does not take `--severity`: it belongs to `hunt on`');

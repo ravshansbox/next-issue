@@ -1,46 +1,21 @@
 import { lstat, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { CONFIG_FILE } from '../shared/config-fields.mts';
 import { unlessMissing } from '../shared/files.mts';
-import { lockHolder } from '../shared/lock.mts';
-import { findWorker } from '../shared/worker-client.mts';
-import { workerPaths } from '../shared/worker-paths.mts';
+import { confirm } from './confirm.mts';
+import { currentRun } from './current-run.mts';
 import { removeExclusions } from './ignore.mts';
 import { uninstallSkills } from './skills.mts';
 
 async function refuseRun(root: string): Promise<void> {
-  const { lockPath, socketPath } = workerPaths(root);
-  const worker = (await unlessMissing(() => lstat(socketPath))) && (await findWorker(root));
-  if (worker === undefined) {
-    if ((await lockHolder(lockPath)) !== undefined) {
-      throw new Error(
-        'cannot uninstall: the worker holds the repository lock but is not answering',
-      );
-    }
-    return;
-  }
-  const status = worker.runs[root]?.status;
-  worker.close();
+  const status = (await currentRun(root, 'uninstall'))?.status;
   if (status === 'running' || status === 'stopping') {
     throw new Error(`cannot uninstall: the run is ${status}; stop it and wait for it to end`);
   }
 }
 
 async function confirmConfigRemoval(): Promise<boolean> {
-  if (process.stdin.isTTY !== true) {
-    return false;
-  }
-  const prompt = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    const lines = prompt[Symbol.asyncIterator]();
-    prompt.setPrompt(`Delete ${CONFIG_FILE}? (y/N) `);
-    prompt.prompt();
-    const answer = await lines.next();
-    return answer.done !== true && ['y', 'yes'].includes(answer.value.trim().toLowerCase());
-  } finally {
-    prompt.close();
-  }
+  return process.stdin.isTTY === true && (await confirm(`Delete ${CONFIG_FILE}?`));
 }
 
 async function configRemoval(path: string): Promise<string | undefined> {

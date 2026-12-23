@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseArgs, USAGE } from '../src/shared/args.mts';
+import { parseArgs, USAGE, parseStartArgs } from '../src/shared/args.mts';
 
 test('a user who runs start with no flags gets a run that watches and does not hunt', () => {
   const args = parseArgs(['start']);
@@ -278,6 +278,17 @@ test('a user who runs hunt on --severity high, medium or low gets that severity,
     expect(args.severity).toBe(severity);
   }
   expect(parseArgs(['hunt', 'on']).severity).toBe(undefined);
+});
+
+test('a user who passes --yes to a command other than clean gets an error that says it belongs to clean', () => {
+  for (const command of ['start', 'init', 'uninstall', 'stop']) {
+    expect(() => parseArgs([command, '--yes'])).toThrow(
+      new RegExp(`^\`${command}\` does not take \`--yes\`: it belongs to \`clean\`$`),
+    );
+  }
+  expect(() => parseStartArgs(['--yes'])).toThrow(
+    /^`start` does not take `--yes`: it belongs to `clean`$/,
+  );
 });
 
 test('a user who passes --severity with no value or another value gets an error that names the flag and says it takes high, medium or low', () => {

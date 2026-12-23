@@ -1,0 +1,450 @@
+import { spawn } from 'node:child_process';
+import { access, appendFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, type TestContext, test } from 'vitest';
+import { newState, STATE_DIR, writeState } from '../src/shared/state.mts';
+import { packageVersion } from '../src/shared/version.mts';
+import { workerPaths } from '../src/shared/worker-paths.mts';
+import { startWorker } from '../src/worker/serve.mts';
+import { git } from './clones.mts';
+import { installGh } from './fake-gh.mts';
+import { repository, serveBase, until } from './helpers.mts';
+import { tempDir } from './temp-dir.mts';
+import { connect, fakeRuns } from './worker-harness.mts';
+
+const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
+const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
+const DENIED = 'HTTP 403: Resource not accessible by integration';
+
+process.env.HOME = await tempDir();
+
+type Issues = Record<number, 'OPEN' | 'CLOSED' | 'UNREADABLE'>;
+
+async function fakeIssues(t: TestContext, issues: Issues): Promise<void> {
+  const dir = await tempDir();
+  const script = join(dir, 'gh.cjs');
+  await writeFile(
+    script,
+    `const issues = ${JSON.stringify(issues)};
+const args = process.argv.slice(2);
+const value = (name) => args[args.indexOf(name) + 1];
+const fail = (text) => {
+  process.stderr.write(text + '\\n');
+  process.exit(1);
+};
+const json = (number) => ({
+  number: Number(number),
+  title: 'Issue ' + number,
+  body: '',
+  createdAt: '2026-01-01T00:00:00Z',
+  labels: [],
+  state: issues[number],
+});
+if (args[0] === 'repo' && args[1] === 'view') {
+  console.log(JSON.stringify({ defaultBranchRef: { name: 'main' } }));
+} else if (args[0] === 'issue' && args[1] === 'view') {
+  const number = args[2];
+  if (issues[number] === undefined) fail('Could not resolve to an issue or pull request');
+  if (issues[number] === 'UNREADABLE') fail('${DENIED}');
+  console.log(JSON.stringify(json(number)));
+} else if (args[0] === 'issue' && args[1] === 'list') {
+  const wanted = args.includes('--state') ? value('--state').toUpperCase() : 'OPEN';
+  const found = Object.keys(issues).filter(
+    (number) => issues[number] !== 'UNREADABLE' && (wanted === 'ALL' || issues[number] === wanted),
+  );
+  console.log(JSON.stringify(found.map(json)));
+} else {
+  fail('unexpected: ' + args.join(' '));
+}
+`,
+  );
+  await installGh(t, dir, `exec "${process.execPath}" "${script}" "$@"\n`);
+}
+
+type Clone = { root: string; served: string };
+
+async function clone(t: TestContext, issues: Issues): Promise<Clone> {
+  await fakeIssues(t, issues);
+  const served = await tempDir();
+  await git(served, 'init', '-q', '-b', 'main');
+  await git(served, 'commit', '-q', '--allow-empty', '-m', 'base');
+  const root = await repository();
+  await git(root, 'remote', 'add', 'origin', 'git@github.com:acme/clean.git');
+  await serveBase(root, served);
+  await appendFile(
+    join(root, '.git/info/exclude'),
+    [
+      '.next-issue/',
+      '.worktrees/',
+      '.claude/skills/create-issue/',
+      '.claude/skills/answer-hand-over/',
+      '.agents/skills/create-issue/',
+      '.agents/skills/answer-hand-over/',
+      '',
+    ].join('\n'),
+  );
+  await git(root, 'config', 'user.name', 't');
+  await git(root, 'config', 'user.email', 't@t');
+  await git(root, 'fetch', '-q', 'origin');
+  await git(root, 'checkout', '-q', '-B', 'main', 'origin/main');
+  return { root, served };
+}
+
+function newCommit(cwd: string, message: string): Promise<string> {
+  return git(cwd, 'commit-tree', '-p', 'main', '-m', message, 'main^{tree}');
+}
+
+async function branch(cwd: string, name: string, commit = 'main'): Promise<void> {
+  await git(cwd, 'update-ref', `refs/heads/${name}`, commit);
+}
+
+async function branches(cwd: string): Promise<string[]> {
+  return (await git(cwd, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).split('\n');
+}
+
+async function saveState(root: string, issue: number): Promise<void> {
+  await writeState({ owner: 'acme', name: 'clean', root }, newState(issue, String(issue)));
+}
+
+function stateFile(root: string, issue: number): string {
+  return join(root, STATE_DIR, `${issue}.json`);
+}
+
+async function issueWorktree(root: string, issue: number): Promise<string> {
+  const path = join(root, '.worktrees', `next-issue-${issue}`);
+  await git(root, 'worktree', 'add', '-q', '-B', String(issue), path, 'main');
+  return path;
+}
+
+function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function leftovers({ root }: Clone, issue: number) {
+  const commit = await newCommit(root, `work on ${issue}`);
+  await saveState(root, issue);
+  const worktree = await issueWorktree(root, issue);
+  await git(worktree, 'reset', '-q', '--hard', commit);
+  await branch(root, `${issue}-dispute-1`);
+  await branch(root, `${issue}-detached-abcdef0`);
+  await git(root, 'push', '-q', 'origin', `${issue}:${issue}`);
+  return { commit, worktree };
+}
+
+async function expectLeftovers({ root, served }: Clone, issue: number): Promise<void> {
+  expect(await exists(stateFile(root, issue))).toBe(true);
+  expect(await exists(join(root, '.worktrees', `next-issue-${issue}`))).toBe(true);
+  expect(await branches(root)).toStrictEqual(
+    expect.arrayContaining([`${issue}`, `${issue}-dispute-1`, `${issue}-detached-abcdef0`]),
+  );
+  expect(await branches(served)).toContain(`${issue}`);
+}
+
+async function expectRemoved({ root, served }: Clone, issue: number): Promise<void> {
+  expect(await exists(stateFile(root, issue))).toBe(false);
+  expect(await exists(join(root, '.worktrees', `next-issue-${issue}`))).toBe(false);
+  expect((await branches(root)).filter((name) => name.startsWith(`${issue}`))).toStrictEqual([]);
+  expect(await branches(served)).not.toContain(`${issue}`);
+}
+
+function clean(t: TestContext, root: string, flags: string[] = [], terminal = false) {
+  const child = spawn(
+    process.execPath,
+    [...(terminal ? [TERMINAL_STDIN] : []), CLI, 'clean', ...flags],
+    { cwd: root, env: process.env },
+  );
+  t.onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  child.stdin.on('error', () => undefined);
+  if (!terminal) {
+    child.stdin.end();
+  }
+  let code: number | null | undefined;
+  const exited = new Promise<number | null>((resolve) =>
+    child.on('close', (exitCode) => {
+      code = exitCode;
+      resolve(exitCode);
+    }),
+  );
+  return {
+    output: () => output,
+    exited,
+    asked: () =>
+      until(() => output.includes('?') || code !== undefined, 'the question').then(() =>
+        expect(output).toContain('?'),
+      ),
+    answer: (text: string) => child.stdin.end(text),
+  };
+}
+
+function lines(text: string, pattern: RegExp): string {
+  return text
+    .split('\n')
+    .filter((line) => pattern.test(line))
+    .join('\n');
+}
+
+test('a user who answers yes to clean sees every leftover of a closed issue listed, is asked once and gets all of them deleted', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { commit } = await leftovers(target, 1007);
+
+  const run = clean(t, target.root, [], true);
+  await run.asked();
+  await expectLeftovers(target, 1007);
+  const listed = run.output();
+  expect(listed).toContain('1007.json');
+  expect(listed).toContain('.worktrees/next-issue-1007');
+  expect(listed).toContain('1007-dispute-1');
+  expect(listed).toContain('1007-detached-abcdef0');
+  expect(lines(listed, /\b1007\b/)).toMatch(/origin|remote/i);
+  expect(lines(listed, /not landed/)).toContain(commit.slice(0, 7));
+  expect(lines(listed, /1007-dispute-1/)).not.toContain('not landed');
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(run.output().match(/\?/g)).toHaveLength(1);
+  await expectRemoved(target, 1007);
+});
+
+test('a user who answers anything but yes to clean keeps every listed leftover', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  await leftovers(target, 1007);
+
+  for (const answer of ['n\n', '\n', '']) {
+    const run = clean(t, target.root, [], true);
+    await run.asked();
+    run.answer(answer);
+    await run.exited;
+    await expectLeftovers(target, 1007);
+  }
+});
+
+test('a user who runs clean --yes sees the list and gets it deleted without a question', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  await leftovers(target, 1007);
+
+  const run = clean(t, target.root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(run.output()).toContain('1007-dispute-1');
+  expect(run.output()).not.toContain('?');
+  await expectRemoved(target, 1007);
+});
+
+test('a user who runs clean without --yes and without a terminal keeps every leftover and is told to use --yes', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  await leftovers(target, 1007);
+
+  const run = clean(t, target.root);
+  await run.exited;
+
+  expect(run.output()).toContain('--yes');
+  await expectLeftovers(target, 1007);
+});
+
+test('a user who runs clean with leftovers of open issues only is told there is nothing to clean, is asked nothing and keeps them', async (t) => {
+  const target = await clone(t, { 1008: 'OPEN' });
+  await leftovers(target, 1008);
+
+  const run = clean(t, target.root, [], true);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(run.output()).toMatch(/nothing|no leftovers/i);
+  expect(run.output()).not.toContain('?');
+  await expectLeftovers(target, 1008);
+});
+
+test('a user who runs clean --yes gets the state file of a closed issue deleted when it is the only leftover', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  await saveState(target.root, 1007);
+
+  const run = clean(t, target.root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(run.output()).toContain('1007.json');
+  expect(await exists(stateFile(target.root, 1007))).toBe(false);
+});
+
+test('a user who runs clean --yes keeps the leftovers of open issues and branches that belong to no closed issue', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1008: 'OPEN' });
+  await leftovers(target, 1007);
+  await leftovers(target, 1008);
+  await branch(target.root, 'release');
+  await branch(target.root, '4242');
+
+  const run = clean(t, target.root, ['--yes']);
+  await run.exited;
+
+  await expectRemoved(target, 1007);
+  await expectLeftovers(target, 1008);
+  expect(await branches(target.root)).toStrictEqual(expect.arrayContaining(['release', '4242']));
+});
+
+test('a user who runs clean --yes during a run keeps the leftovers of a closed issue that the run is working on', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED' });
+  await leftovers(target, 1007);
+  await leftovers(target, 1009);
+  const fake = fakeRuns();
+  const { logPath: _logPath, ...paths } = workerPaths(target.root);
+  const worker = (await startWorker({
+    root: target.root,
+    ...paths,
+    version: await packageVersion(),
+    runRepo: fake.runRepo,
+  }))!;
+  t.onTestFinished(async () => {
+    await worker.close();
+  });
+  const client = await connect(t, paths.socketPath);
+  client.send({ type: 'start', root: target.root });
+  await client.next(
+    (value) => value.type === 'runs' && value.runs[target.root]?.status === 'running',
+  );
+  fake.controls().onEvent!({ kind: 'issue.start', issue: 1007 });
+  await client.next(
+    (value) => value.type === 'runs' && value.runs[target.root]?.issues.length === 1,
+  );
+
+  const run = clean(t, target.root, ['--yes']);
+  await run.exited;
+
+  await expectLeftovers(target, 1007);
+  await expectRemoved(target, 1009);
+});
+
+test('a user who runs clean --yes keeps a dirty worktree with its branch and branches checked out elsewhere and is told why', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED', 1010: 'CLOSED' });
+  const { root } = target;
+  const dirty = await issueWorktree(root, 1007);
+  await writeFile(join(dirty, 'unsaved.txt'), 'mine\n');
+  await git(root, 'worktree', 'add', '-q', '-b', '1009', join(root, '.worktrees', 'mine'), 'main');
+  await git(root, 'checkout', '-q', '-b', '1010');
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await exists(join(dirty, 'unsaved.txt'))).toBe(true);
+  expect(await exists(join(root, '.worktrees', 'mine'))).toBe(true);
+  expect(await branches(root)).toStrictEqual(expect.arrayContaining(['1007', '1009', '1010']));
+  expect(run.output()).toMatch(/uncommitted/i);
+  expect(run.output()).toMatch(/checked out/i);
+  for (const name of [/next-issue-1007/, /\b1009\b/, /\b1010\b/]) {
+    expect(run.output()).toMatch(name);
+  }
+});
+
+test('a user whose local and remote branches move after clean listed them keeps both and is told that they moved', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root, served } = target;
+  await branch(root, '1007');
+  await git(root, 'push', '-q', 'origin', '1007:1007');
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  const local = await newCommit(root, 'local move');
+  await branch(root, '1007', local);
+  const remote = await newCommit(served, 'remote move');
+  await branch(served, '1007', remote);
+  run.answer('y\n');
+
+  await run.exited;
+  expect(await git(root, 'rev-parse', 'refs/heads/1007')).toBe(local);
+  expect(await git(served, 'rev-parse', 'refs/heads/1007')).toBe(remote);
+  expect(run.output()).toMatch(/moved/i);
+});
+
+test('a user who runs clean --yes keeps everything of an issue whose state GitHub refuses to give and sees the error', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1008: 'UNREADABLE' });
+  await leftovers(target, 1007);
+  await leftovers(target, 1008);
+
+  const run = clean(t, target.root, ['--yes']);
+  await run.exited;
+
+  expect(run.output()).toContain(DENIED);
+  await expectLeftovers(target, 1008);
+  await expectRemoved(target, 1007);
+});
+
+test('a user whose remote refuses to delete a branch sees clean fail with the reason from git', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root, served } = target;
+  await branch(root, '1007');
+  await git(root, 'push', '-q', 'origin', '1007:1007');
+  await writeFile(
+    join(served, '.git/hooks/pre-receive'),
+    '#!/bin/sh\necho "deletes are refused here" >&2\nexit 1\n',
+    { mode: 0o755 },
+  );
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(1);
+  expect(run.output()).toContain('deletes are refused here');
+  expect(await branches(served)).toContain('1007');
+});
+
+test('a user who runs clean --yes gets the upstream settings of a deleted branch removed with it', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  await git(root, 'branch', '-q', '--track', '1007', 'origin/main');
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await git(root, 'config', '--list')).not.toContain('branch.1007.');
+});
+
+test('a user who runs clean --yes keeps a branch that a worktree is rebasing and is told why', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const worktree = await issueWorktree(root, 1007);
+  await writeFile(join(worktree, 'file.txt'), 'issue\n');
+  await git(worktree, 'add', 'file.txt');
+  await git(worktree, 'commit', '-q', '-m', 'issue');
+  await git(root, 'checkout', '-q', '-b', 'other');
+  await writeFile(join(root, 'file.txt'), 'other\n');
+  await git(root, 'add', 'file.txt');
+  await git(root, 'commit', '-q', '-m', 'other');
+  await expect(git(worktree, 'rebase', 'other')).rejects.toThrow();
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await branches(root)).toContain('1007');
+  expect(lines(run.output(), /local branch 1007/)).toMatch(/kept .*checked out/);
+});
+
+test('a user whose worktree git cannot remove sees clean fail with the reason from git', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const worktree = await issueWorktree(root, 1007);
+  await git(root, 'worktree', 'lock', '--reason', 'kept on purpose', worktree);
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(1);
+  expect(run.output()).toContain('kept on purpose');
+  expect(await exists(worktree)).toBe(true);
+});
+
+test('a user who runs --help sees the clean command and its --yes option', async (t) => {
+  const child = spawn(process.execPath, [CLI, '--help']);
+  t.onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  await new Promise((resolve) => child.on('close', resolve));
+
+  expect(output).toMatch(/^ {2}clean\b/m);
+  expect(output).toContain('--yes');
+});

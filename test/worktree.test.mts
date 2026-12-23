@@ -2,8 +2,14 @@ import { existsSync } from 'node:fs';
 import { appendFile, chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { branchName, deleteBranch, isDirty, revision } from '../src/shared/git.mts';
-import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
+import {
+  branchName,
+  deleteBranch,
+  isDirty,
+  revision,
+  deleteRemoteBranch,
+} from '../src/shared/git.mts';
+import { pushBranch } from '../src/worker/git-land.mts';
 import { startMerge } from '../src/worker/git-merge.mts';
 import { huntWorktree } from '../src/worker/hunt.mts';
 import {

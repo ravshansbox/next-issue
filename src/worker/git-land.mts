@@ -9,7 +9,6 @@ import {
   isOnBase,
   oneFetchAtATime,
   remoteRef,
-  type Repo,
   revision,
   succeeds,
 } from '../shared/git.mts';
@@ -75,22 +74,6 @@ export async function pushBranch(
     run('git', ['push', '--no-verify', '--no-follow-tags', lease, remote, `HEAD:${ref}`], { cwd }),
   );
   return succeeded(result) ? { pushed: true } : { pushed: false, error: result.stderr };
-}
-
-export async function deleteRemoteBranch(
-  repo: Repo,
-  remote: string,
-  branch: string,
-  expected: string,
-): Promise<boolean> {
-  const ref = `refs/heads/${branch}`;
-  const lease = `--force-with-lease=${ref}:${expected}`;
-  const result = await oneFetchAtATime(() =>
-    run('git', ['push', '--no-verify', '--no-follow-tags', lease, remote, '--delete', ref], {
-      cwd: repo.root,
-    }),
-  );
-  return succeeded(result);
 }
 
 export async function baseMoved(cwd: string, base: string, remote: string): Promise<boolean> {

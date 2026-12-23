@@ -1,6 +1,7 @@
 import { expect, type TestContext, test } from 'vitest';
+import { deleteRemoteBranch } from '../src/shared/git.mts';
 import type { AgentRequest } from '../src/worker/agents.mts';
-import { deleteRemoteBranch, pushBranch } from '../src/worker/git-land.mts';
+import { pushBranch } from '../src/worker/git-land.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { clones, commit, git } from './clones.mts';
 import { changes, type Harness, harness, type Plan } from './harness.mts';

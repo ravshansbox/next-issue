@@ -24,6 +24,7 @@ import { runGoing, statusInWorker, stopInWorker, switchInWorker } from './cli/sw
 import { askInit } from './cli/init-questions.mts';
 import { installSkills, refreshSkills, untrackSkills } from './cli/skills.mts';
 import { uninstall } from './cli/uninstall.mts';
+import { clean } from './cli/clean.mts';
 import { contextText } from './cli/context.mts';
 import { createIssueText } from './cli/create-issue.mts';
 import { handOverText } from './cli/hand-over.mts';
@@ -107,6 +108,11 @@ async function main(): Promise<number> {
   await excludeStateDirectories(root, process.stderr);
   if (args.command === 'start') {
     await detectRepo(root, remote);
+  }
+  if (args.command === 'clean') {
+    return clean(await detectRepo(root, remote), remote, args.yes === true, (note) =>
+      write(process.stdout, `${note}\n`),
+    );
   }
   if (args.command === 'serve') {
     return serve(root, undefined, undefined, {

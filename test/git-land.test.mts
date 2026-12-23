@@ -6,7 +6,6 @@ import { HookError } from '../src/shared/git-commit.mts';
 import {
   baseMoved,
   BranchConflict,
-  deleteRemoteBranch,
   pushBranch,
   pushToBase,
   reapplyRevert,
@@ -15,7 +14,7 @@ import {
   squashOnto,
 } from '../src/worker/git-land.mts';
 import { commitMerge, startMerge } from '../src/worker/git-merge.mts';
-import { isLanded, isOnBase, type Repo } from '../src/shared/git.mts';
+import { isLanded, isOnBase, type Repo, deleteRemoteBranch } from '../src/shared/git.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { tempDir } from './temp-dir.mts';
