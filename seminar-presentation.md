@@ -1,12 +1,12 @@
 # 01 — How to Build Your Own AI Coding Harness
 
-**How do you get from a GitHub issue to a change on `main`?**
+You give a GitHub issue to a coding agent. A few minutes later, it says, “Done.”
 
-Issue: Reject empty input. Keep accepting zero.
+**What happens next?**
 
-Agent: “Fixed. All tests pass.”
+Who reviews the change, verifies the fix, handles failing CI and decides when to merge?
 
-**What would you check before merging?**
+Who picks up the next issue?
 
 ---
 
@@ -28,10 +28,10 @@ cf858da ── e6d7c50 ── e48b6c7
 
 **A proposed change we can check.**
 
-| Input | Expected result |
-| ----- | --------------- |
-| `""`  | Reject          |
-| `"0"` | Accept as zero  |
+Before assigning the issue, agree on two checks:
+
+- What should change?
+- What must keep working?
 
 Keep the starting revision, the proposed change and the check result together.
 
@@ -74,7 +74,7 @@ QA → Implement → Review → Check → Push → Watch CI
 | Headless CLI | Reuse of an installed agent        | Timeouts, child processes and output |
 
 ```sh
-claude -p "Explain why the CLI parser test fails"
+claude -p "Review the current diff and identify any tests it removes"
 ```
 
 ---
@@ -123,29 +123,23 @@ if check.passed:
 
 # 08 — The agent says it’s fixed
 
-**Task:** Reject empty input. Keep accepting zero.
+The agent says, “Done.” CI is green.
 
-The agent adds a passing test for empty input. It also changes an existing test:
+- A new test covers the requested change.
+- The diff removes a test for behaviour the issue says to preserve.
 
-```diff
-- assert.equal(parse("0"), 0)
-+ assert.equal(parse("1"), 1)
-```
-
-**All tests pass. Would you send this for review?**
+**Would you merge it? What would you check first?**
 
 ---
 
 # 09 — Did the task succeed?
 
-The agent’s parser returns `value || null`. What happens when `value` is zero?
+**Run the checks chosen before assigning the issue.**
 
-**Demo · Independent checks chosen before the edit**
-
-| Input | Expected | Actual   |
-| ----- | -------- | -------- |
-| `""`  | Error    | Error ✓  |
-| `"0"` | `0`      | `null` ✗ |
+| Requirement                  | Before | After |
+| ---------------------------- | ------ | ----- |
+| Deliver the requested change | Fail   | Pass  |
+| Preserve existing behaviour  | Pass   | Fail  |
 
 **Block the change. The new test passed, but an existing behaviour broke.**
 
@@ -172,9 +166,9 @@ Who can submit tasks? Who can change the checks? Who can publish?
 
 # 11 — Can I go to sleep now?
 
-**Concurrency (default)** · One agent can work on another ticket while CI runs.
+**Concurrency (default)** · One agent can work on another issue while CI runs.
 
-**Parallelism (opt-in)** · Set `concurrency` above 1 to run agents on several tickets at once.
+**Parallelism (opt-in)** · Set `concurrency` above 1 to run agents on several issues at once.
 
 **15 December · UTC** — #837 started at 07:13:41. #840 landed at 07:15:36 and passed CI at 07:19:04.
 
@@ -216,7 +210,7 @@ When the worker needs a decision, it should explain the trade-off.
  Task worktree
 ```
 
-**Remember zero?** QA writes the regression test before implementation. By default, the roles share one coding agent.
+**Remember the missing test?** QA prepares the checks before implementation. By default, the roles share one coding agent.
 
 **Opt-in** · Choose different models or coding agents for individual roles.
 
@@ -403,8 +397,6 @@ git merge-base --is-ancestor e6d7c50 FETCH_HEAD
 3. Bound the run. Test a copy of the snapshot and review its diff and new files.
 4. Keep the merge decision with a person.
 5. Interrupt the run. What evidence survives?
-
-[Run the parser demo · Node.js, no API key](seminar-talk.md#parser-demo)
 
 **Start with a project you trust. A worktree is not a sandbox.**
 

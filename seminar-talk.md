@@ -2,17 +2,15 @@
 
 ## 01 — How to Build Your Own AI Coding Harness
 
-How do you get from a GitHub issue to a change on `main` without sitting at the keyboard for every step?
+You have a GitHub issue. You give it to a coding agent. A few minutes later, it says, “Done.”
 
-Take a parser bug. The issue says, “Reject empty input, but keep accepting zero.” You give it to your usual coding agent. A few minutes later it says, “Fixed. All tests pass.”
+What happens next?
 
-What would you check before you merged it?
-
-I’d look at the diff. I’d try both inputs. And if the agent had removed the test for zero, I’d send the change back. We’ve just sketched the first three jobs for our harness.
+Who reviews the changes? Who checks that the issue is actually resolved? Who handles failing CI? Who decides when to merge? And who picks up the next issue?
 
 We’ll use an existing coding agent. The part we’ll design is the orchestrator: the program that assigns work, checks the result and decides whether to continue, try again or ask a person.
 
-We’ll try those checks on the parser, then follow a real issue through next-issue, an orchestrator that pushes directly to `main`. If your team uses pull requests, the same question comes up before you merge: what evidence is enough?
+We’ll follow a real issue through next-issue, an orchestrator that pushes directly to `main`. If your team uses pull requests, you’ll face the same decision before merging: what evidence is enough?
 
 ## 02 — What counts as a finished issue?
 
@@ -26,11 +24,11 @@ So let’s work backwards. If we want to know which change passed, what do we ne
 
 ## 03 — What should the agent hand back?
 
-Suppose the agent tells us it ran the parser tests. Then it tidies up the code and exits. Which version did it test?
+Suppose the agent tells us it ran the tests. Then it tidies up the code and exits. Which version did it test?
 
 We could ask the agent to explain. Or we could save the final version and run our own check against it.
 
-For the parser, we already know the two inputs and the results we expect. The agent can choose how to fix the bug. We choose the examples before it starts, then run them against the change we’re considering.
+Before we assign the issue, we agree on two things: what should change and what must keep working. The agent chooses how to solve the issue. We use those two requirements to check its work.
 
 Keep the starting revision, the proposed change and the check result together. Now a reviewer can see what changed and which version passed. If the agent makes another edit, we need a new result.
 
@@ -82,7 +80,7 @@ For a bug fix, I first record the starting commit. I run my check on a disposabl
 
 I start the agent with a thirty-minute timeout. If it stops before it finishes, I show the reason and the partial changes. Then I stop. A passing test on half a solution could give me the wrong idea.
 
-When the agent finishes, I save a snapshot including new files. I give the check ten minutes to run on a disposable copy. Even if the check rewrites files, the reviewer sees exactly what went into the check. A timeout means we don’t have a passing result. I choose the check before I start. For a parser bug, that might be a test with the exact input from the issue.
+When the agent finishes, I save a snapshot including new files. I give the check ten minutes to run on a disposable copy. Even if the check rewrites files, the reviewer sees exactly what went into the check. A timeout means we don’t have a passing result. I choose the check before I start.
 
 The function called `all_changes` is doing more than `git diff`. I want the diff against the starting commit, including any commits the agent made, plus staged and unstaged edits. I also need to collect untracked files separately. Otherwise the regression test might be missing from the review.
 
@@ -96,17 +94,19 @@ In next-issue, the agent can report that the work is already done. A reviewer ca
 
 ## 08 — The agent says it’s fixed
 
-Imagine a parser that treats an empty string as zero. We want it to reject empty input. The string “0” is still valid. Before the agent starts, I write down both examples.
+Back to our issue. The agent says, “Done.” CI is green. A new test covers the requested change.
 
-The agent adds a test for empty input. It passes. So does the rest of the suite. But look at this diff. What did we stop testing?
+Then you open the diff. The agent also removed a test for behaviour the issue explicitly says to preserve.
+
+Would you merge it? What would you ask the worker to check first?
 
 ## 09 — Did the task succeed?
 
-The demo replays a fixed edit. The original parser fails the empty input check and passes zero. The edited parser reverses those results. In this example the parser returns `value || null`. Zero is falsy, so the caller gets `null`. One works perfectly. That’s why changing a single digit in the test mattered.
+Run both checks we chose before assigning the issue. The requested change works. The behaviour we wanted to preserve now fails. Send the change back with the failing check and its output.
 
 The agent finished. The task failed. A green suite tells us which tests passed, not which requirements disappeared from the suite.
 
-The demo runs in memory. In a real worktree, I’d run `git diff "$base" --` against the saved starting commit. That shows the replaced assertion. `git ls-files --others --exclude-standard` also lists the new test if it’s still untracked. I want to read both.
+I’d run `git diff "$base" --` against the saved starting commit. That shows the removed test. `git ls-files --others --exclude-standard` also lists the new test if it’s still untracked. I want to read both.
 
 Keeping my check outside the edited files makes accidental changes less likely. What stops the agent from changing it deliberately?
 
@@ -130,11 +130,11 @@ My worker doesn’t enforce the boundary in this diagram. Agents can run shell c
 
 So far we’ve run one task while watching. What would it take to trust the worker while we’re away?
 
-Remember the ten issues? While GitHub runs CI for one ticket, the agent can review another. That’s concurrency. It works by default because waiting for CI frees the single agent slot.
+Suppose there are ten issues in the queue. While GitHub runs CI for one issue, the agent can review another. That’s concurrency. It works by default because waiting for CI frees the single agent slot.
 
 Look at the order on the slide. The worker started #837 while #840 was still going through local checks. It didn’t wait for #840 to land or for CI to finish. That’s the benefit of freeing the agent slot after review.
 
-Parallelism is opt-in. With `concurrency` set to 2, agents can implement two tickets at once. The worker still lands changes one at a time.
+Parallelism is opt-in. With `concurrency` set to 2, agents can implement two issues at once. The worker still lands changes one at a time.
 
 What happens if I just start ten copies of the script? Two might pick the same issue. One might run out of review rounds. Another worker process might crash right after a push.
 
@@ -158,7 +158,7 @@ I use the `answer-hand-over` skill to investigate the problem, give guidance, tr
 
 The worker picks the oldest eligible issue, marks it in progress and creates a branch and worktree. Git keeps the changes. The issue keeps the discussion. The worker saves progress for restarts.
 
-Remember the parser? I’d ask QA to write the empty-input test and preserve the zero case before the implementer touches production code. That separates who writes the test from who fixes the bug. It doesn’t stop either agent from editing files.
+Remember the missing test? I’d ask QA to cover the requested change and record what must keep working before the implementer starts. That separates who writes the test from who fixes the bug. It doesn’t stop either agent from editing files.
 
 For a behaviour change, QA normally names the test it expects to fail. With `commands.testChanged` configured, the worker requires a failing run before implementation. My current setup doesn’t enable that check. A prediction that a test will fail isn’t evidence that it did.
 
@@ -244,7 +244,7 @@ In my current setup, review happens on the issue. The worker formats before comm
 
 I accept a temporary risk to `main` in exchange for a simpler landing workflow in this project. That’s my choice, not a requirement of agent automation. If other people depend on a green `main`, I’d require CI on a pull request before merging.
 
-In this repository, a push to `main` can trigger an npm release after checks pass. Suppose the tests miss our zero bug. Someone installs the package before we notice. What does reverting the commit do for that person?
+In this repository, a push to `main` can trigger an npm release after checks pass. Suppose the tests miss a regression. Someone installs the package before we notice. What does reverting the commit do for that person?
 
 It doesn’t change their installed copy. Before automating a push, check what the push can trigger. If tests must pass before landing, have the worker prepare a pull request instead.
 
@@ -320,7 +320,7 @@ I wouldn’t simply count how few questions the worker asks. A worker that silen
 
 ## 25 — Build your first harness tomorrow
 
-Pick a bug in a project you trust. Write down one thing that should change and one that must stay the same. Run both checks before the agent starts. For our parser, empty input should expose the bug and zero should already pass.
+Pick a bug in a project you trust. Write down one thing that should change and one that must stay the same. Run both checks before the agent starts.
 
 Run your agent in a disposable checkout. Keep the first merge manual. On your second attempt, interrupt the worker after the check. Tomorrow, could you tell which revision passed?
 
@@ -329,45 +329,3 @@ Run your agent in a disposable checkout. Keep the first merge manual. On your se
 Now give the worker ten issues and leave it running overnight. In the morning, nine changes are on `main`, each with passing checks for the exact commit. On the tenth, the worker has stopped with one clear question only you can answer.
 
 That’s a good night. Build a system that knows when it needs you.
-
-## Parser demo
-
-Before the talk, run this block in Bash or Zsh with Node.js 18 or later. Use an interactive shell with exit-on-error disabled because the first run deliberately exits with status 1. Repeat it after the vote on slide 08. No packages, files or credentials are needed. The two functions replay a fixed edit in memory; this is a check runner, not an isolation boundary or a live model call.
-
-```sh
-node <<'NODE'
-const assert = require('node:assert/strict');
-
-// These expectations stay outside the replayed edit.
-const checks = [
-  ['empty input', parse => assert.throws(() => parse(''), TypeError)],
-  ['zero', parse => assert.equal(parse('0'), 0)],
-];
-const original = input => Number(input);
-function candidate(input) {
-  if (input === '') throw new TypeError('empty input');
-  const value = Number(input);
-  return value || null;
-}
-
-// The edited project suite no longer exercises zero.
-assert.throws(() => candidate(''), TypeError);
-assert.equal(candidate('1'), 1);
-console.log('Edited project suite: PASS');
-for (const [revision, parse] of [['original', original], ['candidate', candidate]]) {
-  for (const [name, check] of checks) {
-    try {
-      check(parse);
-      console.log(revision, name, 'PASS');
-    } catch (error) {
-      if (!(error instanceof assert.AssertionError)) throw error;
-      console.log(revision, name, 'FAIL', error.message);
-      if (revision === 'candidate') process.exitCode = 1;
-    }
-  }
-}
-console.log(process.exitCode ? 'BLOCKED' : 'READY FOR HUMAN REVIEW');
-NODE
-```
-
-Expected: the original fails empty input, the candidate fails zero, and the command exits 1 with `BLOCKED`. For a second pass, replace `return value || null;` with `return value;`. The original still fails empty input, but the candidate now passes both checks and exits 0. Ask what evidence changed.
