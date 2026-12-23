@@ -209,6 +209,10 @@ export async function restoreSquashWorktree(
   if ((await git(repo.root, ['rev-parse', ref])) !== sha) {
     return;
   }
+  const current = await currentBranch(path);
+  if (current !== undefined && current !== branch) {
+    await keepDetachedEdits(repo, path, branch);
+  }
   await resetHard(path, sha);
   await git(path, ['checkout', '--force', branch]);
 }

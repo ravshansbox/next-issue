@@ -11,6 +11,7 @@ import {
   fastForwardBase,
   findWorktree,
   removeWorktree,
+  restoreSquashWorktree,
 } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { harness } from './harness.mts';
@@ -602,6 +603,47 @@ test('a user who resumes issue 3 while .worktrees/next-issue-3 is left on anothe
   expect(await git(repo.root, 'show', `${aside}:a.txt`)).toBe('edited');
   expect(await git(repo.root, 'show', `${aside}:stray.txt`)).toBe('x');
   expect(await git(repo.root, 'rev-parse', 'scratch')).toBe(scratch);
+});
+
+test('a user who resumes issue 3 with a saved squash while .worktrees/next-issue-3 is on another branch keeps that branch and its edits on a 3-detached branch', async () => {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await git(path, 'config', 'user.name', 't');
+  await git(path, 'config', 'user.email', 't@t');
+  const squash = await commit(path, 'squash.txt');
+  await git(path, 'checkout', '-q', '-b', 'mine', 'origin/main');
+  const mine = await commit(path, 'mine.txt');
+  await writeFile(join(path, 'a.txt'), 'edited\n');
+  await writeFile(join(path, 'stray.txt'), 'x\n');
+  await restoreSquashWorktree(repo, 3, '3', squash);
+  expect(await git(path, 'branch', '--show-current')).toBe('3');
+  expect(await revision(path)).toBe(squash);
+  expect(await git(repo.root, 'rev-parse', 'mine')).toBe(mine);
+  const aside = await git(
+    repo.root,
+    'branch',
+    '--list',
+    '3-detached-*',
+    '--format=%(refname:short)',
+  );
+  expect(aside).toMatch(/^3-detached-[0-9a-f]{7}$/);
+  expect(await git(repo.root, 'show', `${aside}:a.txt`)).toBe('edited');
+  expect(await git(repo.root, 'show', `${aside}:stray.txt`)).toBe('x');
+});
+
+test('a user who resumes issue 3 from the detached HEAD of a stopped testChanged run gets branch 3 at the saved squash and loses the check leftovers', async () => {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  const squash = await commit(path, 'squash.txt');
+  await git(path, 'checkout', '-q', '--detach', 'origin/main');
+  await writeFile(join(path, 'a.txt'), 'edited\n');
+  await writeFile(join(path, 'stray.txt'), 'x\n');
+  await restoreSquashWorktree(repo, 3, '3', squash);
+  expect(await git(path, 'branch', '--show-current')).toBe('3');
+  expect(await revision(path)).toBe(squash);
+  expect(await readFile(join(path, 'a.txt'), 'utf8')).toBe('a.txt\n');
+  expect(existsSync(join(path, 'stray.txt'))).toBe(false);
+  expect(await git(repo.root, 'branch', '--list', '3-detached-*')).toBe('');
 });
 
 test('a user who resumes issue 3 while .worktrees/next-issue-3 is left mid-merge on another branch keeps its edits on a 3-detached branch', async () => {
