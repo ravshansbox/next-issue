@@ -193,22 +193,33 @@ async function remoteMain(base: string): Promise<string> {
   return git(base, 'rev-parse', 'origin/main');
 }
 
-test('a conflict fixer that commits the merge gets a hand-over with the merge commit intact', async (t) => {
-  let worktree = '';
-  let head = '';
-  const { target, base } = await realMerge(t, async (cwd) => {
-    worktree = cwd;
-    await git(cwd, 'commit', '-qam', 'merge');
-    head = await revision(cwd);
+for (const [ending, failure] of [
+  ['returns', undefined],
+  ['then fails', new Error('the connection to the model was reset')],
+] as const) {
+  test(`a user whose conflict fixer commits the merge and ${ending} gets a hand-over with the merge commit intact`, async (t) => {
+    let worktree = '';
+    let head = '';
+    const { target, base } = await realMerge(t, async (cwd) => {
+      worktree = cwd;
+      await git(cwd, 'commit', '-qam', 'merge');
+      head = await revision(cwd);
+      if (failure !== undefined) {
+        throw failure;
+      }
+    });
+    const report = await target.run();
+    const before = await git(base, 'rev-parse', 'HEAD');
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe('agent changed HEAD');
+    if (failure !== undefined) {
+      expect(target.comments.at(-1)).toContain(failure.message);
+    }
+    expect(await revision(worktree)).toBe(head);
+    expect(target.pushed.length).toBe(1);
+    expect(await remoteMain(base)).toBe(before);
   });
-  const report = await target.run();
-  const before = await git(base, 'rev-parse', 'HEAD');
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('agent changed HEAD');
-  expect(await revision(worktree)).toBe(head);
-  expect(target.pushed.length).toBe(1);
-  expect(await remoteMain(base)).toBe(before);
-});
+}
 
 test('a user whose base branch moves while the fixer resolves a conflict gets the change landed on top of the moved base with its changes kept', async (t) => {
   const { target, base } = await realMerge(t, async (worktree) => {

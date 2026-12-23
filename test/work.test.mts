@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { AccountError } from '../src/worker/agents.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { clones, git } from './clones.mts';
 import { changes, harness, ISSUE, roles } from './harness.mts';
@@ -87,8 +88,15 @@ test('an implementer that leaves only its own commit gets a hand-over without a 
   expect(target.landed).toStrictEqual([]);
 });
 
-for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
-  test(`the ${role} that changes HEAD gets a hand-over with its commit and edits intact`, async (t) => {
+const AGENT_FAILURE = 'the connection to the model was reset';
+
+const HEAD_CHANGES = (['qa', 'implementer', 'reviewer', 'fixer'] as const).flatMap((role) => [
+  { role, ending: 'returns', failure: undefined },
+  { role, ending: 'then fails', failure: new Error(AGENT_FAILURE) },
+]);
+
+for (const { role, ending, failure } of HEAD_CHANGES) {
+  test(`a user whose ${role} changes HEAD and ${ending} gets a hand-over with its commit and edits intact`, async (t) => {
     const { repo } = await clones();
     await git(repo.root, 'config', 'user.name', 't');
     await git(repo.root, 'config', 'user.email', 't@t');
@@ -115,11 +123,19 @@ for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
       await git(worktree, 'add', 'agent.txt');
       await writeFiles(worktree, { 'agent.txt': 'unstaged\n', 'untracked.txt': 'untracked\n' });
       status = await git(worktree, 'status', '--porcelain');
+      if (failure !== undefined) {
+        throw failure;
+      }
       return result;
     };
-    expect((await target.run()).outcome).toBe('needs-human');
+    const report = await target.run();
+    expect(report.outcome, report.reason).toBe('needs-human');
+    expect(report.reason).toBe('agent changed HEAD');
     expect(target.labels.at(-1)?.label).toBe('status:needs-human');
     expect(target.comments.at(-1)?.includes(`The ${role} changed HEAD`)).toBeTruthy();
+    if (failure !== undefined) {
+      expect(target.comments.at(-1)).toContain(AGENT_FAILURE);
+    }
     expect(target.pushed.length).toBe(pushes);
     expect(target.landed).toStrictEqual([]);
     expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(head);
@@ -127,5 +143,27 @@ for (const role of ['implementer', 'reviewer', 'fixer'] as const) {
     expect(await git(worktree, 'show', ':agent.txt')).toBe('staged');
     expect(await readFile(join(worktree, 'agent.txt'), 'utf8')).toBe('unstaged\n');
     expect(await readFile(join(worktree, 'untracked.txt'), 'utf8')).toBe('untracked\n');
+  });
+}
+
+for (const error of ['rate_limit', 'billing_error'] as const) {
+  test(`a user whose implementer changes HEAD and then hits the account error ${error} sees the run get the account error with no hand-over`, async (t) => {
+    const failure = new AccountError('implementer', error, 'You have hit your limit.');
+    const target = await harness(t);
+    const { ports } = target.context;
+    const runAgent = ports.runAgent;
+    let head = 0;
+    ports.revision = async () => String(head);
+    ports.runAgent = async (log, request) => {
+      if (request.name !== 'implementer') {
+        return runAgent(log, request);
+      }
+      head += 1;
+      throw failure;
+    };
+    await expect(target.run()).rejects.toBe(failure);
+    expect(target.labels.map(({ label }) => label)).not.toContain('status:needs-human');
+    expect(target.pushed).toStrictEqual([]);
+    expect(target.landed).toStrictEqual([]);
   });
 }

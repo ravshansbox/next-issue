@@ -74,9 +74,10 @@ export async function withNotes(
 }
 
 export class AgentChangedHead extends Error {
-  constructor(role: string) {
+  constructor(role: string, failure?: unknown) {
+    const failed = failure === undefined ? '' : ` The ${role} then failed: ${message(failure)}`;
     super(
-      `The ${role} changed HEAD. The harness stopped without pushing or changing the worktree.`,
+      `The ${role} changed HEAD. The harness stopped without pushing or changing the worktree.${failed}`,
     );
   }
 }
@@ -105,8 +106,15 @@ export async function runRole(
   const took = (await job.slot?.take()) === true;
   try {
     const before = await ports.revision(job.worktree);
-    const result = await ports.runAgent(job.log, request);
-    if (!runStopped() && (await ports.revision(job.worktree)) !== before) {
+    const changedHead = async (): Promise<boolean> =>
+      !runStopped() && (await ports.revision(job.worktree)) !== before;
+    const result = await ports.runAgent(job.log, request).catch(async (failure: unknown) => {
+      if (!(failure instanceof AccountError) && (await changedHead())) {
+        throw new AgentChangedHead(role, failure);
+      }
+      throw failure;
+    });
+    if (await changedHead()) {
       throw new AgentChangedHead(role);
     }
     context.availableAgentCalls += 1;

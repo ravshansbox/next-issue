@@ -16,6 +16,8 @@ The harness takes the open issues one by one, oldest first, and for each one:
 
 When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
 
+When an agent commits or otherwise moves HEAD, the harness pushes nothing, keeps the worktree as it is and hands the issue over. It does the same when the agent then fails, and the hand-over also gives that failure. An account error still ends or pauses the run instead.
+
 When the `setup` command fails or times out at the start of two different issues in a row, the harness hands both over, claims no further issue and ends the run, also when it watches. A setup that passes starts the count again. Issues that are already being worked on carry on.
 
 The harness runs the git and `gh` commands for the change itself. It works in its own worktrees, and fast-forwards your local base branch when that is safe.
