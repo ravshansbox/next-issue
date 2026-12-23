@@ -15,23 +15,18 @@ export async function setUp(job: Run): Promise<Round> {
     job.resumed && job.state.phase === 'claimed'
       ? await job.context.ports.saveEdits(job.worktree)
       : undefined;
-  const setup = await restoreOnStop(job, saved, () => runSetup(job));
+  const setup = await restoreOnStop(job, saved, () => runSetup(job), edits);
   if (succeeded(setup)) {
     job.context.failedSetup = undefined;
     if (job.resumed) {
-      await evenWhenStopped(() =>
-        job.context.ports.discardChanges(job.worktree, saved, job.branch),
-      );
-      if (edits !== undefined) {
-        await job.context.ports.restoreEdits(job.worktree, edits);
-      }
+      await putBack(job, saved, edits);
     } else {
       await recordSetupHead(job, saved);
     }
     return ROUND_CONTINUE;
   }
   countFailedSetup(job);
-  return failSetup(job, setup, saved, unsettledBase(job));
+  return failSetup(job, setup, saved, unsettledBase(job), '', edits);
 }
 
 function countFailedSetup(job: Run): void {
@@ -85,13 +80,27 @@ export async function setUpMergedBase(
   return failSetup(job, setup, saved, '', ` ${when}`);
 }
 
-async function restoreOnStop<T>(job: Run, saved: string, body: () => Promise<T>): Promise<T> {
+async function restoreOnStop<T>(
+  job: Run,
+  saved: string,
+  body: () => Promise<T>,
+  edits?: string,
+): Promise<T> {
   try {
     return await body();
   } catch (error) {
-    await evenWhenStopped(() => job.context.ports.discardChanges(job.worktree, saved, job.branch));
+    await putBack(job, saved, edits);
     throw error;
   }
+}
+
+async function putBack(job: Run, saved: string, edits: string | undefined): Promise<void> {
+  await evenWhenStopped(async () => {
+    await job.context.ports.discardChanges(job.worktree, saved, job.branch);
+    if (edits !== undefined) {
+      await job.context.ports.restoreEdits(job.worktree, edits);
+    }
+  });
 }
 
 async function failSetup(
@@ -100,8 +109,9 @@ async function failSetup(
   saved: string,
   unsettled: string,
   when = '',
+  edits?: string,
 ): Promise<Finished> {
-  await job.context.ports.discardChanges(job.worktree, saved, job.branch);
+  await putBack(job, saved, edits);
   return setupFailed(job, setup, unsettled, when);
 }
 
