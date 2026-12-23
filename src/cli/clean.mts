@@ -234,12 +234,7 @@ async function findLeftovers(
       }
       removable = worktree;
       const detached = worktree.branch === undefined ? await notLanded(worktree.head) : '';
-      add(`${name}${detached}`, async () => {
-        if (!(await removeWorktree(repo, worktree.path))) {
-          await git(repo.root, [...SHOW_UNTRACKED, 'worktree', 'remove', worktree.path]);
-        }
-        return undefined;
-      });
+      add(`${name}${detached}`, () => deleteWorktree(repo, worktree));
     }
     for (const [branch, sha] of refs.local) {
       if (branchIssue(branch) !== issue) {
@@ -297,6 +292,17 @@ async function unfinishedBranches(worktree: ListedWorktree): Promise<string[]> {
     paths.map((path) => unlessMissing(() => readFile(resolve(worktree.path, path), 'utf8'))),
   );
   return names.flatMap((name) => (name ? [name.trim().replace(/^refs\/heads\//, '')] : []));
+}
+
+async function deleteWorktree(repo: Repo, listed: ListedWorktree): Promise<string | undefined> {
+  const current = (await listWorktrees(repo)).find((worktree) => worktree.path === listed.path);
+  if (current?.head !== listed.head || current.branch !== listed.branch) {
+    return 'it changed after it was listed';
+  }
+  if (!(await removeWorktree(repo, listed.path))) {
+    await git(repo.root, [...SHOW_UNTRACKED, 'worktree', 'remove', listed.path]);
+  }
+  return undefined;
 }
 
 async function deleteLocal(repo: Repo, branch: string, sha: string): Promise<string | undefined> {

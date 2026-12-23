@@ -154,7 +154,7 @@ Some failures leave a commit on the base branch whose checks nobody has seen pas
 
 ## Clean up
 
-`npx -y next-issue@latest clean` lists what closed issues left behind, such as worktrees, branches and labels, and asks before it deletes them. This can delete commits that never landed.
+`npx -y next-issue@latest clean` lists what closed issues left behind, such as worktrees, branches and labels, and asks before it deletes them. This can delete commits that never landed. It keeps a worktree or branch that changed after it was listed.
 
 `npx -y next-issue@latest uninstall` removes the repository setup once no run is going. It asks before it deletes the config, and keeps run history, worktrees and edited skills.
 

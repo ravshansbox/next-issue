@@ -351,6 +351,59 @@ test('a user whose local and remote branches move after clean listed them keeps 
   expect(run.output()).toMatch(/moved/i);
 });
 
+async function detachedWorktree(root: string, issue: number): Promise<string> {
+  const path = join(root, '.worktrees', `next-issue-${issue}`);
+  await git(root, 'worktree', 'add', '-q', '--detach', path, 'main');
+  return path;
+}
+
+test('a user who commits in a listed detached worktree before confirming clean keeps the worktree at the new commit and is told why', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const worktree = await detachedWorktree(root, 1007);
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  await git(worktree, 'commit', '-q', '--allow-empty', '-m', 'late work');
+  const late = await git(worktree, 'rev-parse', 'HEAD');
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await exists(worktree), run.output()).toBe(true);
+  expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(late);
+  expect(run.output()).toMatch(/kept worktree \.worktrees\/next-issue-1007.*: .*(moved|changed)/);
+});
+
+test('a user who detaches a listed worktree from its branch before confirming clean keeps the worktree and is told why', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const worktree = await issueWorktree(root, 1007);
+  const head = await git(worktree, 'rev-parse', 'HEAD');
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  await git(worktree, 'checkout', '-q', '--detach');
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await exists(worktree), run.output()).toBe(true);
+  expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(head);
+  expect(run.output()).toMatch(/kept worktree \.worktrees\/next-issue-1007.*: .*(moved|changed)/);
+});
+
+test('a user who confirms clean without touching a listed detached worktree gets it removed', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  const worktree = await detachedWorktree(root, 1007);
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await exists(worktree), run.output()).toBe(false);
+});
+
 test('a user who runs clean --yes keeps everything of an issue whose state GitHub refuses to give and sees the error', async (t) => {
   const target = await clone(t, { 1007: 'CLOSED', 1008: 'UNREADABLE' });
   await leftovers(target, 1007);
