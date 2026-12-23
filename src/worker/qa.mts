@@ -28,7 +28,12 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
   }
   const before = await ports.revision(worktree);
   const result = await log.step('qa', {}, () =>
-    runRole(job, 'qa', qaPrompt(issue, comments, reply), CODING),
+    runRole(
+      job,
+      'qa',
+      qaPrompt(issue, comments, reply, context.config.commands.testChanged),
+      CODING,
+    ),
   );
   if (parseNoTests(result.text) !== undefined) {
     await ports.discardChanges(worktree, before, branch);

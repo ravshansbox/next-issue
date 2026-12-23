@@ -25,7 +25,14 @@ export async function implement(job: Run): Promise<Round> {
     runRole(
       job,
       'implementer',
-      implementPrompt(issue, comments, reply, state.unpostedQuestions, state.qaReply),
+      implementPrompt(
+        issue,
+        comments,
+        reply,
+        state.unpostedQuestions,
+        state.qaReply,
+        context.config.commands.testChanged,
+      ),
       CODING,
     ),
   );

@@ -135,7 +135,16 @@ export async function runFixer(
     runRole(
       job,
       'fixer',
-      fixPrompt(issue, job.comments, reason, detail, earlier, kind, job.reply),
+      fixPrompt(
+        issue,
+        job.comments,
+        reason,
+        detail,
+        earlier,
+        kind,
+        job.reply,
+        job.context.config.commands.testChanged,
+      ),
       CODING,
     ),
   );

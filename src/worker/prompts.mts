@@ -92,6 +92,7 @@ export function implementPrompt(
   reply: string[] = [],
   questions: string[] = [],
   qaReply?: string,
+  testChanged?: string,
 ): string {
   const noFailingTest = hasLabel(issue.labels, NO_FAILING_TEST_LABEL);
   const noTests = qaReply !== undefined && parseNoTests(qaReply) !== undefined;
@@ -104,7 +105,9 @@ export function implementPrompt(
     testsLine = `${reason} That skips only the failing-test prerequisite before you start, not verification. Add or update tests when a behaviour change needs them.`;
   }
   testsLine +=
-    ' When the config sets `commands.testChanged`, run it before the change and quote its failing output in your final message; otherwise do not run tests locally and leave the test result to CI.';
+    testChanged === undefined
+      ? ' Do not run tests locally and leave the test result to CI.'
+      : ` Run \`${testChanged}\` before the change and quote its failing output in your final message.`;
   return paragraphs([
     'You are the implementer. Solve the issue below in this worktree.',
     issueBlock(issue, comments),
@@ -120,7 +123,12 @@ export function implementPrompt(
   ]);
 }
 
-export function qaPrompt(issue: Issue, comments: string[], reply: string[] = []): string {
+export function qaPrompt(
+  issue: Issue,
+  comments: string[],
+  reply: string[] = [],
+  testChanged?: string,
+): string {
   return paragraphs([
     'You are the QA agent. Prepare the tests that reproduce the issue below in this worktree before the implementer writes the fix.',
     issueBlock(issue, comments),
@@ -133,7 +141,9 @@ export function qaPrompt(issue: Issue, comments: string[], reply: string[] = [])
     'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
     'Report only results you have observed.',
     'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
-    'When the config sets `commands.testChanged`, run it and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. When the config does not set `commands.testChanged`, do not run tests locally and name the test you expect to fail in your final message. Do not run the full test suite locally in either case.',
+    testChanged === undefined
+      ? 'Do not run tests locally and name the test you expect to fail in your final message.'
+      : `Run \`${testChanged}\` and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. Do not run the full test suite locally.`,
     'When the issue needs no failing regression test, such as a documentation or config change, or test maintenance where the tests themselves are the deliverable, make no change and end your final message with one line in the form `no-tests: <reason>`. That reply skips only the failing-test prerequisite, not verification, and the reviewer checks the diff. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);
@@ -227,7 +237,11 @@ export function baseChangesBlock(diff: string): string {
   ]);
 }
 
-function qaRulesFor(qaReply: string | undefined, noFailingTest: boolean): string[] {
+function qaRulesFor(
+  qaReply: string | undefined,
+  noFailingTest: boolean,
+  testChanged: string | undefined,
+): string[] {
   if (noFailingTest) {
     return [
       'The issue carries the `no-failing-test` label, so QA did not run. This skips only the failing-test prerequisite before the implementer, not verification. Judge from the diff whether a behaviour change needed a failing regression test, and raise a finding when it has no test.',
@@ -238,7 +252,9 @@ function qaRulesFor(qaReply: string | undefined, noFailingTest: boolean): string
   }
   return parseNoTests(qaReply) === undefined
     ? [
-        'The QA agent added the tests. When the config sets `commands.testChanged`, check that the failing run it quoted is from the test it names. Check that QA changed only tests and fixtures, not production code.',
+        testChanged === undefined
+          ? 'The QA agent added the tests. Check that QA changed only tests and fixtures, not production code.'
+          : `The QA agent added the tests. Check that the failing run it quoted is from the test it names and is a run of \`${testChanged}\`. Check that QA changed only tests and fixtures, not production code.`,
       ]
     : [
         'The QA agent replied `no-tests` and made no change. That exemption skips only the failing-test prerequisite, not verification. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
@@ -249,12 +265,17 @@ function reviewScope(
   earlier: string[],
   qaReply: string | undefined,
   noFailingTest: boolean,
+  testChanged: string | undefined,
 ): string {
-  const qaRules = qaRulesFor(qaReply, noFailingTest);
+  const qaRules = qaRulesFor(qaReply, noFailingTest, testChanged);
   return earlier.length === 0
     ? [
         'Check correctness, scope, repository conventions and test cover.',
-        'When the config sets `commands.testChanged`, raise a finding when a behaviour change has no failing run of its test in the reply of the implementer.',
+        ...(testChanged === undefined
+          ? []
+          : [
+              `For a behaviour change, raise a finding when the reply of the implementer has no failing run of \`${testChanged}\` for its test.`,
+            ]),
         ...qaRules,
         'Check that the change updates the documentation when it changes behaviour or adds or removes a feature, and that it removes the tests of a removed feature or behaviour.',
         'Check that each test checks behaviour that a user can observe, and that its description names the actor, the action and the observable outcome.',
@@ -283,6 +304,7 @@ export function reviewPrompt(
   role: 'implementer' | 'fixer',
   reply?: string,
   qaReply?: string,
+  testChanged?: string,
 ): string {
   return paragraphs([
     'You are the reviewer. Judge whether the diff solves the issue correctly.',
@@ -297,7 +319,7 @@ export function reviewPrompt(
     'The worktree is ready to use. Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     'The harness discards each change that you make, so a change is only lost work.',
     HARNESS_RULES,
-    reviewScope(earlier, qaReply, hasLabel(issue.labels, NO_FAILING_TEST_LABEL)),
+    reviewScope(earlier, qaReply, hasLabel(issue.labels, NO_FAILING_TEST_LABEL), testChanged),
     'Give the file and line, or the command output, that supports each finding. A guess is not a finding.',
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is wrong and where>"}]}.',
@@ -345,19 +367,27 @@ const CONFLICT_RULE = [
   'Leave the merge in progress. The harness commits the merge and pushes it.',
 ].join('\n');
 
-const KIND_RULES: Record<FixKind, string> = {
+const KIND_RULES: Record<Exclude<FixKind, 'review'>, string> = {
   checks: [
     UNRELATED_RULE,
     'A failure in a file that this change added or changed is never unrelated. When the failed logs name such a file, the harness refuses an `unrelated` line and gives you another round.',
   ].join('\n'),
   local: UNRELATED_RULE,
   tests: UNRELATED_RULE,
-  review: [
-    DISPUTE_RULE,
-    'For a behaviour change, when the config sets `commands.testChanged`, run its test before the change and quote its failing output in your final message. When the config does not set `commands.testChanged`, do not run tests locally.',
-  ].join('\n'),
   conflict: CONFLICT_RULE,
 };
+
+function kindRules(kind: FixKind, testChanged: string | undefined): string {
+  if (kind !== 'review') {
+    return KIND_RULES[kind];
+  }
+  return [
+    DISPUTE_RULE,
+    testChanged === undefined
+      ? 'For a behaviour change, do not run tests locally.'
+      : `For a behaviour change, run \`${testChanged}\` before the change and quote its failing output in your final message.`,
+  ].join('\n');
+}
 
 function earlierBlock(earlier: string[]): string {
   return earlier.length > 0
@@ -377,6 +407,7 @@ export function fixPrompt(
   earlier: string[],
   kind: FixKind,
   reply: string[] = [],
+  testChanged?: string,
 ): string {
   return paragraphs([
     'You are the fixer. Correct the work for the issue below.',
@@ -388,7 +419,7 @@ export function fixPrompt(
     '## Rules',
     'Fix the cause, not the symptom. Keep the change minimal.',
     ENGINEERING_RULES,
-    KIND_RULES[kind],
+    kindRules(kind, testChanged),
     COMMIT_RULES,
   ]);
 }

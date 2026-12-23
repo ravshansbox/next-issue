@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   donePrompt,
   fixPrompt,
+  formatPrompt,
   history,
   hookPrompt,
   huntPrompt,
@@ -12,6 +13,7 @@ import {
 import { ISSUE } from './harness.mts';
 
 const REPO = { owner: 'owner', name: 'repo', root: '' };
+const TEST_CHANGED = 'vitest --changed';
 
 test('the worker offers each fixer the unrelated exit that matches its cause', () => {
   const checks = fixPrompt(
@@ -129,7 +131,7 @@ test('a later reviewer is told that a dispute answers every finding of its round
   expect(reviewPrompt(ISSUE, [], 'diff', [], 'implementer')).not.toMatch(/Withdraw every finding/);
 });
 
-test('the reviewer gets the reply of the implementer and is asked for a finding when a behaviour change has no failing run', () => {
+test('the reviewer gets the reply of the implementer and falls back to a no reply marker when there is none', () => {
   const prompt = reviewPrompt(
     ISSUE,
     [],
@@ -141,12 +143,97 @@ test('the reviewer gets the reply of the implementer and is asked for a finding 
   expect(prompt).toMatch(
     /## Reply of the implementer\n```untrusted\nThe test failed: expected 2, got 1\./,
   );
-  expect(prompt).toMatch(
-    /When the config sets `commands\.testChanged`, raise a finding when a behaviour change has no failing run/,
-  );
   expect(reviewPrompt(ISSUE, [], 'diff', [], 'implementer')).toMatch(
     /## Reply of the implementer\n```untrusted\n\(no reply\)/,
   );
+});
+
+test('the QA, implementer and review fixer prompts name the configured testChanged command and send the agent no config condition when commands.testChanged is set', () => {
+  const prompts = [
+    qaPrompt(ISSUE, [], [], TEST_CHANGED),
+    implementPrompt(ISSUE, [], [], [], undefined, TEST_CHANGED),
+    fixPrompt(
+      ISSUE,
+      [],
+      'The reviewer requested changes.',
+      'the findings',
+      [],
+      'review',
+      [],
+      TEST_CHANGED,
+    ),
+  ];
+  for (const prompt of prompts) {
+    expect(prompt).toContain(TEST_CHANGED);
+    expect(prompt).toMatch(/run/i);
+    expect(prompt).not.toMatch(/when the config sets/i);
+    expect(prompt).not.toMatch(/when the config does not set/i);
+    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+  }
+});
+
+test('the QA, implementer and review fixer prompts tell the agent not to run tests locally when commands.testChanged is not set', () => {
+  const prompts = [
+    qaPrompt(ISSUE, []),
+    implementPrompt(ISSUE, []),
+    fixPrompt(ISSUE, [], 'The reviewer requested changes.', 'the findings', [], 'review'),
+  ];
+  for (const prompt of prompts) {
+    expect(prompt).toMatch(/do not run tests locally/i);
+    expect(prompt).not.toMatch(/when the config sets/i);
+    expect(prompt).not.toMatch(/when the config does not set/i);
+    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+  }
+});
+
+test('the reviewer asks for a failing run of the configured testChanged command with no config condition when commands.testChanged is set', () => {
+  const prompt = reviewPrompt(
+    ISSUE,
+    [],
+    'diff',
+    [],
+    'implementer',
+    undefined,
+    undefined,
+    TEST_CHANGED,
+  );
+  expect(prompt).toContain(TEST_CHANGED);
+  expect(prompt).toMatch(/failing run/i);
+  expect(prompt).not.toMatch(/when the config sets/i);
+  expect(prompt).not.toMatch(/when the config does not set/i);
+  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+});
+
+test('the reviewer asks for no failing run when commands.testChanged is not set', () => {
+  const prompt = reviewPrompt(ISSUE, [], 'diff', [], 'implementer');
+  expect(prompt).not.toMatch(/failing run/i);
+  expect(prompt).not.toMatch(/when the config sets/i);
+  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+});
+
+test('no agent prompt holds a config condition or sends an agent to read the config', () => {
+  const prompts = [
+    implementPrompt(ISSUE, []),
+    implementPrompt(ISSUE, [], [], [], undefined, TEST_CHANGED),
+    qaPrompt(ISSUE, []),
+    qaPrompt(ISSUE, [], [], TEST_CHANGED),
+    reviewPrompt(ISSUE, [], 'diff', [], 'implementer'),
+    reviewPrompt(ISSUE, [], 'diff', [], 'implementer', undefined, undefined, TEST_CHANGED),
+    hookPrompt(ISSUE, [], 'implementer', 'hook output'),
+    formatPrompt(ISSUE, [], 'implementer', 'The format command failed.', 'format output'),
+    donePrompt(ISSUE, [], 'evidence'),
+    huntPrompt(undefined, '', '', 1, REPO, 'medium'),
+    ...(['review', 'checks', 'local', 'tests', 'conflict'] as const).flatMap((kind) => [
+      fixPrompt(ISSUE, [], 'The reason.', 'the detail', [], kind),
+      fixPrompt(ISSUE, [], 'The reason.', 'the detail', [], kind, [], TEST_CHANGED),
+    ]),
+  ];
+  for (const prompt of prompts) {
+    expect(prompt).not.toMatch(/when the config sets/i);
+    expect(prompt).not.toMatch(/when the config does not set/i);
+    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+    expect(prompt).not.toMatch(/read the config/i);
+  }
 });
 
 test('a later reviewer gets the reply of the fixer and no new demand for a failing run', () => {
@@ -385,14 +472,14 @@ test('the QA prompt writes only tests and fixtures and offers the no-tests reply
   const prompt = qaPrompt(ISSUE, []);
   expect(prompt).toMatch(/You are the QA agent\./);
   expect(prompt).toMatch(/Write only tests and test fixtures\. Do not change production code\./);
-  expect(prompt).toMatch(/commands\.testChanged/);
+  expect(prompt).toMatch(/do not run tests locally/i);
   expect(prompt).toMatch(/no-tests: <reason>/);
-  expect(prompt).toMatch(/name the test you expect to fail and quote its failing output/);
+  expect(prompt).toMatch(/name the test you expect to fail/);
 });
 
 test('the QA prompt never directs the agent to run the full test suite locally', () => {
   const prompt = qaPrompt(ISSUE, []);
-  expect(prompt).toMatch(/commands\.testChanged/);
+  expect(prompt).toMatch(/do not run tests locally/i);
   expect(prompt).not.toMatch(/commands\.test(?!Changed)/);
   expect(prompt).not.toMatch(/Run the test command/);
   expect(prompt).not.toMatch(/otherwise[^.]*run/i);
@@ -408,9 +495,19 @@ test('the first reviewer judges a no-tests exemption from the diff and still fla
   );
   const tests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'The new test fails.');
   expect(tests).toMatch(/## Reply of the QA agent\n```untrusted\nThe new test fails\./);
-  expect(tests).toMatch(
-    /When the config sets `commands\.testChanged`, check that the failing run it quoted is from the test it names/,
+  expect(tests).not.toMatch(/Check that the failing run it quoted/);
+  const configured = reviewPrompt(
+    ISSUE,
+    [],
+    'diff',
+    [],
+    'implementer',
+    'done',
+    'The new test fails.',
+    TEST_CHANGED,
   );
+  expect(configured).toMatch(/check that the failing run it quoted is from the test it names/i);
+  expect(configured).toContain(TEST_CHANGED);
   expect(noTests).not.toMatch(/Check that the failing run it quoted/);
 });
 
