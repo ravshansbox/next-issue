@@ -42,6 +42,7 @@
     "prepack": "pnpm run build"
   },
   "devDependencies": {
+    "@j178/prek": "0.6.2",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "oxfmt": "^0.82.0",

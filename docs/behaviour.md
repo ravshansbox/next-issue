@@ -631,12 +631,15 @@ Run these scripts from the repository root:
 
 ```bash
 pnpm install
+pnpm exec prek install
 pnpm run typecheck
 pnpm run lint
 pnpm run format
 pnpm test
 pnpm run build
 ```
+
+`pnpm exec prek install` installs the pre-commit hook configured in `prek.toml`. Before each commit the hook runs `pnpm run format`, `pnpm run typecheck` and `pnpm run lint` on the project without filenames, and stops the commit with the failing output when any check fails. The formatter writes its changes; when it changes a file, stage the formatter’s changes and commit again. Unstaged edits stay outside the commit.
 
 `pnpm run format` writes the formatting; the `check` job runs it and fails when it changed a file. `pnpm run build` empties `dist`, then compiles `src/**/*.mts` to `dist/**/*.mjs`, so no file of an older build is left there. `src/cli.mts` is the entry point; `src/cli/` holds the client-only code, `src/worker/` the worker-only code and `src/shared/` the code both use. The package holds the compiled files, because Node does not strip types under `node_modules`.
 

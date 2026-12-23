@@ -1,0 +1,26 @@
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "format"
+name = "format"
+language = "system"
+entry = "pnpm run format"
+pass_filenames = false
+always_run = true
+
+[[repos.hooks]]
+id = "typecheck"
+name = "typecheck"
+language = "system"
+entry = "pnpm run typecheck"
+pass_filenames = false
+always_run = true
+
+[[repos.hooks]]
+id = "lint"
+name = "lint"
+language = "system"
+entry = "pnpm run lint"
+pass_filenames = false
+always_run = true
