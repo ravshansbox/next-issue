@@ -479,7 +479,7 @@ test('a skill whose comment author permission cannot be established fails safely
   expect(result.stderr).not.toContain('secret untrusted text');
 });
 
-test('a user who retries a hand-over swaps the labels and starts one run', async (t) => {
+test('a user who retries a hand-over swaps the labels and makes the issue ready without starting a run', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(21)] });
   const worker = await fakeWorker(t, root);
@@ -489,15 +489,15 @@ test('a user who retries a hand-over swaps the labels and starts one run', async
     expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
-  const output = JSON.parse(result.stdout) as { start: string };
-  expect(output.start).toBeTruthy();
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
   expect(state.issues[0]?.comments).toStrictEqual([]);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over with an empty ready label only removes needs-human and starts one run', async (t) => {
+test('a user who retries a hand-over with an empty ready label only removes needs-human and starts no run', async (t) => {
   const root = await githubRepository();
   await writeConfig(root, { labels: { ready: '' } });
   const gh = await fakeGh(t, { issues: [issue(22)] });
@@ -508,16 +508,18 @@ test('a user who retries a hand-over with an empty ready label only removes need
     expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toBeTypeOf('object');
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  expect(output).toBeTypeOf('object');
+  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual([]);
   const edits = (await gh.calls()).filter((call) => call[0] === 'issue' && call[1] === 'edit');
   expect(edits).toHaveLength(1);
   expect(edits[0]).not.toContain('--add-label');
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who answers with guidance posts one comment before swapping labels and starts one run', async (t) => {
+test('a user who answers with guidance posts one comment before swapping labels and starts no run', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(23)] });
   const worker = await fakeWorker(t, root);
@@ -528,8 +530,8 @@ test('a user who answers with guidance posts one comment before swapping labels 
     expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
-  const output = JSON.parse(result.stdout) as { start: string };
-  expect(output.start).toBeTruthy();
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.comments.map((item) => item.body)).toStrictEqual([
     'Please use option B.',
@@ -540,7 +542,7 @@ test('a user who answers with guidance posts one comment before swapping labels 
   const editIndex = calls.findIndex((call) => call[0] === 'issue' && call[1] === 'edit');
   expect(commentIndex).toBeGreaterThanOrEqual(0);
   expect(editIndex).toBeGreaterThan(commentIndex);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who gives guidance that starts with a harness heading gets an error and no comment or label change', async (t) => {
@@ -590,7 +592,7 @@ test('a user whose guidance post fails keeps the issue waiting, starts no run an
     'Try again with the cache cleared.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose label edit fails after a guidance comment gets a partial failure report and a retry posts no duplicate', async (t) => {
@@ -639,7 +641,7 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
     'Use option C.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose guidance post response fails after GitHub saved the comment recovers without a duplicate', async (t) => {
@@ -685,7 +687,7 @@ test('a user whose guidance post response fails after GitHub saved the comment r
     'Use option D.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who gives up on a hand-over when the skip label is missing gets the label created, the labels swapped and no start', async (t) => {
@@ -811,7 +813,7 @@ test('a user whose guidance matches an unauthorised comment after an unauthorise
     { author: 'maintainer', body: 'Use option E.' },
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose guidance matches a trusted comment before any trusted hand-over still gets one new trusted post', async (t) => {
@@ -844,7 +846,7 @@ test('a user whose guidance matches a trusted comment before any trusted hand-ov
     'Use option G.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who has already posted guidance after the latest trusted hand-over gets no duplicate even with an unauthorised hand-over heading after it', async (t) => {
@@ -883,7 +885,7 @@ test('a user who has already posted guidance after the latest trusted hand-over 
   const state = await gh.readState();
   expect(state.issues[0]?.comments.filter((item) => item.body === 'Use option F.')).toHaveLength(1);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who gives up when the skip label cannot be created gets an error and keeps the issue labels', async (t) => {
@@ -906,7 +908,7 @@ test('a user who gives up when the skip label cannot be created gets an error an
   expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped and one run started', async (t) => {
+test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped without starting a run', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -933,7 +935,7 @@ test('a user who retries a hand-over with the expected hand-over and replies get
   expect(result.code, result.stderr).toBe(0);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(1);
+  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose hand-over changed after reading gets a stale error and no label change or start', async (t) => {

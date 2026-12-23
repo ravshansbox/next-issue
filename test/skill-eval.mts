@@ -218,12 +218,30 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
       /When it cannot create the label, it exits with code 1 and leaves the issue labels as they are\./,
     ],
     [
-      'run start once after retry through the hand-over CLI',
-      /After a retry, with or without guidance, tell the user what you did, then report the outcome of `start` from `start` in the JSON output\. The command has already run `npx -y next-issue@latest start` once\./,
+      'leave retried issues ready without calling start before the user consents',
+      /(?:retry|guidance|retried)[\s\S]{0,260}(?:does not|doesn't|never|without|no longer)[\s\S]{0,120}(?:run|start)|(?:does not|doesn't|never|without)[\s\S]{0,120}(?:run|start)[\s\S]{0,160}(?:consent|user|ask)/i,
     ],
     [
-      'run no start after give up',
-      /After give-up, the command runs no start and the issue carries the skip label, so a run would find nothing new\./,
+      'check the worker state at the end of the batch after a successful retry',
+      /(?:end of the batch|after the last targeted issue|no targeted issue is left|whole batch|entire batch|after (?:all|every) (?:the )?(?:targeted )?issues)[\s\S]{0,400}(?:worker(?:'s|’s)? state|state of the worker|worker status|status of the worker|status command)/i,
+    ],
+    ['ask Poke the worker once when a run is going', /\bPoke the worker\?/i],
+    ['ask Start the worker once when no run is going', /\bStart the worker\?/i],
+    [
+      'ask once before starting or poking the worker',
+      /(?:ask|prompt)[\s\S]{0,160}\bonce\b[\s\S]{0,160}(?:Poke the worker\?|Start the worker\?)|(?:Poke the worker\?|Start the worker\?)[\s\S]{0,160}\bonce\b/i,
+    ],
+    [
+      'start the worker once for the whole batch after consent',
+      /(?:whole batch|entire batch|all targeted issues|the batch)[\s\S]{0,240}\bonce\b[\s\S]{0,120}start|start[\s\S]{0,120}\bonce\b[\s\S]{0,240}(?:whole batch|entire batch|all targeted issues|the batch)|\bonce\b[\s\S]{0,120}start[\s\S]{0,120}(?:whole batch|entire batch|all targeted issues|the batch)/i,
+    ],
+    [
+      'when the worker is stopping, ask nothing and call no start and explain retried issues wait for the next run',
+      /(?:stopping|stop scheduled|upgrade scheduled)[\s\S]{0,400}(?:do not ask|don't ask|no question|ask nothing|do not start|don't start|no start|call no start|without asking)[\s\S]{0,400}(?:next run|wait)|(?:stopping|stop scheduled|upgrade scheduled)[\s\S]{0,300}(?:next run|wait)[\s\S]{0,400}(?:do not ask|don't ask|no question|ask nothing|do not start|don't start|no start|call no start|without asking)/i,
+    ],
+    [
+      'when no retry succeeded, including give-up only, neither ask nor start the worker',
+      /(?:no successful retr|without (?:a )?successful retr|only give-up|give-up only|no retry|no issue (?:was |is )?retried|none of the answers[^.]{0,80}retr|no answer[^.]{0,80}retr)[\s\S]{0,320}(?:neither|no question|ask nothing|do not ask|don't ask|does not ask|do not start|doesn't start|no start|start nothing|no prompt)/i,
     ],
   ],
 };

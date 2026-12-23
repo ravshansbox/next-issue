@@ -7,7 +7,6 @@ import { canWrite, threadComments, type Comment } from '../shared/github.mts';
 import { hasLabel } from '../shared/labels.mts';
 import { isRecord } from '../shared/records.mts';
 import { AGENT_PREFIX, agentHeading } from '../shared/text.mts';
-import { startInWorker } from './start.mts';
 
 const HAND_OVER = agentHeading('Hand-over', 'needs help');
 const ACTIONS = ['list', 'read', 'retry', 'guidance', 'give-up'] as const;
@@ -357,14 +356,6 @@ async function verifyHandOver(
   return trusted;
 }
 
-async function startOnce(root: string): Promise<string> {
-  try {
-    return await startInWorker(root, []);
-  } catch (error) {
-    return message(error);
-  }
-}
-
 async function skipLabelName(repo: Repo, wanted: string): Promise<string> {
   const labels = await ghJson<Named[]>(repo, [
     'label',
@@ -400,8 +391,7 @@ export async function handOverText(root: string): Promise<string> {
   if (input.action === 'retry') {
     await verifyHandOver(repo, input.issue, config, input.expected);
     await editLabels(repo, input.issue, config.labels.needsHuman, config.labels.ready);
-    const start = await startOnce(root);
-    return prettyJson(sortKeys({ action: input.action, issue: input.issue, start }));
+    return prettyJson(sortKeys({ action: input.action, issue: input.issue }));
   }
   if (input.action === 'guidance') {
     const trusted = await verifyHandOver(repo, input.issue, config, input.expected, input.guidance);
@@ -431,13 +421,11 @@ export async function handOverText(root: string): Promise<string> {
         `the guidance comment is on the issue, but the label update failed: ${message(error)}`,
       );
     }
-    const start = await startOnce(root);
     return prettyJson(
       sortKeys({
         action: input.action,
         issue: input.issue,
         comment: existing ? 'existing' : 'posted',
-        start,
       }),
     );
   }

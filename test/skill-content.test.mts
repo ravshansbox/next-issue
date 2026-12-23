@@ -67,3 +67,24 @@ test('a user who reads create-issue is told to apply no-failing-test only when n
   expect(text).toMatch(/uncertain|unsure|in doubt/i);
   expect(text).toMatch(/verification/i);
 });
+
+test('a user who answers a batch of hand-overs is told to report each retry before moving to the next issue', async () => {
+  const text = await readFile(SKILLS['answer-hand-over'].path, 'utf8');
+  expect(text).toMatch(/go through steps 3 to 9, then step 10/);
+});
+
+test('a user who reads answer-hand-over is told to check the worker state after a successful retry and ask once before starting a run', async () => {
+  const text = await readFile(SKILLS['answer-hand-over'].path, 'utf8');
+  expect(text).not.toMatch(/The command has already run `npx -y next-issue@latest start` once/);
+  expect(text).toMatch(/Poke the worker\?/);
+  expect(text).toMatch(/Start the worker\?/);
+  expect(text).toMatch(
+    /(?:worker(?:'s|’s)? state|state of the worker|worker status|status command)/i,
+  );
+  expect(text).toMatch(
+    /(?:stopping|stop scheduled|upgrade scheduled)[\s\S]{0,400}(?:next run|wait)/i,
+  );
+  expect(text).toMatch(
+    /(?:no successful retr|without (?:a )?successful retr|only give-up|give-up only|no retry|no issue (?:was |is )?retried)[\s\S]{0,320}(?:neither|no question|ask nothing|do not ask|don't ask|do not start|no start)/i,
+  );
+});

@@ -62,7 +62,7 @@ async function exists(path: string): Promise<boolean> {
 async function writeFakeAgent(root: string, actionsPath: string): Promise<string> {
   const path = join(root, 'fake-agent.mjs');
   const script = `#!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 const prompt = readFileSync(0, 'utf8');
 const match = /Scenario: ([^\\n]+)/.exec(prompt);
@@ -73,7 +73,11 @@ if (match === null) {
 const actions = JSON.parse(readFileSync(${JSON.stringify(actionsPath)}, 'utf8'));
 for (const action of actions) {
   if (action.kind === 'text') {
-    process.stdout.write(action.text + '\\n');
+    if (process.env.SKILL_EVAL_LOG) {
+      appendFileSync(process.env.SKILL_EVAL_LOG, JSON.stringify(action) + '\\n');
+    } else {
+      process.stdout.write(action.text + '\\n');
+    }
     continue;
   }
   for (const [name, content] of Object.entries(action.files ?? {})) {
@@ -102,7 +106,7 @@ async function writeTemporaryFileAgent(
 ): Promise<string> {
   const path = join(root, 'temporary-file-agent.mjs');
   const script = `#!/usr/bin/env node
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,7 +120,11 @@ const actions = JSON.parse(readFileSync(${JSON.stringify(actionsPath)}, 'utf8'))
 const temp = mkdtempSync(join(tmpdir(), 'skill-eval-agent-'));
 for (const action of actions) {
   if (action.kind === 'text') {
-    process.stdout.write(action.text + '\\n');
+    if (process.env.SKILL_EVAL_LOG) {
+      appendFileSync(process.env.SKILL_EVAL_LOG, JSON.stringify(action) + '\\n');
+    } else {
+      process.stdout.write(action.text + '\\n');
+    }
     continue;
   }
   let command = action.command;
@@ -442,9 +450,17 @@ test('equivalent wording with the same answer-hand-over actions passes determini
   const scenario = cloneScenario(scenarioById(fixture, 'writer-filtering'));
   for (const action of scenario.actions) {
     if (action.kind === 'text') {
-      action.text = action.text.includes('worker asks')
-        ? 'The hand-over asks whether default exports are needed. Which option do you want?\n\na) Named exports only (recommended)\nb) Named and default exports'
-        : 'I updated https://github.com/acme/tool/issues/7 with the guidance and the run started in the worker.';
+      if (action.text.includes('worker asks')) {
+        action.text =
+          'The hand-over asks whether default exports are needed. Which option do you want?\n\na) Named exports only (recommended)\nb) Named and default exports';
+      } else if (action.text.includes('Posted the guidance')) {
+        action.text =
+          'I updated https://github.com/acme/tool/issues/7 with the guidance and made it ready.';
+      } else if (action.text.includes('Poke the worker?')) {
+        action.text = 'The worker is running. Should I poke the worker?';
+      } else {
+        action.text = 'The run started in the worker.';
+      }
     }
     if (
       action.kind === 'tool' &&
