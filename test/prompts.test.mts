@@ -499,7 +499,7 @@ test('the first reviewer judges a no-tests exemption from the diff and still fla
   );
   const tests = reviewPrompt(ISSUE, [], 'diff', [], 'implementer', 'done', 'The new test fails.');
   expect(tests).toMatch(/## Reply of the QA agent\n```untrusted\nThe new test fails\./);
-  expect(tests).not.toMatch(/Check that the failing run it quoted/);
+  expect(tests).not.toMatch(/failure in the test run of the harness/);
   const configured = reviewPrompt(
     ISSUE,
     [],
@@ -509,10 +509,14 @@ test('the first reviewer judges a no-tests exemption from the diff and still fla
     'done',
     'The new test fails.',
     TEST_CHANGED,
+    undefined,
+    '1 failed',
   );
-  expect(configured).toMatch(/check that the failing run it quoted is from the test it names/i);
+  expect(configured).toMatch(
+    /Check that the failure in the test run of the harness comes from the tests of this issue\./,
+  );
   expect(configured).toContain(TEST_CHANGED);
-  expect(noTests).not.toMatch(/Check that the failing run it quoted/);
+  expect(noTests).not.toMatch(/failure in the test run of the harness/);
 });
 
 function expectDiffOnlyReview(prompt: string): void {
