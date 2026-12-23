@@ -40,7 +40,7 @@ test('a user whose change conflicts with the base branch gets the fixer to resol
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
   expect(fixer).toMatch(/src\/a\.ts\nREADME\.md/);
   expect(fixer).toMatch(/conflict markers/);
@@ -89,7 +89,8 @@ test('a user whose resolved merge fails a commit hook gets the hook output to th
   expect(target.messages[1]!).toMatch(/^chore: merge origin\/main \(#7\)$/);
   expect(target.messages[2]!).toMatch(/^chore: merge the base \(#7\)$/);
   expect(target.messages.at(-1)!).toMatch(/^fix: work on #7 \(#7\)$/);
-  expect(target.prompts.at(-1)!.prompt).toMatch(/commitlint: subject may not be empty/);
+  const fixes = target.prompts.filter((entry) => entry.role === 'fixer');
+  expect(fixes.at(-1)!.prompt).toMatch(/commitlint: subject may not be empty/);
 });
 
 test('a user who resumes an issue whose squash failed after a merge of the base gets the change landed with its own subject', async (t) => {
@@ -227,7 +228,7 @@ test('a user whose base branch moves while the fixer resolves a conflict gets th
   expect(await git(base, 'show', `${landed}:a.txt`)).toBe('branch and base');
 });
 
-test('a user who stops now while the fixer resolves a conflict of an approved change gets it landed by the next run with no new review', async (t) => {
+test('a user who stops now while the fixer resolves a conflict of an approved change gets it reviewed again and landed by the next run', async (t) => {
   let stopped: Harness | undefined;
   const { target, base } = await realMerge(t, async (worktree) => {
     await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
@@ -250,7 +251,7 @@ test('a user who stops now while the fixer resolves a conflict of an approved ch
   const report = await resumed.run();
   expect(report.reason).toBe(undefined);
   expect(report.outcome).toBe('done');
-  expect(roles(resumed)).toStrictEqual(['fixer']);
+  expect(roles(resumed)).toStrictEqual(['fixer', 'reviewer']);
   expect(await git(base, 'show', `${await remoteMain(base)}:a.txt`)).toBe('branch and base');
 });
 
@@ -284,7 +285,7 @@ test('a user who stops now while the fixer resolves a conflict with the last che
   expect(report.reason).toBe(undefined);
   expect(report.outcome).toBe('done');
   expect(report.ciFixes).toBe(1);
-  expect(roles(resumed)).toStrictEqual(['fixer']);
+  expect(roles(resumed)).toStrictEqual(['fixer', 'reviewer']);
   expect(await git(base, 'show', `${await remoteMain(base)}:a.txt`)).toBe('branch and base');
 });
 

@@ -186,11 +186,12 @@ test('a user whose check fails gets the fixer with the command and its output, a
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
-  const fix = target.prompts.at(-1)!.prompt;
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
+  const fix = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
   expect(fix).toMatch(/`vitest --changed` failed/);
   expect(fix).toMatch(/vitest --changed broke/);
-  expect(target.checks.map((entry) => `${entry.command}@${entry.head}`)).toStrictEqual([
+  const checks = target.checks.map((entry) => `${entry.command}@${entry.head}`);
+  expect(checks).toStrictEqual([
     'vitest --changed@1',
     'npm run typecheck@2',
     'npm run lint@2',
@@ -198,9 +199,12 @@ test('a user whose check fails gets the fixer with the command and its output, a
     'npm run typecheck@4',
     'npm run lint@4',
     'vitest --changed@4',
+    'npm run typecheck@5',
+    'npm run lint@5',
+    'vitest --changed@5',
   ]);
-  expect(target.baseMerges).toBe(2);
-  expect(target.landed).toStrictEqual(['4']);
+  expect(target.baseMerges).toBe(3);
+  expect(target.landed).toStrictEqual([target.checks.at(-1)!.head]);
   expect(report.ciFixes).toBe(1);
   expect(target.messages.at(-1)!).toMatch(/^feat: add the flag \(#7\)$/);
   expect(target.closed).toStrictEqual([7]);

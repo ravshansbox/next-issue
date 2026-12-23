@@ -30,6 +30,7 @@ import {
   saveEdits,
   setAside,
   uncommit,
+  worktreeTree,
 } from '../shared/git.mts';
 import {
   canWrite,
@@ -132,6 +133,7 @@ export const PORTS = {
   uncommit,
   viewIssue,
   waitForCiChecks,
+  worktreeTree,
 };
 
 export type Ports = typeof PORTS;

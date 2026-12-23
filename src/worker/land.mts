@@ -5,7 +5,7 @@ import { PUSH_TRIES } from './git-land.mts';
 import { updateLocalBase } from './local-base.mts';
 import { localChecks } from './local-checks.mts';
 import { escalateAndFinish, finishDone, stop } from './handover.mts';
-import { AgentChangedHead, type Finished, type Run } from './job.mts';
+import { AgentChangedHead, type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
 import { message } from '../shared/errors.mts';
@@ -15,11 +15,11 @@ import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './u
 
 const GIT_ERROR_CHARS = 1000;
 
-export function landApproved(job: Run): Promise<Finished> {
+export function landApproved(job: Run): Promise<Round> {
   return landing(job, () => landLoop(job));
 }
 
-export function resumeLanding(job: Run, sha: string): Promise<Finished> {
+export function resumeLanding(job: Run, sha: string): Promise<Round> {
   return inLandingLock(job, async () => {
     const { state, context } = job;
     if (
@@ -59,11 +59,11 @@ async function holdsUnlandedFix(job: Run, sha: string): Promise<boolean> {
   return !(await ports.isLanded(worktree, base, config.remote));
 }
 
-function landing(job: Run, work: () => Promise<Finished>): Promise<Finished> {
+function landing(job: Run, work: () => Promise<Round>): Promise<Round> {
   return inLandingLock(job, () => unblocked(job, work));
 }
 
-function inLandingLock(job: Run, work: () => Promise<Finished>): Promise<Finished> {
+function inLandingLock(job: Run, work: () => Promise<Round>): Promise<Round> {
   job.slot?.free();
   return oneAtATime(`${job.context.repo.root}#land`, async () => {
     if (job.context.halted) {
@@ -80,7 +80,7 @@ function inLandingLock(job: Run, work: () => Promise<Finished>): Promise<Finishe
   });
 }
 
-async function unblocked(job: Run, work: () => Promise<Finished>): Promise<Finished> {
+async function unblocked(job: Run, work: () => Promise<Round>): Promise<Round> {
   const { log } = job;
   const unchecked = await uncheckedIssues(job);
   if (unchecked.length === 0) {
@@ -115,7 +115,7 @@ async function uncheckedIssues(job: Run): Promise<number[]> {
   return unchecked.sort((left, right) => left - right);
 }
 
-async function landLoop(job: Run): Promise<Finished> {
+async function landLoop(job: Run): Promise<Round> {
   for (;;) {
     const pushed = await pushChange(job).catch(async (error: unknown) => {
       if (!job.repairing || runStopped()) {
@@ -142,9 +142,10 @@ async function landLoop(job: Run): Promise<Finished> {
   }
 }
 
-async function pushChange(job: Run): Promise<Finished | string> {
+async function pushChange(job: Run): Promise<Round | string> {
   const { context, log, state, worktree } = job;
   const { repo, config, ports, base } = context;
+  const approved = state.phase === 'approved';
   for (let attempt = 1; ;) {
     const rebased = await rebase(job);
     if (rebased !== undefined) {
@@ -156,6 +157,9 @@ async function pushChange(job: Run): Promise<Finished | string> {
     }
     if (checked !== true) {
       return checked;
+    }
+    if (approved && state.phase === 'review') {
+      return ROUND_CONTINUE;
     }
     const sha = await ports.revision(worktree);
     releaseSettled(state);

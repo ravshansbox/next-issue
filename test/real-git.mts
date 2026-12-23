@@ -15,6 +15,7 @@ import {
   saveEdits,
   setAside,
   uncommit,
+  worktreeTree,
 } from '../src/shared/git.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
@@ -43,6 +44,7 @@ const REAL_GIT = {
   squashOnto,
   startMerge,
   uncommit,
+  worktreeTree,
 };
 
 export type Files = Record<string, string>;

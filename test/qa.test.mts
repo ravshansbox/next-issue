@@ -43,9 +43,11 @@ test('a user whose config has no commands.testChanged sees QA add regression tes
   });
   const report = await target.run();
   expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.comments[0]!).toMatch(/^### next-issue · QA: committed\n/);
   expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+    HARNESS_COMMANDS.typecheck,
+    HARNESS_COMMANDS.lint,
     HARNESS_COMMANDS.typecheck,
     HARNESS_COMMANDS.lint,
     HARNESS_COMMANDS.typecheck,

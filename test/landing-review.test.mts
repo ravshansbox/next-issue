@@ -1,0 +1,127 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { HookError } from '../src/shared/git-commit.mts';
+import { clones, git } from './clones.mts';
+import { APPROVE, harness, type Harness, ISSUE, type Plan, roles } from './harness.mts';
+import { useGit } from './real-git.mts';
+
+const REVIEWED_AGAIN = ['qa', 'implementer', 'reviewer', 'fixer', 'reviewer'];
+
+function rolesAtEachPush(target: Harness): string[][] {
+  const pushes: string[][] = [];
+  const pushToBase = target.context.ports.pushToBase;
+  target.context.ports.pushToBase = async (...args) => {
+    pushes.push(roles(target));
+    return pushToBase(...args);
+  };
+  return pushes;
+}
+
+function failSquashHookOnce(target: Harness): void {
+  const squashOnto = target.context.ports.squashOnto;
+  let failed = false;
+  target.context.ports.squashOnto = async (...args) => {
+    if (!failed) {
+      failed = true;
+      throw new HookError('commitlint: subject may not be empty');
+    }
+    return squashOnto(...args);
+  };
+}
+
+const REPAIRS: Array<[string, Plan, (target: Harness) => void]> = [
+  ['fails a local check', { checkCodes: [1] }, () => undefined],
+  ['conflicts with the base', { merges: [['src/a.ts']] }, () => undefined],
+  ['fails the format command', { formatCodes: [0, 1] }, () => undefined],
+  ['fails a git hook', {}, failSquashHookOnce],
+];
+
+for (const [problem, plan, arrange] of REPAIRS) {
+  test(`a user whose approved change ${problem} gets the change of the fixer reviewed again before the push to the base branch`, async (t) => {
+    const target = await harness(t, plan);
+    arrange(target);
+    const pushes = rolesAtEachPush(target);
+    const report = await target.run();
+    expect(report.outcome).toBe('done');
+    expect(pushes).toStrictEqual([REVIEWED_AGAIN]);
+  });
+}
+
+test('a user whose fixer changes an approved change after the last review round gets the issue handed over with nothing pushed', async (t) => {
+  const target = await harness(t, {
+    config: { maxReviewRounds: 1 },
+    verdicts: [APPROVE],
+    checkCodes: [1],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('review budget');
+  expect(target.landed).toStrictEqual([]);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+});
+
+test('a user who stops the run after a fixer commits to an approved change gets that change reviewed by the next run before it lands', async (t) => {
+  const first = await harness(t, { checkCodes: [1] });
+  const commentOnIssue = first.context.ports.commentOnIssue;
+  first.context.ports.commentOnIssue = async (repo, issue, body) => {
+    if (body.includes('fixed local checks')) {
+      first.stopNow();
+      throw new Error('The run stopped.');
+    }
+    return commentOnIssue(repo, issue, body);
+  };
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(first.landed).toStrictEqual([]);
+  const saved = (await first.state())!;
+  const next = await harness(t, {
+    root: first.context.repo.root,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    head: Number(saved.branchHead),
+  });
+  const pushes = rolesAtEachPush(next);
+  expect((await next.run()).outcome).toBe('done');
+  expect(pushes).toStrictEqual([['reviewer']]);
+});
+
+const HOOK_FIXES: Array<[string, string[], (worktree: string) => Promise<unknown>]> = [
+  [
+    'edits a file gets that edit reviewed again',
+    REVIEWED_AGAIN,
+    (worktree) => writeFile(join(worktree, 'hook-fix.txt'), 'fixed\n'),
+  ],
+  [
+    'changes no file sees the change land with no second review',
+    ['qa', 'implementer', 'reviewer', 'fixer'],
+    async () => undefined,
+  ],
+];
+
+for (const [outcome, expected, fix] of HOOK_FIXES) {
+  test(`a user whose git hook fails once on an approved change and whose fixer ${outcome}`, async (t) => {
+    const { repo } = await clones();
+    await git(repo.root, 'config', 'user.name', 't');
+    await git(repo.root, 'config', 'user.email', 't@t');
+    const marker = join(repo.root, '.git', 'fail-once');
+    await writeFile(
+      join(repo.root, '.git', 'hooks', 'pre-commit'),
+      `#!/bin/sh\nif test -f '${marker}'; then rm '${marker}'; exit 1; fi\n`,
+      { mode: 0o755 },
+    );
+    const target = await harness(t, { root: repo.root });
+    useGit(target, fix);
+    const runAgent = target.context.ports.runAgent;
+    let armed = false;
+    target.context.ports.runAgent = async (recorder, request) => {
+      if (request.name === 'reviewer' && !armed) {
+        armed = true;
+        await writeFile(marker, '');
+      }
+      return runAgent(recorder, request);
+    };
+    const pushes = rolesAtEachPush(target);
+    const report = await target.run();
+    expect(report.outcome, report.reason).toBe('done');
+    expect(pushes).toStrictEqual([expected]);
+  });
+}

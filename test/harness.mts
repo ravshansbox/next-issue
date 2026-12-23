@@ -211,7 +211,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   const rerunChecks = [...(plan.rerunChecks ?? [])];
   let rerun = false;
   const rerunDone = new Set(plan.rerunDone ?? []);
-  const verdicts = [...(plan.verdicts ?? [APPROVE])];
+  const verdicts = [...(plan.verdicts ?? [])];
   const commits = [...(plan.commits ?? [])];
   const merges = [...(plan.merges ?? [])];
   const checkCodes = [...(plan.checkCodes ?? [])];
@@ -359,6 +359,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.bodies.push({ number, body });
     },
     saveEdits: async () => undefined,
+    worktreeTree: async () => String(state.prompts.length),
     restoreEdits: async () => undefined,
     discardChanges: async (_worktree, target) => {
       state.discards += 1;
@@ -512,7 +513,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         if (plan.reviewerCommits === true) {
           head += 1;
         }
-        const verdict = verdicts.shift();
+        const verdict = plan.verdicts === undefined ? APPROVE : verdicts.shift();
         return result(
           verdict === undefined
             ? 'reviewed'

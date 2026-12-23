@@ -5,7 +5,7 @@ import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Recorder } from '../src/worker/observe.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
-import { HARNESS_COMMANDS, harness } from './harness.mts';
+import { HARNESS_COMMANDS, harness, roles } from './harness.mts';
 import { pushBase, remoteMain, useGit } from './real-git.mts';
 
 const INSTALL_FORMATTER = 'cp formatter.cfg .formatter';
@@ -43,6 +43,7 @@ test('a user whose base upgrades its formatter while an issue is in review gets 
     },
   });
   expect((await target.run()).outcome).toBe('done');
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   const landed = await remoteMain(other);
   expect([
     await git(other, 'show', `${landed}:a.txt`),

@@ -66,10 +66,11 @@ test('the worker lands a resolved conflict when the base upgrades a dependency u
   const { ports } = target.context;
   ports.runSetup = PORTS.runSetup;
   const runAgent = ports.runAgent;
+  let reviews = 0;
   ports.runAgent = async (recorder, request) => {
     if (request.name === 'implementer') {
       await writeFile(join(request.cwd, 'a.txt'), 'issue\n');
-    } else if (request.name === 'reviewer') {
+    } else if (request.name === 'reviewer' && ++reviews === 1) {
       await pushBase(other, { 'a.txt': 'base\n', 'required-version': '2\n' });
     }
     return runAgent(recorder, request);

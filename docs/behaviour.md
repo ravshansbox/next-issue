@@ -10,7 +10,7 @@ The harness takes the open issues one by one, oldest first, and for each one:
 2. A QA agent writes the tests first. An issue with no behaviour to test skips this step.
 3. An implementer agent does the work and the harness commits it.
 4. A reviewer agent judges the diff. A fixer agent deals with the findings, and the review runs again.
-5. The harness merges the base branch into the change, squashes it into one commit, runs your checks and pushes the commit to the base branch, with no pull request.
+5. The harness merges the base branch into the change, squashes it into one commit, runs your checks and pushes the commit to the base branch, with no pull request. When an agent changes the code during this step, such as to resolve a conflict or fix a failed check, format command or git hook, the reviewer reviews the change again before the push. This counts towards `maxReviewRounds`.
 6. It waits for the checks of that commit. It reruns failed jobs once, then gives the failure to the fixer. A commit with no checks passes.
 7. When the checks pass, it closes the issue and sets `status:done`.
 

@@ -174,6 +174,11 @@ export async function saveEdits(cwd: string): Promise<string | undefined> {
   }
 }
 
+export async function worktreeTree(cwd: string): Promise<string> {
+  const snapshot = await saveEdits(cwd);
+  return git(cwd, ['rev-parse', `${snapshot ?? 'HEAD'}^{tree}`]);
+}
+
 export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {
   const parent = await git(cwd, ['rev-parse', `${snapshot}^`]);
   const output = await gitRaw(cwd, ['diff', '--name-only', '--no-renames', '-z', parent, snapshot]);

@@ -205,6 +205,7 @@ export async function commitWork(
     ((cwd: string, message: string, format: Format) => ports.commitAll(cwd, message, { format }));
   const format = (): Promise<void> => formatWork(job);
   const notes = options.note === undefined ? [] : [options.note];
+  let changed = options.note !== undefined;
   for (;;) {
     subject = withoutClosingReferences(withoutIssueSuffix(subject), fallbackTitle(issue));
     try {
@@ -220,10 +221,16 @@ export async function commitWork(
       const fix = await hookFix(job, error, subject, role);
       subject = fix.subject;
       notes.push({ agent: 'Fixer', outcome: fix.outcome, reply: fix.reply });
+      changed ||= fix.changed;
       continue;
     }
     if (state.phase === 'approved') {
-      state.approvedHead = await ports.revision(worktree);
+      if (changed && state.landed === undefined) {
+        state.phase = 'review';
+        state.approvedHead = undefined;
+      } else {
+        state.approvedHead = await ports.revision(worktree);
+      }
       await writeState(context.repo, state);
     }
     await pushBranch(job);
@@ -285,7 +292,7 @@ async function hookFix(
   error: unknown,
   subject: string,
   role: CommitRole,
-): Promise<{ subject: string; reply: string; outcome: string }> {
+): Promise<{ subject: string; reply: string; outcome: string; changed: boolean }> {
   const { context, issue, log, state, comments } = job;
   const { repo, config } = context;
   const used = state.commitFixes ?? 0;
@@ -304,6 +311,7 @@ async function hookFix(
     error instanceof FormatError
       ? formatPrompt(issue, comments, roleName, error.failure, output, job.reply)
       : hookPrompt(issue, comments, roleName, output, job.reply);
+  const before = await context.ports.worktreeTree(job.worktree);
   const fix = await refundIfCut(job, 'commitFixes', () =>
     log.step('commit-fix', { role, round: state.commitFixes, limit: config.maxCommitFixes }, () =>
       runRole(job, 'fixer', prompt, CODING),
@@ -313,5 +321,6 @@ async function hookFix(
     subject: parseCommitSubject(fix.text, subject),
     reply: fix.text,
     outcome: error instanceof FormatError ? 'fixed format' : 'fixed commit hook',
+    changed: (await context.ports.worktreeTree(job.worktree)) !== before,
   };
 }
