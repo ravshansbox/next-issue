@@ -20,16 +20,19 @@ export async function openJob(
   start: boolean,
   handedOver: boolean,
   pending?: PendingHandOver,
-): Promise<Run> {
+): Promise<Run | undefined> {
   const started = Date.now();
   const { repo, config } = context;
   const branch = state.branch;
 
-  await log.step('claim', { label: config.labels.inProgress }, async () => {
+  const claimed = await log.step('claim', { label: config.labels.inProgress }, async () => {
     await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
     await setStatus(context, issue.number, config.labels.inProgress);
-    await context.ports.setMachineLabel(repo, issue.number);
+    return context.ports.setMachineLabel(repo, issue.number, state.machineLabel);
   });
+  if (!claimed) {
+    return undefined;
+  }
   state.machineLabel = machineLabel(hostname());
   await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
   await setNativeStatus(context, log, issue.number, 'In progress');

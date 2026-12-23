@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { asError } from './errors.mts';
+import { asError, parseJson } from './errors.mts';
 import { gh, ghApi, ghOnce, type Named, names, repoArg, viewJson } from './gh.mts';
 import type { Repo } from './git.mts';
 import { lines } from './text.mts';
@@ -52,29 +52,72 @@ export async function removeLabels(repo: Repo, issue: number, remove: string[]):
   }
 }
 
+export async function labelEvents(repo: Repo, issue: number): Promise<[string, string | null][]> {
+  const raw = await ghApi(
+    repo,
+    `issues/${issue}/events`,
+    '.[] | select(.event == "labeled") | [.label.name, .actor.login] | @json',
+    { paginate: true },
+  );
+  return lines(raw).map(
+    (line) =>
+      parseJson(
+        line,
+        () => `gh gave a label event of #${issue} that is not valid JSON: ${line}`,
+      ) as [string, string | null],
+  );
+}
+
+async function addedBefore(
+  repo: Repo,
+  issue: number,
+  rivals: string[],
+  held: string,
+): Promise<boolean> {
+  const added = (await labelEvents(repo, issue)).map(([name]) => name.toLowerCase());
+  const mine = added.lastIndexOf(held.toLowerCase());
+  return rivals.some((rival) => added.lastIndexOf(rival) < mine);
+}
+
 export function machineLabel(host: string): string {
   return `${MACHINE_PREFIX}${host.toLowerCase()}`;
 }
 
 export function hasForeignMachineLabel(labels: string[], claimed?: string): boolean {
+  return foreignMachineLabels(labels, claimed).length > 0;
+}
+
+function foreignMachineLabels(labels: string[], claimed?: string): string[] {
   const own = new Set([machineLabel(hostname())]);
   if (claimed !== undefined) {
     own.add(claimed.toLowerCase());
   }
-  return labels.some((label) => {
-    const name = label.toLowerCase();
-    return name.startsWith(MACHINE_PREFIX) && !own.has(name);
-  });
+  return labels
+    .map((label) => label.toLowerCase())
+    .filter((name) => name.startsWith(MACHINE_PREFIX) && !own.has(name));
 }
 
-export async function setMachineLabel(repo: Repo, issue: number): Promise<void> {
+export async function setMachineLabel(
+  repo: Repo,
+  issue: number,
+  claimed?: string,
+): Promise<boolean> {
   const own = machineLabel(hostname());
+  if (hasForeignMachineLabel(await labelsOf(repo, issue), claimed)) {
+    return false;
+  }
+  await setLabel(repo, issue, own, []);
   const current = await labelsOf(repo, issue);
-  const stale = current.filter((label) => {
-    const name = label.toLowerCase();
-    return name.startsWith(MACHINE_PREFIX) && name !== own;
-  });
-  await setLabel(repo, issue, own, stale);
+  const rivals = foreignMachineLabels(current, claimed);
+  const held = claimed !== undefined && hasLabel(current, claimed) ? claimed : own;
+  if (rivals.length > 0 && (await addedBefore(repo, issue, rivals, held))) {
+    await removeLabels(repo, issue, [own]);
+    return false;
+  }
+  if (claimed !== undefined && claimed.toLowerCase() !== own) {
+    await removeLabels(repo, issue, [claimed]);
+  }
+  return true;
 }
 
 export async function ensureLabel(repo: Repo, label: string): Promise<void> {

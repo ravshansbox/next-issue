@@ -592,6 +592,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     setMachineLabel: async (_repo, number) => {
       refuseWhenStopped();
       state.machines.push(number);
+      return true;
     },
     setIssueStatus: async (_repo, number, status) => {
       refuseWhenStopped();

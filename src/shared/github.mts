@@ -13,7 +13,7 @@ import {
   viewJson,
 } from './gh.mts';
 import type { Repo } from './git.mts';
-import { hasLabel } from './labels.mts';
+import { hasLabel, labelEvents } from './labels.mts';
 import { lines } from './text.mts';
 
 export type Issue = {
@@ -247,21 +247,7 @@ export async function labeler(
   issue: number,
   label: string,
 ): Promise<string | undefined> {
-  const raw = await ghApi(
-    repo,
-    `issues/${issue}/events`,
-    '.[] | select(.event == "labeled") | [.label.name, .actor.login] | @json',
-    { paginate: true },
-  );
-  const added = lines(raw)
-    .map(
-      (line) =>
-        parseJson(
-          line,
-          () => `gh gave a label event of #${issue} that is not valid JSON: ${line}`,
-        ) as [string, string | null],
-    )
-    .filter(([name]) => hasLabel([name], label));
+  const added = (await labelEvents(repo, issue)).filter(([name]) => hasLabel([name], label));
   const last = added.at(-1);
   return last === undefined ? undefined : (last[1] ?? GHOST);
 }

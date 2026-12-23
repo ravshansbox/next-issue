@@ -1,6 +1,7 @@
 import { untrustedEditors } from './editors.mts';
 import { enterReview, settleSquash } from './enter-review.mts';
 import type { Cli } from '../shared/config.mts';
+import { elapsedMs } from '../shared/durations.mts';
 import { branchName } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { issueFailure, runStopped, withIssueScope } from '../shared/children.mts';
@@ -27,9 +28,11 @@ import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
 import {
   type IssueState,
   type PendingHandOver,
+  dropState,
   newState,
   readState,
   resetState,
+  writeState,
 } from '../shared/state.mts';
 import type { IssueReport } from '../shared/summary.mts';
 import { beforeBaseSettled } from './unsettled.mts';
@@ -81,7 +84,7 @@ async function processInScope(
 
   const state = startState(issue, saved, handedOver);
 
-  let report: IssueReport;
+  let report: IssueResult | undefined;
   try {
     report = closing
       ? await finishClosing(context, issue, cli, log, state, started)
@@ -96,6 +99,12 @@ async function processInScope(
           saved?.pendingHandOver,
           slot,
         );
+    if (report === undefined) {
+      await (saved === undefined ? dropState(repo, issue.number) : writeState(repo, saved));
+      log.event('issue.skip', { title: issue.title, reason: 'other-machine' });
+      log.event('issue.end', { outcome: 'skipped', ms: elapsedMs(started) });
+      return silentSkip(issue);
+    }
   } catch (error) {
     if (!runStopped()) {
       if (!handedOver && !(error instanceof BranchFastForwardError)) {
@@ -159,16 +168,21 @@ async function work(
   handedOver: boolean,
   pending: PendingHandOver | undefined,
   slot: Slot | undefined,
-): Promise<IssueReport> {
-  const { job, setup } = await beforeBaseSettled(state, context.base, async () => {
-    const opened = {
-      ...(await openJob(context, issue, cli, log, state, start, handedOver, pending)),
-      slot,
-    };
+): Promise<IssueReport | undefined> {
+  const prepared = await beforeBaseSettled(state, context.base, async () => {
+    const claimed = await openJob(context, issue, cli, log, state, start, handedOver, pending);
+    if (claimed === undefined) {
+      return undefined;
+    }
+    const opened = { ...claimed, slot };
     await settleReview(opened);
     await settleSquash(opened);
     return { job: opened, setup: await setUp(opened) };
   });
+  if (prepared === undefined) {
+    return undefined;
+  }
+  const { job, setup } = prepared;
   if (setup.done) {
     return setup.report;
   }
