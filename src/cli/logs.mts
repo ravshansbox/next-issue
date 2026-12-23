@@ -1,5 +1,4 @@
-import { spawn } from 'node:child_process';
-import { fstatSync, writeSync } from 'node:fs';
+import { readFileSync, readdirSync, readlinkSync, writeSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -36,50 +35,60 @@ function completeLines(text: string, tail?: number): { shown: string[]; rest: st
   return { shown: tail === undefined ? filled : filled.slice(-tail), rest };
 }
 
-function isPipe(fd: number): boolean {
+function fdFlags(pid: string, fd: string): number | undefined {
   try {
-    const stats = fstatSync(fd);
-    return stats.isFIFO() || stats.isSocket();
+    const info = readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8');
+    const match = /^flags:\s*([0-7]+)/m.exec(info);
+    const digits = match?.[1];
+    return digits === undefined ? undefined : Number.parseInt(digits, 8);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-type PipeWatch = { closed: () => boolean; close: () => void };
-
-function watchPipe(): PipeWatch {
-  let pipeClosed = false;
-  let child: ReturnType<typeof spawn> | undefined;
-  if (process.platform === 'linux' && isPipe(process.stdout.fd)) {
-    child = spawn('tail', ['-f', `--pid=${process.pid}`, '/dev/null'], {
-      stdio: ['ignore', 'inherit', 'ignore'],
-    });
-    child.on('error', () => {
-      child = undefined;
-    });
-    child.on('exit', (_code, signal) => {
-      if (signal === 'SIGPIPE') {
-        pipeClosed = true;
+function pipeHasReader(link: string): boolean {
+  for (const pid of readdirSync('/proc')) {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) {
+      continue;
+    }
+    let fds: string[];
+    try {
+      fds = readdirSync(`/proc/${pid}/fd`);
+    } catch {
+      continue;
+    }
+    for (const fd of fds) {
+      try {
+        if (readlinkSync(`/proc/${pid}/fd/${fd}`) !== link) {
+          continue;
+        }
+      } catch {
+        continue;
       }
-      child = undefined;
-    });
+      const flags = fdFlags(pid, fd);
+      if (flags !== undefined && (flags & 3) === 0) {
+        return true;
+      }
+    }
   }
-  return {
-    closed: () => pipeClosed,
-    close: () => {
-      child?.kill('SIGKILL');
-      child = undefined;
-    },
-  };
+  return false;
 }
 
-function stdoutOpen(watch: PipeWatch): boolean {
+function stdoutOpen(): boolean {
   try {
     writeSync(process.stdout.fd, '');
   } catch {
     return false;
   }
-  return !watch.closed();
+  if (process.platform !== 'linux') {
+    return true;
+  }
+  try {
+    const link = readlinkSync(`/proc/${process.pid}/fd/${process.stdout.fd}`);
+    return !link.startsWith('pipe:[') || pipeHasReader(link);
+  } catch {
+    return true;
+  }
 }
 
 async function printLines(lines: string[], print: (text: string) => Promise<void>): Promise<void> {
@@ -138,7 +147,6 @@ export async function followLog(
   let file = start;
   let handle = await open(file, 'r');
   const control = stopper();
-  const watch = watchPipe();
   const unlisten = listenForStop(control.stop);
   let decoder = new StringDecoder('utf8');
   let position = 0;
@@ -157,7 +165,7 @@ export async function followLog(
       rest = complete.rest;
       first = false;
       await printLines(complete.shown, print);
-      if (!stdoutOpen(watch)) {
+      if (!stdoutOpen()) {
         control.stop();
       }
       if (control.stopped) {
@@ -182,7 +190,6 @@ export async function followLog(
     }
   } finally {
     unlisten();
-    watch.close();
     await handle.close();
   }
   return 0;
