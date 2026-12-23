@@ -52,7 +52,7 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run format
       - run: git diff --exit-code
-      - run: pnpm run test:changed --base "${{ github.event.before }}"
+      - run: pnpm run test
       - run: pnpm run build
       - run: .github/scripts/release-bump.test.sh
       - run: .github/scripts/repair-release.test.sh
