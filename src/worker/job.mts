@@ -1,5 +1,11 @@
-import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
-import { failIssue, runStopped } from '../shared/children.mts';
+import {
+  AccountError,
+  type AgentResult,
+  failsBriefly,
+  passesWithTime,
+  type Profile,
+} from './agents.mts';
+import { failIssue, refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { type Cli, type Config, type HuntSeverity, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
@@ -7,6 +13,7 @@ import { readTextIfPresent } from '../shared/files.mts';
 import type { Repo } from '../shared/git.mts';
 import type { Issue, IssueStatus } from '../shared/github.mts';
 import type { Recorder } from './observe.mts';
+import { REAL_CLOCK } from './poll.mts';
 import type { Ports } from './ports.mts';
 import { notesBlock } from './prompts.mts';
 import type { Slot } from './slots.mts';
@@ -82,6 +89,24 @@ export class AgentChangedHead extends Error {
   }
 }
 
+const AGENT_RETRY_WAIT_MS = 5_000;
+
+async function holdWorktree(job: Run, head: string): Promise<() => Promise<void>> {
+  const { context, worktree, branch } = job;
+  const { ports } = context;
+  const restoreMerge = await ports.holdMerge(worktree);
+  if (restoreMerge !== undefined) {
+    return restoreMerge;
+  }
+  const edits = await ports.saveEdits(worktree);
+  return async () => {
+    await ports.discardChanges(worktree, head, branch);
+    if (edits !== undefined) {
+      await ports.restoreEdits(worktree, edits);
+    }
+  };
+}
+
 export async function runRole(
   job: Run,
   role: 'implementer' | 'reviewer' | 'fixer' | 'qa',
@@ -108,11 +133,23 @@ export async function runRole(
     const before = await ports.revision(job.worktree);
     const changedHead = async (): Promise<boolean> =>
       !runStopped() && (await ports.revision(job.worktree)) !== before;
-    const result = await ports.runAgent(job.log, request).catch(async (failure: unknown) => {
-      if (!(failure instanceof AccountError) && (await changedHead())) {
-        throw new AgentChangedHead(role, failure);
+    const restore = await holdWorktree(job, before);
+    const attempt = (): Promise<AgentResult> =>
+      ports.runAgent(job.log, request).catch(async (failure: unknown) => {
+        if (!(failure instanceof AccountError) && (await changedHead())) {
+          throw new AgentChangedHead(role, failure);
+        }
+        throw failure;
+      });
+    const result = await attempt().catch(async (failure: unknown) => {
+      if (runStopped() || failure instanceof AgentChangedHead || !failsBriefly(failure)) {
+        throw failure;
       }
-      throw failure;
+      job.log.event('agent.retry', { role, error: failure.message });
+      await REAL_CLOCK.sleep(AGENT_RETRY_WAIT_MS);
+      refuseWhenStopped();
+      await restore();
+      return attempt();
     });
     if (await changedHead()) {
       throw new AgentChangedHead(role);

@@ -128,6 +128,8 @@ function passingError(failure: string): AssistantError | undefined {
   return RATE_LIMIT_MARKER.test(failure) ? 'rate_limit' : undefined;
 }
 
+const BRIEF_FAILURE_MARKER = /request timed out|fetch failed|upstream_interrupted/i;
+
 const AGENT_STDERR_TAIL = 2000;
 
 const AGENT_DRAIN_MS = 200;
@@ -145,6 +147,14 @@ export class AccountError extends Error {
 
 export function passesWithTime(failure: unknown): failure is AccountError {
   return failure instanceof AccountError && PASSING_ERRORS.has(failure.error);
+}
+
+export function failsBriefly(failure: unknown): failure is Error {
+  return (
+    failure instanceof Error &&
+    !(failure instanceof AccountError) &&
+    BRIEF_FAILURE_MARKER.test(failure.message)
+  );
 }
 
 type PiUsage = {

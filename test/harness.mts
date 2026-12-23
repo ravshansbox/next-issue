@@ -358,6 +358,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     editIssueBody: async (_repo, number, body) => {
       state.bodies.push({ number, body });
     },
+    holdMerge: async () => undefined,
     saveEdits: async () => undefined,
     worktreeTree: async () => String(state.prompts.length),
     restoreEdits: async () => undefined,

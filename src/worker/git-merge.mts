@@ -1,8 +1,17 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { failedWith, run, succeeded } from '../shared/exec.mts';
 import { readTextOrEmpty } from '../shared/files.mts';
 import { commitStaged, stageTrackedFiles } from '../shared/git-commit.mts';
-import { currentBranch, fetchBase, git, isAncestor, resetHard, succeeds } from '../shared/git.mts';
+import {
+  currentBranch,
+  fetchBase,
+  git,
+  isAncestor,
+  resetHard,
+  stageEverything,
+  succeeds,
+} from '../shared/git.mts';
 
 type MergeStart = { target: string; files: string[] | undefined; unmarked: string[] };
 
@@ -91,6 +100,34 @@ export async function unmergedFiles(cwd: string): Promise<string[]> {
     throw new Error(failedWith(`git ${args.join(' ')}`, listed));
   }
   return listed.stdout.split('\0').filter((file) => file !== '');
+}
+
+const MERGE_FILES = ['index', 'MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE'];
+
+export async function holdMerge(cwd: string): Promise<(() => Promise<void>) | undefined> {
+  if (!(await merging(cwd))) {
+    return undefined;
+  }
+  const folder = await git(cwd, ['rev-parse', '--absolute-git-dir']);
+  const saved = await Promise.all(
+    MERGE_FILES.map(async (name) => {
+      const path = join(folder, name);
+      return { path, content: await readFile(path) };
+    }),
+  );
+  const putBack = async (): Promise<void> => {
+    for (const { path, content } of saved) {
+      await writeFile(path, content);
+    }
+  };
+  await stageEverything(cwd);
+  const tree = await git(cwd, ['write-tree']);
+  await putBack();
+  return async () => {
+    await stageEverything(cwd);
+    await git(cwd, ['read-tree', '--reset', '-u', tree]);
+    await putBack();
+  };
 }
 
 async function merging(cwd: string): Promise<boolean> {

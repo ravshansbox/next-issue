@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
-import { git, revision, succeeds } from './git.mts';
+import {
+  excludePath,
+  git,
+  revision,
+  succeeds,
+  untrackedNestedRepositoryExclusions,
+} from './git.mts';
 import { outputBlock } from './text.mts';
 
 export class HookError extends Error {}
@@ -79,18 +85,6 @@ export async function commitEverything(
 
 export async function stageTrackedFiles(cwd: string): Promise<void> {
   await git(cwd, ['add', '-u', '--', ...(await indexedSubmoduleExclusions(cwd))]);
-}
-
-async function untrackedNestedRepositoryExclusions(cwd: string): Promise<string[]> {
-  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
-  return untracked
-    .split('\0')
-    .filter((path) => path.endsWith('/'))
-    .map((path) => excludePath(path.slice(0, -1)));
-}
-
-function excludePath(path: string): string {
-  return `:(exclude,literal,top)${path}`;
 }
 
 async function stageSubmoduleUpdates(cwd: string): Promise<void> {

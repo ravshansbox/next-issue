@@ -85,6 +85,7 @@ Format your base branch once before you start, or the first issue may change unr
 - The `cli` field, or `start --cli`, picks the agent CLI.
 - `models` sets a model per role: `default`, `implementer`, `reviewer`, `fixer` and `hunter`. A role with no setting uses `default`. The QA agent uses `implementer`.
 - A setting is `<model>`, `<model>:<thinking>` or `<cli>:<model>:<thinking>`.
+- When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter is not retried. Ignored files and edits inside submodules are not put back.
 - The agents read the project instructions that their CLI finds. `AGENTS.md` works with all three CLIs. In Claude Code, a `CLAUDE.md` takes precedence, so import `AGENTS.md` from it to keep both.
 - `.next-issue/notes.md` carries short lessons from one issue to the next.
 
