@@ -173,4 +173,4 @@ Use them from the main worktree. A linked worktree may not load them; with Claud
 
 ## Run files
 
-Each run writes its log, summary and agent sessions to `.next-issue/runs/`. The harness deletes them after `keepRunDays` days. The worker writes to `.next-issue/worker.log`.
+Each run writes its log, summary and agent sessions to `.next-issue/runs/`. The harness deletes them after `keepRunDays` days. A saved pi session leaves out partial message and tool updates. The worker writes to `.next-issue/worker.log`.

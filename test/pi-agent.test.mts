@@ -192,6 +192,46 @@ test('the worker saves the session of a pi agent under the session folder of the
   expect(saved).toMatch(/"message_end"/);
 });
 
+async function savedEvents(recorder: { sessionDir: string }) {
+  const [name] = await readdir(recorder.sessionDir);
+  const saved = await readFile(join(recorder.sessionDir, name!), 'utf8');
+  return saved
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+test('a user who reads the saved session of a pi agent finds the finished messages and the tool starts and results without partial updates', async (t) => {
+  const { recorder, request } = await pi(t, [
+    toolUse('bash', { command: 'echo tool-output' }),
+    toolUse('read', { path: 'missing.txt' }),
+    text('all done'),
+  ]);
+  await runAgent(recorder, request);
+  const events = await savedEvents(recorder);
+  const types = events.map((event) => event.type);
+  expect(types).not.toContain('tool_execution_update');
+  expect(types).not.toContain('message_update');
+  const of = (type: string) => JSON.stringify(events.filter((event) => event.type === type));
+  expect(of('message_end')).toContain('all done');
+  expect(of('tool_execution_start')).toContain('echo tool-output');
+  expect(
+    events
+      .filter((event) => event.type === 'tool_execution_end')
+      .map(({ toolName, isError }) => [toolName, isError]),
+  ).toStrictEqual([
+    ['bash', false],
+    ['read', true],
+  ]);
+  expect(of('tool_execution_end')).toContain('tool-output');
+});
+
+test('a user who reads the saved session of a failed pi agent finds the error of its model', async (t) => {
+  const { recorder, request } = await pi(t, [{ error: 'pi says no' }]);
+  await expect(runAgent(recorder, request)).rejects.toThrow('pi says no');
+  expect(JSON.stringify(await savedEvents(recorder))).toContain('pi says no');
+});
+
 test('a user without pi on PATH gets an agent error that says pi was not found', async (t) => {
   const { recorder, request } = await pi(t);
   const runtime = { env: { ...request.runtime.env, PATH: join(request.cwd, 'empty') } };

@@ -171,6 +171,8 @@ type PiEvent =
 
 const PI_FAILURES: ReadonlySet<string> = new Set(['error', 'aborted']);
 
+const PI_PARTIAL_EVENTS: ReadonlySet<string> = new Set(['message_update', 'tool_execution_update']);
+
 const PI_TOOLS: Record<string, string> = {
   Write: 'write',
   Edit: 'edit',
@@ -537,7 +539,9 @@ function observe(log: Recorder, session: Session, message: StreamMessage, cwd: s
 }
 
 function observePi(log: Recorder, session: Session, event: PiEvent, cwd: string): void {
-  session.messages.push(event);
+  if (!PI_PARTIAL_EVENTS.has(event.type)) {
+    session.messages.push(event);
+  }
   if (event.type === 'session') {
     session.sessionId = event.id;
   } else if (event.type === 'tool_execution_start') {
