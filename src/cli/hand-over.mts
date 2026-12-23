@@ -5,8 +5,8 @@ import { gh, ghJson, ghOnce, names, type Named } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
 import { canWrite, threadComments, type Comment } from '../shared/github.mts';
 import { hasLabel } from '../shared/labels.mts';
-import { isRecord } from '../shared/records.mts';
 import { AGENT_PREFIX, agentHeading } from '../shared/text.mts';
+import { fieldRecord, onlyFields, readStdin } from './input.mts';
 
 const HAND_OVER = agentHeading('Hand-over', 'needs help');
 const ACTIONS = ['list', 'read', 'retry', 'guidance', 'give-up'] as const;
@@ -28,30 +28,6 @@ type Input =
   | { action: 'read'; issue: number }
   | { action: 'retry' | 'give-up'; issue: number; expected: Expected }
   | { action: 'guidance'; issue: number; guidance: string; expected: Expected };
-
-async function readStdin(): Promise<string> {
-  process.stdin.setEncoding('utf8');
-  let raw = '';
-  for await (const chunk of process.stdin) {
-    raw += chunk;
-  }
-  return raw;
-}
-
-function fieldRecord(value: unknown, what: string): Record<string, unknown> {
-  if (!isRecord(value) || Array.isArray(value)) {
-    throw new Error(`${what} must be a JSON object`);
-  }
-  return value;
-}
-
-function onlyFields(value: Record<string, unknown>, allowed: string[], what: string): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw new Error(`${what} has an unknown field: ${key}`);
-    }
-  }
-}
 
 function issueNumber(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {

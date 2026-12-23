@@ -3,15 +3,7 @@ import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, sortKeys } from '../shared/files.mts';
 import { detectRepo } from '../shared/git.mts';
 import { isRecord } from '../shared/records.mts';
-
-async function readStdin(): Promise<string> {
-  process.stdin.setEncoding('utf8');
-  let raw = '';
-  for await (const chunk of process.stdin) {
-    raw += chunk;
-  }
-  return raw;
-}
+import { readStdin } from './input.mts';
 
 function parseInput(raw: string): Record<string, unknown> {
   if (raw.trim() === '') {

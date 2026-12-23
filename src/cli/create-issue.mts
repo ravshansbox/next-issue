@@ -10,6 +10,7 @@ import { ensureLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { isRecord } from '../shared/records.mts';
 import { stateDir } from '../shared/state.mts';
 import { run, succeeded } from '../shared/exec.mts';
+import { fieldRecord, onlyFields, readStdin } from './input.mts';
 import { startInWorker } from './start.mts';
 
 type PlanIssue = {
@@ -35,30 +36,6 @@ type StateIssue = PlanIssue & {
 type State = { issues: StateIssue[] };
 
 type FoundIssue = { number: number; title: string; body: string | null; url: string };
-
-async function readStdin(): Promise<string> {
-  process.stdin.setEncoding('utf8');
-  let raw = '';
-  for await (const chunk of process.stdin) {
-    raw += chunk;
-  }
-  return raw;
-}
-
-function fieldRecord(value: unknown, what: string): Record<string, unknown> {
-  if (!isRecord(value) || Array.isArray(value)) {
-    throw new Error(`${what} must be a JSON object`);
-  }
-  return value;
-}
-
-function onlyFields(value: Record<string, unknown>, allowed: string[], what: string): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw new Error(`${what} has an unknown field: ${key}`);
-    }
-  }
-}
 
 function numberList(value: unknown, what: string, least: number): number[] {
   if (value === undefined) {
