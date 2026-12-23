@@ -106,7 +106,7 @@ async function withoutIgnored(
     return run;
   }
   const kept = jobs.filter((job) => !ignored.includes(job.name));
-  if (kept.length === jobs.length) {
+  if (kept.length === jobs.length || unexplainedFailure(run, jobs)) {
     return run;
   }
   if (kept.length === 0) {
@@ -120,6 +120,10 @@ async function withoutIgnored(
     conclusion: jobsConclusion(kept, run.conclusion, jobs.some(failedRun)),
     jobs: kept,
   };
+}
+
+function unexplainedFailure(run: BaseRun, jobs: Job[]): boolean {
+  return failedRun(run) && run.conclusion !== AWAITS_APPROVAL && !jobs.some(failedRun);
 }
 
 function completedJob(job: Job): boolean {

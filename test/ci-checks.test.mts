@@ -1417,6 +1417,48 @@ for (const ignoredChecks of [['release'], []]) {
   });
 }
 
+const SKIPPED_RELEASE_JOB = {
+  databaseId: 12,
+  name: 'release',
+  status: 'completed',
+  conclusion: 'skipped',
+};
+
+for (const [jobsDescription, jobs] of [
+  [
+    'a passed test job and a skipped ignored release job',
+    [
+      { databaseId: 11, name: 'test', status: 'completed', conclusion: 'success' },
+      SKIPPED_RELEASE_JOB,
+    ],
+  ],
+  ['only a skipped ignored release job', [SKIPPED_RELEASE_JOB]],
+] as const) {
+  test(`a user whose landed commit has a failed workflow with ${jobsDescription} does not get the issue closed or done`, async (t) => {
+    const target = await harness(t, {
+      config: {
+        checkGraceSeconds: 0,
+        checkIntervalSeconds: 1,
+        maxCiFixes: 0,
+        ignoredChecks: ['release'],
+      },
+    });
+    await fakeRunsGh(t, [RELEASE_FAILED_CI], [{ ...RELEASE_FAILED_CI, attempt: 2 }], {
+      sha: '2',
+      jobs: {
+        1: [...jobs],
+      },
+    });
+    target.context.ports.waitForCiChecks = waitForCiChecks;
+    target.context.ports.rerunFailedCi = rerunFailedCi;
+    target.context.ports.failedCiLogs = failedCiLogs;
+    const report = await target.run();
+    expect(report.outcome).not.toBe('done');
+    expect(target.closed).toStrictEqual([]);
+    expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
+  });
+}
+
 for (const [runConclusion, reason, comment] of [
   [
     'failure',
