@@ -1093,9 +1093,9 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     const { child, exited } = await servingWorker(t, root);
     const dir = dirname(lockPath);
     await writeFile(join(dir, 'other.sock'), '');
-    await rename(join(dir, 'other.sock'), socketPath);
     await writeFile(join(dir, 'other.lock'), `${child.pid} ${await processStart(child.pid!)}\n`);
     await rename(join(dir, 'other.lock'), lockPath);
+    await rename(join(dir, 'other.sock'), socketPath);
     child.kill(signal);
     await exited;
     expect((await readdir(dir)).sort()).toStrictEqual(['worker.lock', 'worker.sock']);
