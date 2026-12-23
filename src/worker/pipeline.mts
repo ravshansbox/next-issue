@@ -110,7 +110,7 @@ async function processInScope(
   if (failure !== undefined) {
     throw failure;
   }
-  return report;
+  return context.setupBroken === true ? { ...report, halt: true } : report;
 }
 
 async function wasHandedOver(

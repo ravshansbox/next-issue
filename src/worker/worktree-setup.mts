@@ -17,6 +17,7 @@ export async function setUp(job: Run): Promise<Round> {
       : undefined;
   const setup = await restoreOnStop(job, saved, () => runSetup(job));
   if (succeeded(setup)) {
+    job.context.failedSetup = undefined;
     if (job.resumed) {
       await evenWhenStopped(() =>
         job.context.ports.discardChanges(job.worktree, saved, job.branch),
@@ -29,7 +30,17 @@ export async function setUp(job: Run): Promise<Round> {
     }
     return ROUND_CONTINUE;
   }
+  countFailedSetup(job);
   return failSetup(job, setup, saved, unsettledBase(job));
+}
+
+function countFailedSetup(job: Run): void {
+  const { context, issue, log } = job;
+  if (context.failedSetup !== undefined && context.failedSetup !== issue.number) {
+    context.setupBroken = true;
+    log.event('setup.stop', { reason: 'setup failed for two issues in a row' });
+  }
+  context.failedSetup = issue.number;
 }
 
 async function setupStart(job: Run, current: string): Promise<string> {

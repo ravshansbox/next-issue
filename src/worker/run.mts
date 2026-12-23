@@ -119,6 +119,7 @@ export function watchRun(
   controls.onHunter?.(() => hunt.busy());
   return watchIssues({
     ...loop,
+    stop: () => loop.stop() || context.setupBroken === true,
     wait: async (minutes, woken) => {
       recorder.event('watch.wait', { minutes });
       passStart = recorder.summary();

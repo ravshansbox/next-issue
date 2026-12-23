@@ -22,6 +22,8 @@ export type Context = {
   base: string;
   stopAfterRound: () => boolean;
   halted: boolean;
+  failedSetup?: number;
+  setupBroken?: boolean;
   availableAgentCalls: number;
   recorder: Recorder;
   ports: Ports;

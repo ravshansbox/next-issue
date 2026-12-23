@@ -35,6 +35,7 @@ Option A.
 - It does not revert when it cannot tell whether a change is on the base or whether its checks pass. It hands the issue over and halts, so a person decides.
 - A person answers on the issue, with the `answer-hand-over` skill, and the next run claims it again.
 - When the base branch is broken and cannot be fixed, the run claims no new issue.
+- When setup fails or times out at the start of two different issues in a row, the machine is likely broken, so the run claims no new issue and ends.
 
 ## Consequences
 
