@@ -161,28 +161,12 @@ export async function discardChanges(
   return reset;
 }
 
-export function excludePath(path: string): string {
-  return `:(exclude,literal,top)${path}`;
-}
-
-export async function untrackedNestedRepositoryExclusions(cwd: string): Promise<string[]> {
-  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
-  return untracked
-    .split('\0')
-    .filter((path) => path.endsWith('/'))
-    .map((path) => excludePath(path.slice(0, -1)));
-}
-
-export async function stageEverything(cwd: string): Promise<void> {
-  await git(cwd, ['add', '-A', '--', ...(await untrackedNestedRepositoryExclusions(cwd))]);
-}
-
 export async function saveEdits(cwd: string): Promise<string | undefined> {
   if (!(await isDirty(cwd))) {
     return undefined;
   }
   try {
-    await stageEverything(cwd);
+    await git(cwd, ['add', '-A']);
     const snapshot = await git(cwd, ['stash', 'create', 'next-issue: edits']);
     return snapshot === '' ? undefined : snapshot;
   } finally {

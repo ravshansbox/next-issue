@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import { commitAll, saveSetupOutput } from '../src/shared/git-commit.mts';
 import { pushToBase, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
-import { abortMerge, commitMerge, holdMerge, startMerge } from '../src/worker/git-merge.mts';
+import { abortMerge, commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
   diff,
   discardChanges,
@@ -30,7 +30,6 @@ const REAL_GIT = {
   diff,
   discardChanges,
   findWorktree,
-  holdMerge,
   isDirty,
   isLanded,
   latestSubject,

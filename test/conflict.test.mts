@@ -1,11 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import type { Config } from '../src/shared/config.mts';
 import { commitAll, HookError } from '../src/shared/git-commit.mts';
 import { pushToBase, squashOnto } from '../src/worker/git-land.mts';
-import { abortMerge, commitMerge, holdMerge, startMerge } from '../src/worker/git-merge.mts';
+import { abortMerge, commitMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
   currentBranch,
   diff,
@@ -139,7 +139,6 @@ const REAL_GIT = {
   diff,
   discardChanges,
   findWorktree,
-  holdMerge,
   isDirty,
   latestSubject,
   pushToBase,
@@ -429,33 +428,4 @@ test('a user whose fixer checks out another branch and then fails gets a hand-ov
   expect(await git(target.context.repo.root, 'rev-parse', ISSUE_BRANCH)).toBe(strayHead);
   expect(await currentBranch(worktree)).toBe('other');
   expect(target.pushed.length).toBe(1);
-});
-
-test('a user whose conflict fixer fails briefly gets it run again on the same unresolved merge and the change landed', async (t) => {
-  const tries: string[] = [];
-  const { target, base } = await realMerge(t, async (worktree) => {
-    tries.push(
-      [
-        await git(worktree, 'rev-parse', 'MERGE_HEAD'),
-        await git(worktree, 'status', '--porcelain', '--untracked-files=all'),
-        await readFile(join(worktree, 'a.txt'), 'utf8'),
-      ].join('\n'),
-    );
-    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
-    if (tries.length === 1) {
-      await writeFile(join(worktree, 'left-over.txt'), 'left over\n');
-      await git(worktree, 'add', '-A');
-      throw new Error('The fixer agent failed: fetch failed: Connect Timeout Error');
-    }
-  });
-  const report = await target.run();
-  expect(report.reason).toBe(undefined);
-  expect(report.outcome).toBe('done');
-  expect(report.ciFixes).toBe(1);
-  expect(tries.length).toBe(2);
-  expect(tries[1]).toBe(tries[0]);
-  expect(await git(base, 'show', `${await remoteMain(base)}:a.txt`)).toBe('branch and base');
-  expect(await git(base, 'ls-tree', '--name-only', await remoteMain(base))).not.toContain(
-    'left-over.txt',
-  );
 });
