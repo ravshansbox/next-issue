@@ -70,6 +70,11 @@ export function branchName(issue: number): string {
   return String(issue);
 }
 
+export function branchIssue(branch: string): number | undefined {
+  const match = /^(\d+)(?:-(?:dispute|detached|kept)-.+)?$/.exec(branch);
+  return match === null ? undefined : Number(match[1]);
+}
+
 export async function isDirty(cwd: string): Promise<boolean> {
   const status = await git(cwd, ['status', '--porcelain', '--untracked-files=normal']);
   return status.length > 0;
@@ -229,6 +234,35 @@ export async function disputeBranches(repo: Repo, branch: string): Promise<strin
     `refs/heads/${branch}-dispute-*`,
   ]);
   return lines(list);
+}
+
+export async function issueBranches(
+  repo: Repo,
+  branch: string,
+): Promise<{ name: string; sha: string }[]> {
+  const list = await git(repo.root, [
+    'for-each-ref',
+    '--format=%(refname:lstrip=2) %(objectname)',
+    `refs/heads/${branch}`,
+    ...['dispute', 'detached', 'kept'].map((kind) => `refs/heads/${branch}-${kind}-*`),
+  ]);
+  return lines(list)
+    .map((line) => {
+      const [name, sha] = line.split(' ') as [string, string];
+      return { name, sha };
+    })
+    .filter(({ name }) => !name.includes('/'));
+}
+
+export async function remoteBranchHead(
+  repo: Repo,
+  remote: string,
+  branch: string,
+): Promise<string> {
+  const ref = `refs/heads/${branch}`;
+  const listed = await git(repo.root, ['ls-remote', '--refs', remote, ref]);
+  const line = lines(listed).find((entry) => entry.endsWith(`\t${ref}`));
+  return line?.split('\t')[0] ?? '';
 }
 
 export async function fetchBase(cwd: string, base: string, remote: string): Promise<string> {

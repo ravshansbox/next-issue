@@ -1,8 +1,5 @@
 import { expect, test } from 'vitest';
-import { pendingIssues } from '../src/worker/pending.mts';
-import { processIssue } from '../src/worker/pipeline.mts';
-import { APPROVE, changes, harness, ISSUE } from './harness.mts';
-import type { IssueReport } from '../src/shared/summary.mts';
+import { APPROVE, changes, harness } from './harness.mts';
 
 test('the worker pushes the issue branch after the implementer commit and after the squash, then deletes the remote branch once the issue lands', async (t) => {
   const target = await harness(t);
@@ -56,23 +53,6 @@ test('a worker that hands an issue over keeps its remote branch', async (t) => {
 test('a worker whose issue fails with an error keeps its remote branch', async (t) => {
   const target = await harness(t, { fail: 'diff' });
   expect((await target.run()).outcome).toBe('error');
-  expect(target.remoteDeleted).toStrictEqual([]);
-});
-
-test('a person who closes an issue keeps its remote branch when the worker drops the issue', async (t) => {
-  const first = await harness(t, { commits: [false] });
-  expect((await first.run()).outcome).toBe('needs-human');
-  const target = await harness(t, {
-    saved: await first.state(),
-    open: [],
-    closed: [{ ...ISSUE, labels: ['status:needs-human'] }],
-    disputes: ['7-dispute-1'],
-  });
-  const reports: IssueReport[] = [];
-  for (const issue of await pendingIssues(target.context)) {
-    reports.push(await processIssue(target.context, issue));
-  }
-  expect(reports.every((report) => report.outcome === 'skipped')).toBeTruthy();
   expect(target.remoteDeleted).toStrictEqual([]);
 });
 

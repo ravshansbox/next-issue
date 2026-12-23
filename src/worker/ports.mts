@@ -22,7 +22,9 @@ import {
   isDirty,
   isLanded,
   isOnBase,
+  issueBranches,
   latestSubject,
+  remoteBranchHead,
   restoreEdits,
   revision,
   saveEdits,
@@ -44,8 +46,14 @@ import {
   viewIssue,
 } from '../shared/github.mts';
 import { huntWorktree } from './hunt.mts';
-import { ensureLabel, setLabel, setMachineLabel } from '../shared/labels.mts';
-import { addWorktree, fastForwardBase, findWorktree, removeWorktree } from '../shared/worktree.mts';
+import { ensureLabel, removeLabels, setLabel, setMachineLabel } from '../shared/labels.mts';
+import {
+  addWorktree,
+  fastForwardBase,
+  findWorktree,
+  linkedWorktree,
+  removeWorktree,
+} from '../shared/worktree.mts';
 
 export type SetupResult = { code: number; stderr: string; timedOut?: boolean };
 
@@ -90,14 +98,18 @@ export const PORTS = {
   isDirty,
   isLanded,
   isOnBase,
+  issueBranches,
   issueEditors,
   labeler,
   latestSubject,
+  linkedWorktree,
   openBlockers,
   openIssues,
   pushBranch,
   pushToBase,
   reapplyRevert,
+  remoteBranchHead,
+  removeLabels,
   removeWorktree,
   repositorySlug,
   rerunFailedCi,

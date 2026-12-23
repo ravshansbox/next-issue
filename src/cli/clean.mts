@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
+import { type Config, leftoverLabels } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import { unlessMissing } from '../shared/files.mts';
-import { viewJson } from '../shared/gh.mts';
+import { type Named, names, viewJson } from '../shared/gh.mts';
 import {
+  branchIssue,
   fetchBase,
   git,
   gitFetch,
@@ -13,7 +15,8 @@ import {
   remoteDeleteFailure,
   type Repo,
 } from '../shared/git.mts';
-import { defaultBranch, NO_ISSUE } from '../shared/github.mts';
+import { closedIssuesWith, defaultBranch, NO_ISSUE } from '../shared/github.mts';
+import { hasLabel, removeLabels } from '../shared/labels.mts';
 import { going } from '../shared/protocol.mts';
 import { dropState, savedIssues, STATE_DIR } from '../shared/state.mts';
 import { lines } from '../shared/text.mts';
@@ -41,14 +44,25 @@ type Refs = { local: Map<string, string>; remote: Map<string, string> };
 
 export async function clean(
   repo: Repo,
-  remote: string,
+  config: Config,
   yes: boolean,
   report: Report,
 ): Promise<number> {
+  const { remote } = config;
+  const labels = leftoverLabels(config).filter((label) => label !== '');
   const refs = await readRefs(repo, remote);
   const worktrees = await listWorktrees(repo);
-  const { closed, failures } = await closedIssues(repo, await candidates(repo, refs, worktrees));
-  const { leftovers, kept } = await findLeftovers(repo, remote, closed, refs, worktrees);
+  const failures: string[] = [];
+  let labelled: number[] = [];
+  try {
+    labelled = await closedIssuesWith(repo, labels);
+  } catch (error) {
+    failures.push(`cannot list the closed issues with status labels: ${message(error)}`);
+  }
+  const found = await closedIssues(repo, await candidates(repo, refs, worktrees, labelled), labels);
+  failures.push(...found.failures);
+  const closed = [...found.closed.keys()];
+  const { leftovers, kept } = await findLeftovers(repo, remote, found.closed, refs, worktrees);
   for (const failure of failures) {
     await report(failure);
   }
@@ -120,11 +134,6 @@ async function readRefs(repo: Repo, remote: string): Promise<Refs> {
   return { local: branches(local), remote: branches(listed) };
 }
 
-function localIssue(branch: string): number | undefined {
-  const match = /^(\d+)(?:-(?:dispute|detached)-.+)?$/.exec(branch);
-  return match === null ? undefined : Number(match[1]);
-}
-
 async function worktreeIssue(repo: Repo, worktree: ListedWorktree): Promise<number | undefined> {
   const match = /next-issue-(\d+)$/.exec(worktree.path);
   if (worktree.main || match === null) {
@@ -134,11 +143,17 @@ async function worktreeIssue(repo: Repo, worktree: ListedWorktree): Promise<numb
   return (await samePath(worktree.path, worktreePath(repo, issue))) ? issue : undefined;
 }
 
-async function candidates(repo: Repo, refs: Refs, worktrees: ListedWorktree[]): Promise<number[]> {
+async function candidates(
+  repo: Repo,
+  refs: Refs,
+  worktrees: ListedWorktree[],
+  labelled: number[],
+): Promise<number[]> {
   const found = [
+    ...labelled,
     ...(await savedIssues(repo)),
     ...(await Promise.all(worktrees.map((worktree) => worktreeIssue(repo, worktree)))),
-    ...[...refs.local.keys()].map(localIssue),
+    ...[...refs.local.keys()].map(branchIssue),
     ...[...refs.remote.keys()].filter((name) => /^\d+$/.test(name)).map(Number),
   ];
   const busy = await busyIssues(repo.root);
@@ -151,14 +166,22 @@ async function candidates(repo: Repo, refs: Refs, worktrees: ListedWorktree[]): 
 async function closedIssues(
   repo: Repo,
   issues: number[],
-): Promise<{ closed: number[]; failures: string[] }> {
-  const closed: number[] = [];
+  labels: string[],
+): Promise<{ closed: Map<number, string[]>; failures: string[] }> {
+  const closed = new Map<number, string[]>();
   const failures: string[] = [];
   for (const issue of issues) {
     try {
-      const found = await viewJson<{ state: string; url?: string }>(repo, issue, 'state,url');
+      const found = await viewJson<{ state: string; url?: string; labels?: Named[] }>(
+        repo,
+        issue,
+        'state,url,labels',
+      );
       if (found.state === 'CLOSED' && found.url?.includes('/pull/') !== true) {
-        closed.push(issue);
+        closed.set(
+          issue,
+          names(found.labels ?? []).filter((label) => hasLabel(labels, label)),
+        );
       }
     } catch (error) {
       if (!errorMatches(error, NO_ISSUE)) {
@@ -172,23 +195,23 @@ async function closedIssues(
 async function findLeftovers(
   repo: Repo,
   remote: string,
-  closed: number[],
+  closed: Map<number, string[]>,
   refs: Refs,
   worktrees: ListedWorktree[],
 ): Promise<Found> {
   const found: Found = { leftovers: [], kept: [] };
-  if (closed.length === 0) {
+  if (closed.size === 0) {
     return found;
   }
   const base = await fetchBase(repo.root, await defaultBranch(repo), remote);
-  const remoteBranches = closed.map(String).filter((name) => refs.remote.has(name));
+  const remoteBranches = [...closed.keys()].map(String).filter((name) => refs.remote.has(name));
   if (remoteBranches.length > 0) {
     await gitFetch(repo.root, [remote, ...remoteBranches.map((name) => `refs/heads/${name}`)]);
   }
   const notLanded = async (sha: string) =>
     (await isAncestor(repo.root, sha, base)) ? '' : ` (not landed ${sha.slice(0, 7)})`;
   const saved = await savedIssues(repo);
-  for (const issue of closed) {
+  for (const [issue, stale] of closed) {
     const add = (text: string, remove: Leftover['remove']) =>
       found.leftovers.push({ issue, text, remove });
     const keep = (text: string) => found.kept.push({ issue, text });
@@ -218,7 +241,7 @@ async function findLeftovers(
       });
     }
     for (const [branch, sha] of refs.local) {
-      if (localIssue(branch) !== issue) {
+      if (branchIssue(branch) !== issue) {
         continue;
       }
       const holder = (await holders(worktrees, branch)).find((worktree) => worktree !== removable);
@@ -233,6 +256,12 @@ async function findLeftovers(
       add(`remote branch ${issue} on ${remote}${await notLanded(sha)}`, () =>
         deleteRemote(repo, remote, String(issue), sha),
       );
+    }
+    if (stale.length > 0) {
+      add(`labels ${stale.join(', ')}`, async () => {
+        await removeLabels(repo, issue, stale);
+        return undefined;
+      });
     }
   }
   return found;

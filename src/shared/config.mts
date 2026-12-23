@@ -370,6 +370,10 @@ export function managedLabels(config: Config): string[] {
   );
 }
 
+export function leftoverLabels(config: Config): string[] {
+  return managedLabels(config).filter((name) => name !== config.labels.done);
+}
+
 export type ConfigChange =
   | { kind: 'value'; value: string }
   | { kind: 'null' }

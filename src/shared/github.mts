@@ -95,6 +95,25 @@ export async function openIssues(
   return parsed.map(toIssue);
 }
 
+export async function closedIssuesWith(repo: Repo, labels: string[]): Promise<number[]> {
+  if (labels.length === 0) {
+    return [];
+  }
+  const parsed = await ghJson<{ number: number }[]>(repo, [
+    'issue',
+    'list',
+    '--state',
+    'closed',
+    '--search',
+    labelFilter(labels, [], []).trim(),
+    '--limit',
+    '1000',
+    '--json',
+    'number',
+  ]);
+  return parsed.map((item) => item.number);
+}
+
 export async function viewIssue(repo: Repo, issue: number): Promise<Issue & { open: boolean }> {
   const parsed = await viewJson<RawIssue & { state: string }>(repo, issue, `${ISSUE_FIELDS},state`);
   return { ...toIssue(parsed), open: parsed.state === 'OPEN' };

@@ -8,64 +8,25 @@ import { packageVersion } from '../src/shared/version.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { git } from './clones.mts';
-import { installGh } from './fake-gh.mts';
+import { DENIED, fakeIssues, type Issues } from './fake-gh.mts';
 import { repository, serveBase, until } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRuns } from './worker-harness.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 const TERMINAL_STDIN = '--import=data:text/javascript,process.stdin.isTTY=true';
-const DENIED = 'HTTP 403: Resource not accessible by integration';
+const LEFT_LABELS = ['status:todo', 'status:in-progress', 'status:in-review', 'status:needs-human'];
 
 process.env.HOME = await tempDir();
 
-type Issues = Record<number, 'OPEN' | 'CLOSED' | 'UNREADABLE'>;
+type Clone = { root: string; served: string; labels: (issue: number) => Promise<string[]> };
 
-async function fakeIssues(t: TestContext, issues: Issues): Promise<void> {
-  const dir = await tempDir();
-  const script = join(dir, 'gh.cjs');
-  await writeFile(
-    script,
-    `const issues = ${JSON.stringify(issues)};
-const args = process.argv.slice(2);
-const value = (name) => args[args.indexOf(name) + 1];
-const fail = (text) => {
-  process.stderr.write(text + '\\n');
-  process.exit(1);
-};
-const json = (number) => ({
-  number: Number(number),
-  title: 'Issue ' + number,
-  body: '',
-  createdAt: '2026-01-01T00:00:00Z',
-  labels: [],
-  state: issues[number],
-});
-if (args[0] === 'repo' && args[1] === 'view') {
-  console.log(JSON.stringify({ defaultBranchRef: { name: 'main' } }));
-} else if (args[0] === 'issue' && args[1] === 'view') {
-  const number = args[2];
-  if (issues[number] === undefined) fail('Could not resolve to an issue or pull request');
-  if (issues[number] === 'UNREADABLE') fail('${DENIED}');
-  console.log(JSON.stringify(json(number)));
-} else if (args[0] === 'issue' && args[1] === 'list') {
-  const wanted = args.includes('--state') ? value('--state').toUpperCase() : 'OPEN';
-  const found = Object.keys(issues).filter(
-    (number) => issues[number] !== 'UNREADABLE' && (wanted === 'ALL' || issues[number] === wanted),
-  );
-  console.log(JSON.stringify(found.map(json)));
-} else {
-  fail('unexpected: ' + args.join(' '));
-}
-`,
-  );
-  await installGh(t, dir, `exec "${process.execPath}" "${script}" "$@"\n`);
-}
-
-type Clone = { root: string; served: string };
-
-async function clone(t: TestContext, issues: Issues): Promise<Clone> {
-  await fakeIssues(t, issues);
+async function clone(
+  t: TestContext,
+  issues: Issues,
+  labels: Record<number, string[]> = {},
+): Promise<Clone> {
+  const labelsOf = await fakeIssues(t, issues, labels);
   const served = await tempDir();
   await git(served, 'init', '-q', '-b', 'main');
   await git(served, 'commit', '-q', '--allow-empty', '-m', 'base');
@@ -88,7 +49,7 @@ async function clone(t: TestContext, issues: Issues): Promise<Clone> {
   await git(root, 'config', 'user.email', 't@t');
   await git(root, 'fetch', '-q', 'origin');
   await git(root, 'checkout', '-q', '-B', 'main', 'origin/main');
-  return { root, served };
+  return { root, served, labels: labelsOf };
 }
 
 function newCommit(cwd: string, message: string): Promise<string> {
@@ -131,6 +92,7 @@ async function leftovers({ root }: Clone, issue: number) {
   await git(worktree, 'reset', '-q', '--hard', commit);
   await branch(root, `${issue}-dispute-1`);
   await branch(root, `${issue}-detached-abcdef0`);
+  await branch(root, `${issue}-kept-abcdef0`);
   await git(root, 'push', '-q', 'origin', `${issue}:${issue}`);
   return { commit, worktree };
 }
@@ -139,7 +101,12 @@ async function expectLeftovers({ root, served }: Clone, issue: number): Promise<
   expect(await exists(stateFile(root, issue))).toBe(true);
   expect(await exists(join(root, '.worktrees', `next-issue-${issue}`))).toBe(true);
   expect(await branches(root)).toStrictEqual(
-    expect.arrayContaining([`${issue}`, `${issue}-dispute-1`, `${issue}-detached-abcdef0`]),
+    expect.arrayContaining([
+      `${issue}`,
+      `${issue}-dispute-1`,
+      `${issue}-detached-abcdef0`,
+      `${issue}-kept-abcdef0`,
+    ]),
   );
   expect(await branches(served)).toContain(`${issue}`);
 }
@@ -204,6 +171,7 @@ test('a user who answers yes to clean sees every leftover of a closed issue list
   expect(listed).toContain('.worktrees/next-issue-1007');
   expect(listed).toContain('1007-dispute-1');
   expect(listed).toContain('1007-detached-abcdef0');
+  expect(listed).toContain('1007-kept-abcdef0');
   expect(lines(listed, /\b1007\b/)).toMatch(/origin|remote/i);
   expect(lines(listed, /not landed/)).toContain(commit.slice(0, 7));
   expect(lines(listed, /1007-dispute-1/)).not.toContain('not landed');
@@ -434,6 +402,24 @@ test('a user whose worktree git cannot remove sees clean fail with the reason fr
   expect(await run.exited, run.output()).toBe(1);
   expect(run.output()).toContain('kept on purpose');
   expect(await exists(worktree)).toBe(true);
+});
+
+test('a user who runs clean --yes sees the status labels of a closed issue listed and removed when they are the only leftover, while the done, machine and other labels and open issues keep theirs', async (t) => {
+  const kept = ['status:done', 'machine:elsewhere', 'type: bug'];
+  const target = await clone(
+    t,
+    { 1007: 'CLOSED', 1008: 'OPEN' },
+    { 1007: [...LEFT_LABELS, ...kept], 1008: LEFT_LABELS },
+  );
+
+  const run = clean(t, target.root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  for (const label of LEFT_LABELS) {
+    expect(run.output()).toContain(label);
+  }
+  expect(await target.labels(1007)).toStrictEqual(kept);
+  expect(await target.labels(1008)).toStrictEqual(LEFT_LABELS);
 });
 
 test('a user who runs --help sees the clean command and its --yes option', async (t) => {

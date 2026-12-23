@@ -367,6 +367,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       return moved || plan.reviewerWrites === true;
     },
     disputeBranches: async () => plan.disputes ?? [],
+    issueBranches: async () => [],
+    linkedWorktree: async () => (removed ? undefined : join(root, 'worktree')),
+    remoteBranchHead: async () => '',
+    removeLabels: async () => undefined,
     ensureLabel: async () => undefined,
     failedCiLogs: async () => {
       await hangIf('logs');

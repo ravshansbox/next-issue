@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext } from 'vitest';
 import { tempDir } from './temp-dir.mts';
@@ -25,6 +25,88 @@ export async function installGh(t: TestContext, dir: string, script: string): Pr
   t.onTestFinished(() => {
     process.env.PATH = process.env.PATH?.replace(`${dir}:`, '');
   });
+}
+
+export const DENIED = 'HTTP 403: Resource not accessible by integration';
+
+export type Issues = Record<number, 'OPEN' | 'CLOSED' | 'UNREADABLE'>;
+
+export async function fakeIssues(
+  t: TestContext,
+  issues: Issues,
+  labels: Record<number, string[]> = {},
+): Promise<(issue: number) => Promise<string[]>> {
+  const dir = await tempDir();
+  const script = join(dir, 'gh.cjs');
+  const store = join(dir, 'labels.json');
+  await writeFile(store, JSON.stringify(labels));
+  await writeFile(
+    script,
+    `const fs = require('node:fs');
+const issues = ${JSON.stringify(issues)};
+const store = ${JSON.stringify(store)};
+const labels = JSON.parse(fs.readFileSync(store, 'utf8'));
+const args = process.argv.slice(2);
+const values = (name) =>
+  args.flatMap((arg, index) => (args[index - 1] === name ? [arg] : []));
+const fail = (text) => {
+  process.stderr.write(text + '\\n');
+  process.exit(1);
+};
+const has = (number, label) =>
+  (labels[number] ?? []).some((name) => name.toLowerCase() === label.toLowerCase());
+const json = (number) => ({
+  number: Number(number),
+  title: 'Issue ' + number,
+  body: '',
+  createdAt: '2026-01-01T00:00:00Z',
+  labels: (labels[number] ?? []).map((name) => ({ name })),
+  state: issues[number],
+});
+const matches = (number) => {
+  const search = values('--search').join(' ');
+  const wanted = [...search.matchAll(/(-?)label:((?:"[^"]*"|[^ ,]+)(?:,(?:"[^"]*"|[^ ,]+))*)/g)];
+  return (
+    values('--label').every((label) => has(number, label)) &&
+    wanted.every(([, not, group]) => {
+      const any = group.match(/"[^"]*"|[^,]+/g).map((label) => label.replaceAll('"', ''));
+      return any.some((label) => has(number, label)) !== (not === '-');
+    })
+  );
+};
+if (args[0] === 'repo' && args[1] === 'view') {
+  console.log(JSON.stringify({ defaultBranchRef: { name: 'main' } }));
+} else if (args[0] === 'issue' && args[1] === 'view') {
+  const number = args[2];
+  if (issues[number] === undefined) fail('Could not resolve to an issue or pull request');
+  if (issues[number] === 'UNREADABLE') fail('${DENIED}');
+  console.log(JSON.stringify(json(number)));
+} else if (args[0] === 'issue' && args[1] === 'list') {
+  const state = (values('--state')[0] ?? 'open').toUpperCase();
+  const found = Object.keys(issues).filter(
+    (number) =>
+      issues[number] !== 'UNREADABLE' &&
+      (state === 'ALL' || issues[number] === state) &&
+      matches(number),
+  );
+  console.log(JSON.stringify(found.map(json)));
+} else if (args[0] === 'issue' && args[1] === 'edit') {
+  const number = args[2];
+  const removed = values('--remove-label')
+    .flatMap((value) => value.split(','))
+    .map((label) => label.toLowerCase());
+  labels[number] = [
+    ...(labels[number] ?? []).filter((name) => !removed.includes(name.toLowerCase())),
+    ...values('--add-label'),
+  ];
+  fs.writeFileSync(store, JSON.stringify(labels));
+} else {
+  fail('unexpected: ' + args.join(' '));
+}
+`,
+  );
+  await installGh(t, dir, `exec "${process.execPath}" "${script}" "$@"\n`);
+  return async (issue) => JSON.parse(await readFile(store, 'utf8'))[issue] ?? [];
 }
 
 export async function idleGh(t: TestContext): Promise<NodeJS.ProcessEnv> {

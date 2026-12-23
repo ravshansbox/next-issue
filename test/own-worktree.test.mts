@@ -3,11 +3,13 @@ import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
 import { clones, commit, git } from './clones.mts';
+import { fakeIssues } from './fake-gh.mts';
 import { harness, ISSUE } from './harness.mts';
 import { landedFiles, useGit } from './real-git.mts';
 import { newState } from '../src/shared/state.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
+import { PORTS } from '../src/worker/ports.mts';
 
 async function personWorktree(): Promise<{ root: string; mine: string; head: string }> {
   const { repo } = await clones();
@@ -45,21 +47,26 @@ test('a person who answers the hand-over of issue 7 without moving their worktre
   expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
 });
 
-test('a person who closes issue 7 after it was refused for their worktree on branch 7 keeps the worktree and branch while the next run removes the state file', async (t) => {
+test('a person who closes issue 7 after it was refused for their worktree on branch 7 keeps the worktree and branches while the next run removes the state file and status labels', async (t) => {
   const { root, mine, head } = await personWorktree();
   await claim(t, root, ['status:todo']);
-  const target = await harness(t, { root, open: [], closed: [ISSUE], disputes: ['7-dispute-1'] });
-  useGit(target, async () => undefined);
+  await git(mine, 'push', '-q', 'origin', '7');
+  await git(root, 'branch', '7-dispute-1', head);
+  const labelsOf = await fakeIssues(t, { 7: 'CLOSED' }, { 7: ['status:needs-human'] });
+  const target = await harness(t, { root });
+  Object.assign(target.context.ports, PORTS);
   const reports = [];
   for (const issue of await pendingIssues(target.context)) {
     reports.push(await processIssue(target.context, issue));
   }
   expect(reports.map((report) => report.outcome)).toStrictEqual(['skipped']);
   expect(await target.state()).toBe(undefined);
-  expect(target.deleted).toStrictEqual([]);
+  expect(await labelsOf(7)).toStrictEqual([]);
   expect(existsSync(mine)).toBe(true);
   expect(await git(mine, 'branch', '--show-current')).toBe('7');
   expect(await git(mine, 'rev-parse', 'HEAD')).toBe(head);
+  expect(await git(root, 'rev-parse', '7-dispute-1')).toBe(head);
+  expect(await git(root, 'ls-remote', 'origin', 'refs/heads/7')).toContain(head);
 });
 
 test('a person whose worktree holds branch 7 keeps it and the branch when a run finds issue 7 closed right before the claim with no saved state', async (t) => {

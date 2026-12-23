@@ -11,6 +11,7 @@ import {
   gitFetch,
   isAncestor,
   oneFetchAtATime,
+  remoteBranchHead,
   remoteRef,
   type Repo,
   resetHard,
@@ -152,11 +153,10 @@ async function hasBranch(repo: Repo, name: string): Promise<boolean> {
 }
 
 async function fetchIssueHead(repo: Repo, remote: string, branch: string): Promise<string> {
-  const source = `refs/heads/${branch}`;
-  const listed = await git(repo.root, ['ls-remote', '--refs', remote, source]);
-  if (!listed.split('\n').some((line) => line.endsWith(`\t${source}`))) {
+  if ((await remoteBranchHead(repo, remote, branch)) === '') {
     return '';
   }
+  const source = `refs/heads/${branch}`;
   const upstream = remoteRef(remote, branch);
   return oneFetchAtATime(async () => {
     await git(repo.root, ['fetch', remote, `+${source}:${upstream}`]);
@@ -178,7 +178,7 @@ async function updateBase(repo: Repo, base: string, remote: string): Promise<boo
   return oneFetchAtATime(() => succeeds(repo.root, args));
 }
 
-async function linkedWorktree(repo: Repo, issue: number): Promise<string | undefined> {
+export async function linkedWorktree(repo: Repo, issue: number): Promise<string | undefined> {
   const path = worktreePath(repo, issue);
   for (const [index, lines] of (await worktreeBlocks(repo)).entries()) {
     if (index === 0) {
@@ -298,8 +298,13 @@ function worktreeLine(lines: string[]): string | undefined {
   return lines.find((line) => line.startsWith('worktree '))?.slice('worktree '.length);
 }
 
-export async function removeWorktree(repo: Repo, path: string): Promise<boolean> {
-  if (await succeeds(repo.root, ['worktree', 'remove', path])) {
+export async function removeWorktree(
+  repo: Repo,
+  path: string,
+  options?: { force: boolean },
+): Promise<boolean> {
+  const force = options?.force ? ['--force'] : [];
+  if (await succeeds(repo.root, ['worktree', 'remove', ...force, path])) {
     return true;
   }
   try {

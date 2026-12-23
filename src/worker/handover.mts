@@ -1,5 +1,5 @@
 import { runStopped } from '../shared/children.mts';
-import type { Cli } from '../shared/config.mts';
+import { type Cli, leftoverLabels } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import type { Issue } from '../shared/github.mts';
@@ -129,14 +129,10 @@ export async function dropClosed(
   if (saved !== undefined && blocksLanding(saved, context.base)) {
     log.event('land.released', { held: heldOnBase(saved, context.base), reason: 'closed' });
   }
-  try {
-    if (openedOwnWorktree(saved)) {
-      await cleanUp(context, log, issue.number, saved.branch);
-    }
-    await dropState(context.repo, issue.number);
-  } catch (error) {
-    log.event('drop.error', { error: message(error) });
+  if (saved !== undefined) {
+    await removeLeftovers(context, log, issue.number, saved);
   }
+  await attempt(log, {}, () => dropState(context.repo, issue.number));
   return {
     issue: issue.number,
     outcome: 'skipped',
@@ -145,6 +141,61 @@ export async function dropClosed(
     reviewRounds: 0,
     ms: 0,
   };
+}
+
+async function removeLeftovers(
+  context: Context,
+  log: Recorder,
+  issue: number,
+  saved: IssueState,
+): Promise<void> {
+  const { repo, ports, config } = context;
+  if (openedOwnWorktree(saved)) {
+    const { branch } = saved;
+    await attempt(log, {}, async () => {
+      const path = await ports.linkedWorktree(repo, issue);
+      if (path !== undefined) {
+        await removeOrKeep(context, log, 'worktree.kept', { path }, () =>
+          ports.removeWorktree(repo, path, { force: true }),
+        );
+      }
+    });
+    await attempt(log, { branch }, async () => {
+      for (const { name, sha } of await ports.issueBranches(repo, branch)) {
+        await attempt(log, { branch: name }, async () => {
+          const fields = { branch: name };
+          if (
+            await removeOrKeep(context, log, 'branch.kept', fields, () =>
+              ports.deleteBranch(repo, name),
+            )
+          ) {
+            log.event('branch.removed', { branch: name, sha });
+          }
+        });
+      }
+    });
+    await attempt(log, { branch, remote: config.remote }, async () => {
+      const sha = await ports.remoteBranchHead(repo, config.remote, branch);
+      if (
+        sha !== '' &&
+        (await removeOrKeep(context, log, 'branch.remote-kept', { branch }, () =>
+          ports.deleteRemoteBranch(repo, config.remote, branch, sha),
+        ))
+      ) {
+        log.event('branch.remote-removed', { branch, sha });
+      }
+    });
+  }
+  const labels = leftoverLabels(config);
+  await attempt(log, { labels }, () => ports.removeLabels(repo, issue, labels));
+}
+
+async function attempt(log: Recorder, fields: Fields, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    log.event('drop.error', { ...fields, error: message(error) });
+  }
 }
 
 export function stop(job: Run, reason?: string): IssueReport {
@@ -228,10 +279,12 @@ async function removeOrKeep(
   kind: string,
   fields: Fields,
   remove: () => Promise<boolean>,
-): Promise<void> {
-  if (!(await oneAtATime(context.repo.root, remove))) {
+): Promise<boolean> {
+  const removed = await oneAtATime(context.repo.root, remove);
+  if (!removed) {
     log.event(kind, fields);
   }
+  return removed;
 }
 
 function openedOwnWorktree(state: IssueState | undefined): state is IssueState {

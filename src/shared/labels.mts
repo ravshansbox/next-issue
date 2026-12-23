@@ -44,6 +44,14 @@ export async function setLabel(
   }
 }
 
+export async function removeLabels(repo: Repo, issue: number, remove: string[]): Promise<void> {
+  const stale = (await labelsOf(repo, issue)).filter((label) => hasLabel(remove, label));
+  if (stale.length > 0) {
+    const flags = stale.flatMap((name) => ['--remove-label', name]);
+    await gh(repo, ['issue', 'edit', String(issue), ...flags]);
+  }
+}
+
 export function machineLabel(host: string): string {
   return `${MACHINE_PREFIX}${host.toLowerCase()}`;
 }
