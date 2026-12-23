@@ -54,10 +54,12 @@ export async function pollChecks(
       }
       return 'timeout';
     }
-    const state = await read(probe, rest, () => (shown ??= clock.now()));
+    const started = clock.now();
+    shown ??= started;
+    const state = await read(probe, rest);
     refuseWhenStopped();
     if (rest() === 0) {
-      return deadlineOutcome(state, clock.now() - (shown ?? 0), options.graceMs);
+      return deadlineOutcome(state, clock.now() - shown, options.graceMs);
     }
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
@@ -72,7 +74,7 @@ export async function pollChecks(
       }
     } else {
       failures = 0;
-      const outcome = settled(state, clock.now() - (shown ?? 0), options.graceMs);
+      const outcome = settled(state, started - shown, options.graceMs);
       if (outcome !== undefined) {
         return outcome;
       }
@@ -111,13 +113,8 @@ function settled(state: CheckState, waitedMs: number, graceMs: number): CheckSta
   return state === 'pending' ? undefined : state;
 }
 
-async function read(
-  probe: ChecksProbe,
-  remainingMs: () => number,
-  shown: () => void,
-): Promise<CheckState | Error> {
+async function read(probe: ChecksProbe, remainingMs: () => number): Promise<CheckState | Error> {
   try {
-    shown();
     if ((await probe.list(remainingMs)) === 'none') {
       return 'none';
     }

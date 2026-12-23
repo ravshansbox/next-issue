@@ -58,6 +58,38 @@ test('the worker reports none when no check shows up within the grace time', asy
   expect(time.time).toBe(60_000);
 });
 
+for (const first of ['none', 'pass'] as const) {
+  test(`a user whose slow checks read returns ${first} after the grace time sees a check that failed since then`, async () => {
+    const time = fakeClock();
+    let reads = 0;
+    const target: ChecksProbe = {
+      list: async () => {
+        reads += 1;
+        if (reads > 1) {
+          return 'some';
+        }
+        time.time = 61_000;
+        return first === 'none' ? 'none' : 'some';
+      },
+      watch: async () => (reads > 1 ? 'fail' : 'pass'),
+    };
+    expect(await pollChecks(target, OPTIONS, time)).toBe('fail');
+  });
+}
+
+test('a user with no grace time sees the checks pass after the first slow read', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => 'some',
+    watch: async () => {
+      time.time += 61_000;
+      return 'pass';
+    },
+  };
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0 }, time)).toBe('pass');
+  expect(time.time).toBe(61_000);
+});
+
 test('the worker times out at the deadline instead of accepting an earlier pass when the grace period runs into the timeout', async () => {
   const time = fakeClock();
   const target = probe(['some'], ['pass']);
