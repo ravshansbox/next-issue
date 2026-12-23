@@ -214,7 +214,7 @@ export function stopNow(
   return issueReport(issue.number, 'stopped', state, started, reason);
 }
 
-function jobReport(job: Run, outcome: Outcome, reason?: string): IssueReport {
+export function jobReport(job: Run, outcome: Outcome, reason?: string): IssueReport {
   return issueReport(job.issue.number, outcome, job.state, job.started, reason);
 }
 

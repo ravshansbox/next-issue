@@ -18,6 +18,8 @@ When a budget runs out or the work cannot go on, the harness pushes a revert of 
 
 When an agent commits or otherwise moves HEAD, the harness pushes nothing, keeps the worktree as it is and hands the issue over. It does the same when the agent then fails, and the hand-over also gives that failure. An account error still ends or pauses the run instead.
 
+When you close an issue or add the `status:blocked` label while the harness works on it, the harness reads this after the local checks and before each push, and pushes nothing. A closed issue is cleaned up like any closed issue. A blocked issue keeps its branch, saved state and uncommitted edits, and a run resumes it once you remove the label. That resume can delete the uncommitted edits, so save any you need first. An agent that is already running is not stopped, and a change made between the read and the push can still land. When the harness cannot read the issue, it does not push. Once a commit of the issue is on the base branch, neither action stops the checks, repair or revert of that commit in the current run. If that run stops first, a later run leaves them undone.
+
 When the `setup` command fails or times out at the start of two different issues in a row, the harness hands both over, claims no further issue and ends the run, also when it watches. A setup that passes starts the count again. Issues that are already being worked on carry on.
 
 The harness runs the git and `gh` commands for the change itself. It works in its own worktrees, and fast-forwards your local base branch when that is safe.

@@ -4,10 +4,11 @@ import { checkGate, escalateError } from './gate.mts';
 import { PUSH_TRIES } from './git-land.mts';
 import { updateLocalBase } from './local-base.mts';
 import { localChecks } from './local-checks.mts';
-import { escalateAndFinish, finishDone, stop } from './handover.mts';
+import { dropClosed, escalateAndFinish, finishDone, jobReport, stop } from './handover.mts';
 import { AgentChangedHead, type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
+import { hasLabel } from '../shared/labels.mts';
 import { message } from '../shared/errors.mts';
 import { commitLink } from '../shared/gh.mts';
 import { agentHeading, outputBlock } from '../shared/text.mts';
@@ -161,6 +162,12 @@ async function pushChange(job: Run): Promise<Round | string> {
     if (approved && state.phase === 'review') {
       return ROUND_CONTINUE;
     }
+    if ((state.landed ?? []).length === 0) {
+      const withdrawn = await withdrawnReport(job);
+      if (withdrawn !== undefined) {
+        return withdrawn;
+      }
+    }
     const sha = await ports.revision(worktree);
     releaseSettled(state);
     const halted = state.halted;
@@ -217,6 +224,20 @@ async function pushChange(job: Run): Promise<Round | string> {
       );
     }
   }
+}
+
+async function withdrawnReport(job: Run): Promise<Finished | undefined> {
+  const { context, issue, log, state } = job;
+  const { repo, config, ports } = context;
+  const fresh = await ports.viewIssue(repo, issue.number);
+  if (!fresh.open) {
+    return { done: true, report: await dropClosed(context, log, issue, state) };
+  }
+  if (!hasLabel(fresh.labels, config.labels.skip)) {
+    return undefined;
+  }
+  log.event('issue.skip', { title: issue.title, reason: 'stop-label' });
+  return { done: true, report: jobReport(job, 'skipped') };
 }
 
 function landedNote(job: Run): string | undefined {
