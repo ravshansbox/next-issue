@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CODING } from './agents.mts';
 import { parseIssues } from './agent-reply.mts';
 import { HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
@@ -120,7 +119,6 @@ export async function hunt(
         briefing === '' ? prompt : `${briefing}\n\n${prompt}`,
         false,
       ),
-      profile: CODING,
       cli,
       model: config.models.hunter ?? config.models.default,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),

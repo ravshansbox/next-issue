@@ -1,4 +1,3 @@
-import { REVIEWING } from './agents.mts';
 import { runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { remoteRef } from '../shared/git.mts';
@@ -142,7 +141,6 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
           cutDiff,
           qaRedOutput(job),
         ),
-        REVIEWING,
       ),
     ),
   );

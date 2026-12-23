@@ -1244,7 +1244,7 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
   const { child, exited } = await spawnWorker(
     t,
     root,
-    `import { serve } from ${JSON.stringify(SERVE)}; import { REVIEWING, runAgent } from ${JSON.stringify(AGENTS)}; import { Recorder } from ${JSON.stringify(OBSERVE)}; import { runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); process.on('SIGUSR2', () => { throw new Error('worker boom'); }); const recorder = await Recorder.create(${JSON.stringify(root)}); void withRunChildren(runChildren(), () => runAgent(recorder, { ...${JSON.stringify(request)}, profile: REVIEWING })).catch(() => undefined); await serving;`,
+    `import { serve } from ${JSON.stringify(SERVE)}; import { runAgent } from ${JSON.stringify(AGENTS)}; import { Recorder } from ${JSON.stringify(OBSERVE)}; import { runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}); process.on('SIGUSR2', () => { throw new Error('worker boom'); }); const recorder = await Recorder.create(${JSON.stringify(root)}); void withRunChildren(runChildren(), () => runAgent(recorder, ${JSON.stringify(request)})).catch(() => undefined); await serving;`,
   );
   let pid = 0;
   while (pid === 0) {

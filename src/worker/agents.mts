@@ -13,11 +13,6 @@ import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
 import { keepTail } from '../shared/text.mts';
 
-export type Profile = {
-  disallowedTools: string[];
-  readOnly: boolean;
-};
-
 type Runtime = {
   env?: Record<string, string>;
 };
@@ -26,7 +21,6 @@ export type AgentRequest = {
   name: string;
   cwd: string;
   prompt: string;
-  profile: Profile;
   cli: Cli;
   model?: string;
   timeoutMs?: number;
@@ -42,13 +36,6 @@ export type AgentResult = {
   model?: string;
   sessionId?: string;
 };
-
-export const CODING: Profile = {
-  disallowedTools: [],
-  readOnly: false,
-};
-
-export const REVIEWING: Profile = CODING;
 
 type AssistantError =
   | 'authentication_failed'
@@ -172,11 +159,6 @@ type PiEvent =
 const PI_FAILURES: ReadonlySet<string> = new Set(['error', 'aborted']);
 
 const PI_PARTIAL_EVENTS: ReadonlySet<string> = new Set(['message_update', 'tool_execution_update']);
-
-const PI_TOOLS: Record<string, string> = {
-  Write: 'write',
-  Edit: 'edit',
-};
 
 type CodexItem = {
   id: string;
@@ -394,21 +376,16 @@ function claudeArguments(request: AgentRequest, thinking?: string): string[] {
     'bypassPermissions',
     '--allow-dangerously-skip-permissions',
     '--no-session-persistence',
-    ...(request.profile.disallowedTools.length === 0
-      ? []
-      : ['--disallowedTools', request.profile.disallowedTools.join(',')]),
     ...(request.model === undefined ? [] : ['--model', request.model]),
     ...(thinking === undefined ? [] : ['--effort', thinking]),
   ];
 }
 
 function piArguments(request: AgentRequest, thinking?: string): string[] {
-  const excluded = request.profile.disallowedTools.flatMap((tool) => PI_TOOLS[tool] ?? []);
   return [
     '--mode',
     'json',
     '--no-session',
-    ...(excluded.length === 0 ? [] : ['--exclude-tools', excluded.join(',')]),
     ...(request.model === undefined ? [] : ['--model', request.model]),
     ...(thinking === undefined ? [] : ['--thinking', thinking]),
   ];
@@ -419,9 +396,7 @@ function codexArguments(request: AgentRequest, thinking?: string): string[] {
     'exec',
     '--json',
     '--ephemeral',
-    ...(request.profile.readOnly
-      ? ['--sandbox', 'read-only', '--config', 'approval_policy="never"']
-      : ['--dangerously-bypass-approvals-and-sandbox']),
+    '--dangerously-bypass-approvals-and-sandbox',
     ...(request.model === undefined ? [] : ['--model', request.model]),
     ...(thinking === undefined ? [] : ['--config', `model_reasoning_effort="${thinking}"`]),
     '-',

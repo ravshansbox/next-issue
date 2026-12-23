@@ -1,5 +1,4 @@
 import { parseCommitSubject, parseNoTests } from './agent-reply.mts';
-import { CODING } from './agents.mts';
 import { type CheckResult } from './ports.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
@@ -28,12 +27,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
   }
   const before = await ports.revision(worktree);
   const result = await log.step('qa', {}, () =>
-    runRole(
-      job,
-      'qa',
-      qaPrompt(issue, comments, reply, context.config.commands.testChanged),
-      CODING,
-    ),
+    runRole(job, 'qa', qaPrompt(issue, comments, reply, context.config.commands.testChanged)),
   );
   if (parseNoTests(result.text) !== undefined) {
     await ports.discardChanges(worktree, before, branch);

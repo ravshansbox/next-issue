@@ -3,7 +3,6 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { must } from '../src/shared/exec.mts';
-import { CODING } from '../src/worker/agents.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import { sleep } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -150,7 +149,6 @@ export async function fakeOpenAi(steps: Reply[]) {
       name: 'coder',
       cwd: root,
       prompt: 'hi',
-      profile: CODING,
       cli: 'codex' as const,
       runtime: {
         env: { CODEX_HOME: codexHome, FAKE_OPENAI_API_KEY: 'test' },

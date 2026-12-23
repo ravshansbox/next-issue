@@ -1,5 +1,4 @@
 import { parseCommitSubject, parseResolved, parseSummary, parseUnrelated } from './agent-reply.mts';
-import { CODING } from './agents.mts';
 import { type BudgetUse, budgetUse, refundIfCut } from './budget.mts';
 import { runStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
@@ -144,7 +143,6 @@ export async function runFixer(
         job.reply,
         job.context.config.commands.testChanged,
       ),
-      CODING,
     ),
   );
   return result.text;
@@ -307,7 +305,7 @@ async function hookFix(
   const before = await context.ports.worktreeTree(job.worktree);
   const fix = await refundIfCut(job, 'commitFixes', () =>
     log.step('commit-fix', { role, round: state.commitFixes, limit: config.maxCommitFixes }, () =>
-      runRole(job, 'fixer', prompt, CODING),
+      runRole(job, 'fixer', prompt),
     ),
   );
   return {

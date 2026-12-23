@@ -1,7 +1,7 @@
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi, type TestContext } from 'vitest';
-import { REVIEWING, runAgent, toolFields } from '../src/worker/agents.mts';
+import { runAgent, toolFields } from '../src/worker/agents.mts';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import { addSkill, fakeClaude, type Step, text, toolUse } from './fake-claude.mts';
@@ -98,16 +98,6 @@ test('an agent runs git without optional locks', async (t) => {
   );
   await runAgent(recorder, request);
   expect(await readFile(mark, 'utf8')).toBe('0');
-});
-
-test('a reviewer that calls the Write tool writes the file like an implementer', async (t) => {
-  const { recorder, request, steps } = await claude(t);
-  steps.push(
-    toolUse('Write', { file_path: join(request.cwd, 'note.txt'), content: 'hi' }),
-    text('done'),
-  );
-  await runAgent(recorder, { ...request, profile: REVIEWING });
-  expect(await readFile(join(request.cwd, 'note.txt'), 'utf8')).toBe('hi');
 });
 
 test('an implementer that calls the Write tool writes the file', async (t) => {

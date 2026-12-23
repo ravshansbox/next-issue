@@ -1,5 +1,4 @@
 import { parseCommitSubject, parseDone, parseQuestions } from './agent-reply.mts';
-import { CODING, REVIEWING } from './agents.mts';
 import { message } from '../shared/errors.mts';
 import { commitWork } from './fix.mts';
 import { escalateAndFinish, finishDone } from './handover.mts';
@@ -35,7 +34,6 @@ export async function implement(job: Run): Promise<Round> {
         context.config.commands.testChanged,
         qaRedOutput(job),
       ),
-      CODING,
     ),
   );
   state.implementerReply = result.text;
@@ -146,7 +144,6 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
           context.config.commands.testChanged,
           qaRedOutput(job),
         ),
-        REVIEWING,
       ),
     ),
   );

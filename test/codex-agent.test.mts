@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
-import { passesWithTime, REVIEWING, runAgent } from '../src/worker/agents.mts';
+import { passesWithTime, runAgent } from '../src/worker/agents.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import {
   CODEX_DEFAULT_MODEL,
@@ -90,14 +90,6 @@ test('the worker runs a codex agent with no model set on the default model of th
 test('the worker runs a codex implementer, fixer or hunter with no sandbox and no approvals', async (t) => {
   const { recorder, request, sent } = await codex(t, [text('done')]);
   await runAgent(recorder, request);
-  const permissions = texts(sent()[0]).join('\n');
-  expect(permissions).toMatch(/`sandbox_mode` is `danger-full-access`/);
-  expect(permissions).toMatch(/Approval policy is currently never/);
-});
-
-test('the worker runs a codex reviewer with no sandbox and no approvals like the implementer', async (t) => {
-  const { recorder, request, sent } = await codex(t, [text('done')]);
-  await runAgent(recorder, { ...request, profile: REVIEWING });
   const permissions = texts(sent()[0]).join('\n');
   expect(permissions).toMatch(/`sandbox_mode` is `danger-full-access`/);
   expect(permissions).toMatch(/Approval policy is currently never/);

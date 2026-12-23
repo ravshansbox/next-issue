@@ -5,7 +5,7 @@ import { recordCommands } from '../src/worker/command-records.mts';
 import { run, withDefaultTimeout } from '../src/shared/exec.mts';
 import { git, succeeds } from '../src/shared/git.mts';
 import { Recorder } from '../src/worker/observe.mts';
-import { runAgent, CODING } from '../src/worker/agents.mts';
+import { runAgent } from '../src/worker/agents.mts';
 import { pendingIssueBatch } from '../src/worker/pending.mts';
 import { hunter } from '../src/worker/hunt.mts';
 import { repository } from './helpers.mts';
@@ -180,7 +180,6 @@ test('the worker records a command run during an agent call with the agent role 
       name: 'coder',
       cwd: root,
       prompt: 'hi',
-      profile: CODING,
       cli: 'claude',
       model: 'opus',
       runtime: { env: { PATH: join(root, 'empty') } },

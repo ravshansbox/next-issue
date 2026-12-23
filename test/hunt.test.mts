@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
-import { CODING } from '../src/worker/agents.mts';
 import { parseRemote, revision } from '../src/shared/git.mts';
 import { hunt, hunter, huntWorktree } from '../src/worker/hunt.mts';
 import { ISSUE_SECTIONS } from '../src/worker/issue-format.mts';
@@ -21,7 +20,7 @@ function assertToldToReproduce(prompt: string): void {
   );
 }
 
-test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under Instructions in the hunt worktree with the tools of the implementer, told to reproduce each bug with a failing test', async (t) => {
+test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under Instructions in the hunt worktree, told to reproduce each bug with a failing test', async (t) => {
   const target = await harness(t);
   await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });
   await writeFile(
@@ -30,7 +29,6 @@ test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under 
   );
   await hunt(target.context, 1);
   expect(target.hunts).toStrictEqual(['main']);
-  expect(target.profiles).toStrictEqual([{ role: 'hunter', profile: CODING }]);
   const prompt = target.prompts[0]!.prompt;
   expect(prompt).toMatch(/## Instructions\nLook only at the parser\./);
   expect(prompt).not.toMatch(/File only a finding that a user hits in normal use\./);

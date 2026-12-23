@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { vi, type TestContext } from 'vitest';
-import type { AgentRequest, AgentResult, Profile } from '../src/worker/agents.mts';
+import type { AgentRequest, AgentResult } from '../src/worker/agents.mts';
 import type { CheckState } from '../src/worker/check-poll.mts';
 import {
   refuseWhenStopped,
@@ -156,7 +156,6 @@ export type Plan = {
 
 export type Harness = {
   context: Context;
-  profiles: Array<{ role: string; profile: Profile }>;
   labels: Array<{ number: number; label: string }>;
   machines: number[];
   statuses: Array<{ number: number; status: string }>;
@@ -243,7 +242,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   };
   const state: Harness = {
     context: undefined as unknown as Context,
-    profiles: [],
     labels: [],
     machines: [],
     statuses: [],
@@ -508,7 +506,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (failure !== undefined) {
         throw failure;
       }
-      state.profiles.push({ role: request.name, profile: request.profile });
       if (request.name === 'reviewer') {
         if (plan.reviewerCommits === true) {
           head += 1;

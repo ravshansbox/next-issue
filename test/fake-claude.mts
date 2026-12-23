@@ -2,7 +2,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { CODING } from '../src/worker/agents.mts';
 import { Recorder } from '../src/worker/observe.mts';
 import { sleep } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
@@ -135,7 +134,6 @@ export async function fakeClaude(steps: Step[]) {
       name: 'coder',
       cwd: root,
       prompt: 'hi',
-      profile: CODING,
       cli: 'claude' as const,
       model: 'opus',
       runtime: {
@@ -174,7 +172,7 @@ export async function fakeClaudeForPi(steps: Step[]) {
     join(agentDir, 'settings.json'),
     JSON.stringify({ defaultProvider: 'anthropic', defaultModel: PI_DEFAULT_MODEL }),
   );
-  const { name, cwd, prompt, profile } = fake.request;
+  const { name, cwd, prompt } = fake.request;
   return {
     ...fake,
     agentDir,
@@ -182,7 +180,6 @@ export async function fakeClaudeForPi(steps: Step[]) {
       name,
       cwd,
       prompt,
-      profile,
       cli: 'pi' as const,
       runtime: {
         env: {

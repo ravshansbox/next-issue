@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
-import { passesWithTime, REVIEWING, runAgent } from '../src/worker/agents.mts';
+import { passesWithTime, runAgent } from '../src/worker/agents.mts';
 import { fakeClaudeForPi, PI_DEFAULT_MODEL, type Step, text, toolUse } from './fake-claude.mts';
 import { until } from './helpers.mts';
 import { logRecords } from './log-records.mts';
@@ -91,9 +91,9 @@ test('the worker runs a pi agent with no model set on the default model of the p
   expect(sent()[0]?.model).toBe(PI_DEFAULT_MODEL);
 });
 
-test('the worker runs a pi reviewer with the same tools as the implementer', async (t) => {
+test('the worker runs a pi agent with the bash, write and edit tools', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
-  await runAgent(recorder, { ...request, profile: REVIEWING });
+  await runAgent(recorder, request);
   const tools = sent()[0]?.tools.map((tool) => tool.name);
   expect(tools?.includes('bash')).toBeTruthy();
   expect(tools?.includes('write')).toBeTruthy();

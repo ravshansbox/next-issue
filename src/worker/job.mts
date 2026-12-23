@@ -1,4 +1,4 @@
-import { AccountError, type AgentResult, passesWithTime, type Profile } from './agents.mts';
+import { AccountError, type AgentResult, passesWithTime } from './agents.mts';
 import { failIssue, runStopped } from '../shared/children.mts';
 import { type Cli, type Config, type HuntSeverity, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
@@ -86,7 +86,6 @@ export async function runRole(
   job: Run,
   role: 'implementer' | 'reviewer' | 'fixer' | 'qa',
   prompt: string,
-  profile: Profile,
 ): Promise<AgentResult> {
   const { context } = job;
   const { config, ports } = context;
@@ -98,7 +97,6 @@ export async function runRole(
     name: role,
     cwd: job.worktree,
     prompt: await withNotes(context, briefing, writable),
-    profile,
     cli: job.cli,
     model,
     timeoutMs: minutesToMs(config.agentTimeoutMinutes),
