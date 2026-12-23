@@ -1,7 +1,9 @@
+import { hostname } from 'node:os';
 import type { Cli } from '../shared/config.mts';
 import type { Issue } from '../shared/github.mts';
 import { handOverReply, writerComments } from './hand-over-comments.mts';
 import { type Context, type Run, setNativeStatus, setStatus } from './job.mts';
+import { machineLabel } from '../shared/labels.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { restoreSquashWorktree } from '../shared/worktree.mts';
 import type { Recorder } from './observe.mts';
@@ -28,6 +30,8 @@ export async function openJob(
     await setStatus(context, issue.number, config.labels.inProgress);
     await context.ports.setMachineLabel(repo, issue.number);
   });
+  state.machineLabel = machineLabel(hostname());
+  await writeState(repo, handedOver ? { ...state, ...handOverMark(pending) } : state);
   await setNativeStatus(context, log, issue.number, 'In progress');
 
   const comments = await log.step('comments', {}, () => writerComments(context, log, issue.number));

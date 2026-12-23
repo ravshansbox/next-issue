@@ -48,6 +48,7 @@ export type IssueState = {
   closing?: boolean;
   doneNote?: string;
   halted?: boolean;
+  machineLabel?: string;
   fresh?: boolean;
   baseSeen?: string;
   refreshedHead?: string;
@@ -184,6 +185,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.closing, 'boolean') &&
     isOptional(value.doneNote, 'string') &&
     isOptional(value.halted, 'boolean') &&
+    isOptional(value.machineLabel, 'string') &&
     isOptional(value.fresh, 'boolean') &&
     isOptional(value.baseSeen, 'string') &&
     isOptional(value.refreshedHead, 'string')

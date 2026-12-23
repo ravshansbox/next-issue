@@ -227,7 +227,7 @@ export async function closedReport(
   } catch (error) {
     return readError(log, issue, saved, error, started);
   }
-  if (hasForeignMachineLabel(fresh.labels)) {
+  if (hasForeignMachineLabel(fresh.labels, saved?.machineLabel)) {
     return silentSkip(issue);
   }
   if (closing) {

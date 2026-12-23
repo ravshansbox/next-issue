@@ -51,16 +51,19 @@ async function processInScope(
   slot: Slot | undefined,
   log: Recorder,
 ): Promise<IssueResult> {
-  if (hasForeignMachineLabel(issue.labels)) {
-    return silentSkip(issue);
-  }
   const { repo } = context;
   const started = Date.now();
   let saved: IssueState | undefined;
   try {
     saved = await readState(repo, issue.number);
   } catch (error) {
+    if (hasForeignMachineLabel(issue.labels)) {
+      return silentSkip(issue);
+    }
     return unclaimedError(log, issue, error, started);
+  }
+  if (hasForeignMachineLabel(issue.labels, saved?.machineLabel)) {
+    return silentSkip(issue);
   }
   const handedOver = await wasHandedOver(context, issue, saved);
   const closing = saved?.closing === true && !handedOver;

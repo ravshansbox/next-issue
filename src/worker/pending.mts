@@ -42,7 +42,8 @@ export async function pendingIssueBatch(
       continue;
     }
     const { open, issue } = await savedIssue(context, number, state);
-    if (issue === undefined || hasForeignMachineLabel(issue.labels)) {
+    const claimed = state === undefined || state === 'broken' ? undefined : state.machineLabel;
+    if (issue === undefined || hasForeignMachineLabel(issue.labels, claimed)) {
       continue;
     }
     if (open) {

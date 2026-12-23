@@ -205,7 +205,7 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
           try {
             const log = recorder.scope({ issue: number });
             const issue = await recordCommands(log, () => ports.viewIssue(repo, number));
-            if (issue.open && !hasForeignMachineLabel(issue.labels)) {
+            if (issue.open && !hasForeignMachineLabel(issue.labels, saved.machineLabel)) {
               issues.push(issue);
             }
           } catch (error) {
