@@ -4,14 +4,15 @@ A small harness that works through the open issues of a GitHub repository with t
 
 ## Overview
 
-The harness claims the oldest open issue with the `status:todo` label, marks it with a `machine:<hostname>` label that shows which machine works on it, and gives it its own git worktree and branch. An implementer agent does the work and the harness commits it. A reviewer agent judges the diff, and a fixer agent deals with any open finding, and the review runs again. With no open finding left, the harness rebases the change onto the base branch as one commit, pushes it there with no pull request and waits for the checks of that commit. On a red build the harness reruns the failed jobs of each failed workflow run once, and only a run that fails again goes to the fixer, whose fix lands the same way. When the checks pass, the issue is closed and gets `status:done`. When a budget runs out or the work cannot go on, the issue gets `status:needs-human` and goes to a person. Then the harness takes the next issue.
+The harness claims the oldest open issue with the `status:todo` label and gives it its own git worktree and branch. A QA agent writes the tests, an implementer agent does the work, and a reviewer agent judges the diff, with a fixer agent for its findings. The harness then pushes the change to the base branch as one commit, with no pull request, and waits for its checks. When they pass, it closes the issue. When a budget runs out or the work cannot go on, the issue gets `status:needs-human` and goes to a person. Then the harness takes the next issue.
 
 The harness is built for a flow with as few people in it as possible: people state the problem and make the decisions, and agents do the rest: the skills write the issue and the hand-over answer, and the harness does the work. [ADR 0002](https://github.com/ravshansbox/next-issue/blob/main/docs/adr/0002-humanless-flow.md) records this principle, its accepted risks and the setup it recommends.
 
 ```mermaid
 flowchart TD
     claim[Claim the oldest status:todo issue] --> worktree[Add a worktree and branch]
-    worktree --> implement[Implementer does the work, harness commits]
+    worktree --> qa[QA writes the tests]
+    qa --> implement[Implementer does the work, harness commits]
     implement --> review{Reviewer finds an open finding?}
     review -- yes --> fixReview[Fixer deals with the findings]
     fixReview --> review
@@ -32,7 +33,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub and pi, the default CLI, set up with a model provider, or Claude Code, logged in, with `cli` set to `claude`, or Codex CLI, logged in, with `cli` set to `codex`. The config needs five required shell commands in `commands`: `setup`, which installs the dependencies (`true` when there is nothing to install), `format`, which writes the formatting (such as `cargo fmt` or `prettier --write .`), and the checks `typecheck`, `lint` and `test`, each of which fails on a problem. It also takes an optional `testChanged` command for the test check, which runs with no arguments and relies on the test runner to detect changed files, such as `vitest --changed`; the harness leaves the change uncommitted relative to the base for that check. When absent, the harness runs no local tests and leaves the full `test` command to CI, so local red–green verification of changed tests is lost. The harness runs `format` before each commit and the checks before each push, since no person checks the change, see [Local checks](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#local-checks). Format the base once before you start, or the first issue may reformat unrelated files. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need macOS or Linux, Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub, and pi (the default), Claude Code or Codex CLI. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
@@ -40,11 +41,9 @@ Set up the repository with `init`, which asks for the commands (see [Configurati
 npx -y next-issue@latest start
 ```
 
-Give an issue the `status:todo` label to have it picked up. See [Issue format](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#issue-format) for how to write one. `start` exits once the run has started in the worker. Follow the run with `npx -y next-issue@latest logs` and stop it with `npx -y next-issue@latest stop`, see [Stop a run](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#stop-a-run).
+Give an issue the `status:todo` label to have it picked up. `start` exits once the run has started in the background. Follow the run with `npx -y next-issue@latest logs` and stop it with `npx -y next-issue@latest stop`.
 
-### Skills
-
-`init` (see [Configuration](#configuration)) installs, in `.claude/skills/` for Claude Code and in `.agents/skills/` for pi and Codex, the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It installs them for the project only, in the main worktree, and removes next-issue copies from `~/.claude/skills/` and `~/.agents/skills/`. Run your Claude Code session from the main worktree, or from a linked worktree with `claude --add-dir <main-worktree>`, since a linked worktree may not load them. `start` updates an outdated copy and installs a missing skill. next-issue keeps its project skill folders in `info/exclude`; when git tracks them, `start` asks to untrack them and stages the removal for you to commit and push. See [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills).
+`init` also installs the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over.
 
 ## Configuration
 
@@ -54,7 +53,7 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test` commands (with a root `package.json`, it first asks for the package manager and suggests `<pm> install` for `setup` and `<pm> run <name>` for `format`, `typecheck`, `lint` and `test` when the script is there), writes `.next-issue/config.json` with the defaults and these commands, replacing the file when it is there already, and installs the skills. A field that is not in the file keeps its default, except `commands`, which has none. To read or change one key, use `get` and `set`. See [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration) for the details.
+It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `testChanged` commands, writes `.next-issue/config.json` and installs the skills. It replaces an existing config file. Read or change one key with `get` and `set`. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
 
 | Field                   | Default         | Effect                                                                                               |
 | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -109,27 +108,17 @@ It asks in the terminal for the `setup`, `format`, `typecheck`, `lint` and `test
 | `--help`                                      | Show the option list                                                                           |
 | `--version`                                   | Show the next-issue version                                                                    |
 
-After the run stops, use `npx -y next-issue@latest uninstall` from any worktree to remove the repository setup. It keeps `.next-issue/config.json` unless you answer `y` or `yes` in the terminal. It also keeps run history, worktrees, edited or tracked skills, and Git exclusions it cannot safely remove. It does not uninstall the CLI package.
-
-See [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options) for the details.
-
 ## Links
 
 - [What it does](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#what-it-does)
+- [Which issues it takes](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#which-issues-it-takes)
 - [Issue format](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#issue-format)
-- [Rules for the agents](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#rules-for-the-agents)
-- [Stops for a loop](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#stops-for-a-loop)
+- [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements)
+- [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure)
+- [Run it](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#run-it)
 - [Stop a run](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#stop-a-run)
 - [Safety](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#safety)
-- [Observability](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#observability)
-- [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements)
-- [Configuration](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#configuration)
 - [Retry an issue that waits for a person](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#retry-an-issue-that-waits-for-a-person)
+- [Clean up](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#clean-up)
 - [Skills](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#skills)
-- [Commands and options](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#commands-and-options)
-- [Watch for new issues](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#watch-for-new-issues)
-- [Hunt for bugs](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#hunt-for-bugs)
-- [Worker](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#worker)
-- [Workers of all repositories](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#workers-of-all-repositories)
-- [Development](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#development)
-- [Releases](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#releases)
+- [Run files](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#run-files)

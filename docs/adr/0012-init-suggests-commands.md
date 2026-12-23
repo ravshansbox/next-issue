@@ -25,8 +25,8 @@ ADR 11 made `init` ask for each command with no suggested answer, and the harnes
 
 Option B.
 
-- With a root `package.json`, `init` asks for the package manager (`npm`, `pnpm`, `yarn` or `bun`), suggesting the one in `packageManager`, else the one of the single lockfile, else `npm`; several lockfiles give no suggestion.
-- It suggests `<pm> install` for `setup`, and `<pm> run <name>` for each check with a root script of that exact name.
+- With a root `package.json`, `init` asks for the package manager and suggests one from the project.
+- It suggests the install command for `setup`, and the root script of the same name for `format`, `typecheck`, `lint` and `test`, and the `test:changed` script for `testChanged`.
 - Only `init` reads `package.json` and lockfiles; the worker still reads only the config.
 
 ## Consequences

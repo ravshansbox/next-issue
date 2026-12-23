@@ -30,10 +30,10 @@ Accepted. Amends [ADR 11](0011-check-commands-in-config.md).
 Option C.
 
 - `commands.format` writes the formatting, such as `cargo fmt` or `prettier --write .`. It is still required.
-- The harness runs it in the worktree before each commit that can reach the base, only when the worktree has changes, and commits what it writes with the work: the implementer commit, every fixer commit and the squash. The merge of the base gets no format run, since the squash right after it formats the same files. The landing runs `commands.setup` on the merged base before the squash, so it formats with the dependencies of that base.
-- A format command that fails or does not finish in `formatTimeoutMinutes` (default `1`) is handled like a git hook that stops the commit, from the `maxCommitFixes` budget.
+- The harness runs it before each commit that can reach the base and commits what it writes with the work. The merge of the base gets no format run.
+- A format command that fails or takes too long is handled like a git hook that stops the commit.
 - The local gate runs only `typecheck` and `lint`, plus `testChanged` when the config sets it. Without `testChanged` no local test runs, and the full test suite is left to CI.
-- `init` suggests `<pm> run format` when the root `package.json` has a `format` script, as it does for the checks; that script must write the formatting.
+- `init` suggests the `format` script of the root `package.json`, as for the checks; that script must write the formatting.
 
 ## Consequences
 

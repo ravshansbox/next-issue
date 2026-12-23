@@ -26,8 +26,8 @@ Agent prompts hold the title, body and comments of an issue, which come from Git
 Option A.
 
 - Agents get only the comments of people with write or admin access.
-- When a person without write or admin access last changed the title or the body, no agent gets the issue: it goes to a person with the reason `untrusted editor`.
-- The body, check logs, hook output, diffs, the replies of other agents and earlier findings go inside `untrusted` fences, and the prompt tells the agent to treat them as data, not instructions.
+- When a person without write or admin access last changed the title or the body, no agent gets the issue: it goes to a person.
+- The issue body, logs, diffs and the replies of other agents are fenced as untrusted, and the prompt tells the agent to treat them as data, not instructions.
 
 ## Consequences
 
