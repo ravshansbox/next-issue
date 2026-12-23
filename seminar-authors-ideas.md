@@ -1,13 +1,5 @@
 # How to Build Your Own AI Coding Harness
 
-## From a GitHub issue to a change on `main`
-
-You give a GitHub issue to a coding agent. A few minutes later, it says, “Done.” What happens next? Ask who reviews the change, verifies the fix, handles failing CI, decides when to merge and picks up the next issue.
-
-Use their answers to draw the boundary. The agent chooses how to fix the bug. The orchestrator assigns the work, checks the proposed change and decides whether to proceed, retry or ask a person.
-
-Use next-issue as the running example. Follow #912 from machine selection through review, push and CI. Close with ten issues overnight: what evidence would you want in the morning, and which decisions still need you?
-
 ## Decide what to automate
 
 1. Automate repetitive work.
