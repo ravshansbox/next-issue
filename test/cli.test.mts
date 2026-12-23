@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   access,
   appendFile,
@@ -739,13 +739,87 @@ async function runLog(lines: string[]): Promise<{ root: string; file: string }> 
   return { root, file };
 }
 
-function followLogs(root: string, extra: string[]) {
-  const child = spawn(process.execPath, [CLI, 'logs', ...extra], { cwd: root });
+function followLogs(
+  root: string,
+  extra: string[],
+  options: { args?: string[]; env?: NodeJS.ProcessEnv } = {},
+) {
+  const child = spawn(process.execPath, [...(options.args ?? []), CLI, 'logs', ...extra], {
+    cwd: root,
+    env: options.env,
+  });
   let stdout = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => (stdout += chunk));
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
   return { child, read: () => stdout, exited };
+}
+
+const LOGS_PROC_PRELOAD = new URL('./fixtures/logs-proc.mjs', import.meta.url).href;
+
+function linuxLogsEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    LOGS_FORCE_LINUX: '1',
+    LOGS_HIDE_PROC: '1',
+    ...extra,
+  };
+}
+
+async function installFakeTail(mode: 'gnu' | 'unsupported') {
+  const bin = await tempDir();
+  const pids = join(bin, 'pids');
+  const watch = `if [ -z "$watched" ]; then
+  while :; do sleep 0.05; done
+fi
+while kill -0 "$watched" 2>/dev/null; do
+  if [ -n "\${TAIL_BREAK:-}" ] && [ -e "\${TAIL_BREAK}" ]; then
+    kill -13 $$
+  fi
+  sleep 0.05
+done
+exit 0`;
+  const unsupported = `echo "tail: unrecognized option" >&2
+exit 1`;
+  await writeFile(
+    join(bin, 'tail'),
+    `#!/bin/sh
+printf '%s\\n' "$$" >> '${pids}'
+watched=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --pid=*) watched="\${1#--pid=}" ;;
+    --pid) shift; watched="$1" ;;
+  esac
+  shift
+done
+${mode === 'unsupported' ? unsupported : watch}
+`,
+    { mode: 0o755 },
+  );
+  return { bin, pids };
+}
+
+function tailPids(path: string): number[] {
+  try {
+    return readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map(Number);
+  } catch {
+    return [];
+  }
+}
+
+async function waitForTail(child: ReturnType<typeof followLogs>['child'], pids: string) {
+  await until(
+    () => child.exitCode !== null || tailPids(pids).length > 0,
+    'the tail helper to start',
+  );
+  expect(child.exitCode).toBe(null);
+  const [pid] = tailPids(pids);
+  expect(pid).toBeTypeOf('number');
+  return pid!;
 }
 
 test('a user who pipes logs sees every event of the newest run log rendered, then new ones, until Ctrl-C', async (t) => {
@@ -932,6 +1006,150 @@ test('a user whose reader closes the pipe sees logs exit with 0 while the run ad
   child.stderr.on('data', (chunk) => (stderr += chunk));
   await until(() => /exit=\d+/.test(stderr), 'the exit line');
   expect(stderr).toBe('exit=0\n');
+});
+
+test('a user on Linux with a live reader that logs cannot inspect sees logs keep following without scanning /proc for readers', async (t) => {
+  const { root, file } = await runLog([event(1)]);
+  const tail = await installFakeTail('gnu');
+  const marker = join(tail.bin, 'proc-scan');
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({
+      PATH: `${tail.bin}:${process.env.PATH}`,
+      LOGS_PROC_MARKER: marker,
+    }),
+  });
+  let helper: number | undefined;
+  t.onTestFinished(async () => {
+    if (helper !== undefined && alive(helper)) {
+      process.kill(helper, 'SIGKILL');
+    }
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  helper = await waitForTail(child, tail.pids);
+  await appendFile(file, `${event(2)}\n`);
+  await until(() => /step2\.end/.test(read()) || child.exitCode !== null, 'step2.end or exit');
+  expect(read()).toMatch(/step2\.end/);
+  expect(existsSync(marker)).toBe(false);
+  child.kill('SIGINT');
+  expect(await exited).toBe(0);
+});
+
+test('a user on Linux with GNU tail whose reader closes the pipe while the run adds no events sees logs exit with 0', async (t) => {
+  const { root } = await runLog([event(1)]);
+  const tail = await installFakeTail('gnu');
+  const breakFile = join(tail.bin, 'break');
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({
+      PATH: `${tail.bin}:${process.env.PATH}`,
+      TAIL_BREAK: breakFile,
+    }),
+  });
+  let helper: number | undefined;
+  t.onTestFinished(async () => {
+    if (helper !== undefined && alive(helper)) {
+      process.kill(helper, 'SIGKILL');
+    }
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  helper = await waitForTail(child, tail.pids);
+  child.stdout.destroy();
+  await writeFile(breakFile, '');
+  expect(await exited).toBe(0);
+  await until(() => !alive(helper!), 'the tail helper to exit');
+});
+
+test('a user on Linux without tail sees logs keep following and exit with 0 at the next event after the reader closes', async (t) => {
+  const { root, file } = await runLog([event(1)]);
+  const bin = await tempDir();
+  const { stdout } = await promisify(execFile)('sh', ['-c', 'command -v git']);
+  await writeFile(join(bin, 'git'), `#!/bin/sh\nexec '${stdout.trim()}' "$@"\n`, {
+    mode: 0o755,
+  });
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({ PATH: bin }),
+  });
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  await appendFile(file, `${event(2)}\n`);
+  await until(() => /step2\.end/.test(read()) || child.exitCode !== null, 'step2.end or exit');
+  expect(read()).toMatch(/step2\.end/);
+  child.stdout.destroy();
+  await appendFile(file, `${event(3)}\n`);
+  expect(await exited).toBe(0);
+});
+
+test('a user on Linux whose tail does not support the options sees logs keep following and exit with 0 at the next event after the reader closes', async (t) => {
+  const { root, file } = await runLog([event(1)]);
+  const tail = await installFakeTail('unsupported');
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({ PATH: `${tail.bin}:${process.env.PATH}` }),
+  });
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  await appendFile(file, `${event(2)}\n`);
+  await until(() => /step2\.end/.test(read()) || child.exitCode !== null, 'step2.end or exit');
+  expect(read()).toMatch(/step2\.end/);
+  child.stdout.destroy();
+  await appendFile(file, `${event(3)}\n`);
+  expect(await exited).toBe(0);
+});
+
+test('a user on Linux who stops logs sees the tail helper exit too', async (t) => {
+  const { root } = await runLog([event(1)]);
+  const tail = await installFakeTail('gnu');
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({ PATH: `${tail.bin}:${process.env.PATH}` }),
+  });
+  let helper: number | undefined;
+  t.onTestFinished(async () => {
+    if (helper !== undefined && alive(helper)) {
+      process.kill(helper, 'SIGKILL');
+    }
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  helper = await waitForTail(child, tail.pids);
+  child.kill('SIGINT');
+  expect(await exited).toBe(0);
+  await until(() => !alive(helper!), 'the tail helper to exit');
+});
+
+test('a user on Linux who kills logs sees the tail helper exit too', async (t) => {
+  const { root } = await runLog([event(1)]);
+  const tail = await installFakeTail('gnu');
+  const { child, read, exited } = followLogs(root, [], {
+    args: ['--import', LOGS_PROC_PRELOAD],
+    env: linuxLogsEnv({ PATH: `${tail.bin}:${process.env.PATH}` }),
+  });
+  let helper: number | undefined;
+  t.onTestFinished(async () => {
+    if (helper !== undefined && alive(helper)) {
+      process.kill(helper, 'SIGKILL');
+    }
+    await child.kill('SIGKILL');
+  });
+  await until(() => /step1\.end/.test(read()) || child.exitCode !== null, 'step1.end or exit');
+  expect(child.exitCode).toBe(null);
+  helper = await waitForTail(child, tail.pids);
+  child.kill('SIGKILL');
+  expect(await exited).toBe(null);
+  await until(() => !alive(helper!), 'the tail helper to exit');
 });
 
 test('a user who runs logs in a repository with no run log sees an error and exit code 1', async () => {
