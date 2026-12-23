@@ -7,6 +7,7 @@ import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import {
   AgentChangedHead,
+  commentOrLog,
   ROUND_CONTINUE,
   type Round,
   type Run,
@@ -18,7 +19,7 @@ import { landApproved } from './land.mts';
 import { capDiff, history, reviewPrompt, type CutDiff } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { writeState } from '../shared/state.mts';
-import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
+import { agentHeading } from '../shared/text.mts';
 import {
   blockingFindings,
   type Finding,
@@ -53,11 +54,8 @@ export async function reviewRound(job: Run): Promise<Round> {
     const { round, limit } = budgetUse(job, 'reviewRounds');
     const findings = openFindings(verdict, round >= limit);
     recordVerdict(job, verdict, findings);
-    await ports.commentOnIssue(
-      repo,
-      issue.number,
-      fitComment(formatVerdict(verdict, findings), COMMENT_CUT),
-    );
+    const body = formatVerdict(verdict, findings);
+    await commentOrLog(job, body.split('\n', 1)[0]!, () => body);
     return findings;
   });
   if (open === undefined) {
@@ -207,8 +205,7 @@ async function undoReview(job: Run, before: string): Promise<void> {
 }
 
 async function unfixedRound(job: Run, fix: Unfixed): Promise<Round> {
-  const { context, issue, state } = job;
-  const { repo, ports } = context;
+  const { context, state } = job;
   const note = fix.unrelated ?? fix.resolved;
   if (note === undefined) {
     return escalateAndFinish(
@@ -230,12 +227,11 @@ async function unfixedRound(job: Run, fix: Unfixed): Promise<Round> {
   } else {
     round.dispute = note;
   }
-  await writeState(repo, state);
-  const heading = fix.unrelated === undefined ? 'settled with no change' : 'no change';
-  await ports.commentOnIssue(
-    repo,
-    issue.number,
-    fitComment(`${agentHeading('Fixer', heading)}\n\n${note}`, COMMENT_CUT),
+  await writeState(context.repo, state);
+  const heading = agentHeading(
+    'Fixer',
+    fix.unrelated === undefined ? 'settled with no change' : 'no change',
   );
+  await commentOrLog(job, heading, () => `${heading}\n\n${note}`);
   return ROUND_CONTINUE;
 }

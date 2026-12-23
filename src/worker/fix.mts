@@ -9,6 +9,7 @@ import { succeeded } from '../shared/exec.mts';
 import { type Format, FormatError, HookError } from '../shared/git-commit.mts';
 import { escalateAndFinish } from './handover.mts';
 import {
+  commentOrLog,
   commitMessage,
   fallbackTitle,
   type Finished,
@@ -21,8 +22,6 @@ import { pushBranch } from './branch-push.mts';
 import { writeState } from '../shared/state.mts';
 import {
   agentHeading,
-  COMMENT_CUT,
-  fitComment,
   keepTail,
   paragraphs,
   truncate,
@@ -268,23 +267,17 @@ async function formatWork(job: Run): Promise<void> {
 }
 
 async function commentChange(job: Run, note: ChangeNote): Promise<void> {
-  const { context, issue, log, worktree } = job;
+  const { context, worktree } = job;
   const { repo, ports } = context;
   const heading = agentHeading(note.agent, note.outcome);
-  try {
+  await commentOrLog(job, heading, async () => {
     const summary = parseSummary(note.reply);
-    const body = paragraphs([
+    return paragraphs([
       heading,
       commitLink(repo, await ports.revision(worktree)),
       summary === undefined ? '' : truncate(summary, SUMMARY_CHARS, '…'),
     ]);
-    await ports.commentOnIssue(repo, issue.number, fitComment(body, COMMENT_CUT));
-  } catch (error) {
-    if (runStopped()) {
-      throw error;
-    }
-    log.event('comment.fail', { heading, error: message(error) });
-  }
+  });
 }
 
 async function hookFix(

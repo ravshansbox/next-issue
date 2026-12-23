@@ -12,7 +12,7 @@ import { notesBlock } from './prompts.mts';
 import type { Slot } from './slots.mts';
 import { type IssueState, notesPath, type PendingHandOver } from '../shared/state.mts';
 import type { IssueReport } from '../shared/summary.mts';
-import { paragraphs, withoutClosingReferences } from '../shared/text.mts';
+import { COMMENT_CUT, fitComment, paragraphs, withoutClosingReferences } from '../shared/text.mts';
 
 export type Context = {
   repo: Repo;
@@ -174,5 +174,22 @@ export async function setNativeStatus(
       throw error;
     }
     log.event('issue-status.fail', { status, error: message(error) });
+  }
+}
+
+export async function commentOrLog(
+  job: Run,
+  heading: string,
+  body: () => string | Promise<string>,
+): Promise<void> {
+  const { context, issue, log } = job;
+  try {
+    const text = fitComment(await body(), COMMENT_CUT);
+    await context.ports.commentOnIssue(context.repo, issue.number, text);
+  } catch (error) {
+    if (runStopped()) {
+      throw error;
+    }
+    log.event('comment.fail', { heading, error: message(error) });
   }
 }

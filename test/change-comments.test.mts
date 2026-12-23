@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { changes, HARNESS_COMMANDS, type Harness, harness, ISSUE, APPROVE } from './harness.mts';
+import {
+  APPROVE,
+  changes,
+  HARNESS_COMMANDS,
+  type Harness,
+  harness,
+  ISSUE,
+  roles,
+} from './harness.mts';
 
 function link(sha: string): string {
   return `[\`${sha}\`](https://github.com/acme/tool/commit/${sha})`;
@@ -156,4 +164,102 @@ test('a user whose comment on a commit fails gets a logged event and the run goe
   const failed = target.events.find((record) => record.kind === 'comment.fail');
   expect(failed?.error).toBe('gh: HTTP 502');
   expect(target.landed).toStrictEqual(['2']);
+});
+
+function failComment(target: Harness, heading: string, onFail = () => undefined): () => number {
+  let attempts = 0;
+  const commentOnIssue = target.context.ports.commentOnIssue;
+  target.context.ports.commentOnIssue = async (repo, issue, body) => {
+    if (body.startsWith(`### next-issue · ${heading}\n`)) {
+      attempts += 1;
+      onFail();
+      throw new Error('gh: HTTP 502');
+    }
+    return commentOnIssue(repo, issue, body);
+  };
+  return () => attempts;
+}
+
+function failures(target: Harness): unknown[] {
+  return target.events
+    .filter((record) => record.kind === 'comment.fail')
+    .map((record) => record.error);
+}
+
+test('a user whose comment of an approving verdict fails gets a logged event, one attempt to post it and the change landed', async (t) => {
+  const target = await harness(t);
+  const attempts = failComment(target, 'Review: approved');
+  expect((await target.run()).outcome).toBe('done');
+  expect(failures(target)).toStrictEqual(['gh: HTTP 502']);
+  expect(attempts()).toBe(1);
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.closed).toStrictEqual([7]);
+});
+
+test('a user whose comment of a verdict with findings fails gets a logged event, one attempt to post it and the findings sent to the fixer', async (t) => {
+  const target = await harness(t, { verdicts: [changes('Rename it.'), APPROVE] });
+  const attempts = failComment(target, 'Review: changes requested');
+  expect((await target.run()).outcome).toBe('done');
+  expect(failures(target)).toStrictEqual(['gh: HTTP 502']);
+  expect(attempts()).toBe(1);
+  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
+  expect(target.prompts.find((entry) => entry.role === 'fixer')!.prompt).toMatch(/Rename it\./);
+});
+
+for (const [kind, reply, heading] of [
+  ['disputed', 'unrelated: the name follows the convention', 'Fixer: no change'],
+  ['settled', 'resolved: the new test already shows it', 'Fixer: settled with no change'],
+] as const) {
+  test(`a user whose comment of a ${kind} finding fails gets a logged event, one attempt to post it and the next review round`, async (t) => {
+    const target = await harness(t, {
+      verdicts: [changes('Rename it.'), APPROVE],
+      fixerText: [reply],
+    });
+    const attempts = failComment(target, heading);
+    const report = await target.run();
+    expect(report.outcome).toBe('done');
+    expect(report.reviewRounds).toBe(2);
+    expect(failures(target)).toStrictEqual(['gh: HTTP 502']);
+    expect(attempts()).toBe(1);
+    expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
+  });
+}
+
+test('a user who stops a run now while the comment of an approving verdict goes on the issue gets the issue stopped, and the next run reviews that round again and lands the change', async (t) => {
+  const first = await harness(t);
+  failComment(first, 'Review: approved', () => {
+    first.stopNow();
+  });
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(failures(first)).toStrictEqual([]);
+  expect(first.landed).toStrictEqual([]);
+  const target = await harness(t, {
+    saved: (await first.state())!,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(report.reviewRounds).toBe(1);
+  expect(roles(target)).toStrictEqual(['reviewer']);
+});
+
+test('a user who stops a run now while the comment of a disputed finding goes on the issue gets the issue stopped, and the next run starts the next review round without posting it again', async (t) => {
+  const first = await harness(t, {
+    verdicts: [changes('Rename it.')],
+    fixerText: ['unrelated: the name follows the convention'],
+  });
+  failComment(first, 'Fixer: no change', () => {
+    first.stopNow();
+  });
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(failures(first)).toStrictEqual([]);
+  const target = await harness(t, {
+    saved: (await first.state())!,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(report.reviewRounds).toBe(2);
+  expect(roles(target)).toStrictEqual(['reviewer']);
+  expect(notesHeaded(target, 'Fixer: no change')).toStrictEqual([]);
 });

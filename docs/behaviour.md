@@ -16,6 +16,8 @@ The harness takes the open issues one by one, oldest first, and for each one:
 
 When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
 
+When the harness cannot post the comment of a review or of a disputed or settled finding, it logs `comment.fail`, does not post it again and carries on.
+
 When an agent commits or otherwise moves HEAD, the harness pushes nothing, keeps the worktree as it is and hands the issue over. It does the same when the agent then fails, and the hand-over also gives that failure. An account error still ends or pauses the run instead.
 
 When you close an issue or add the `status:blocked` label while the harness works on it, the harness reads this after the local checks and before each push, and pushes nothing. A closed issue is cleaned up like any closed issue. A blocked issue keeps its branch, saved state and uncommitted edits, and a run resumes it once you remove the label. That resume can delete the uncommitted edits, so save any you need first. An agent that is already running is not stopped, and a change made between the read and the push can still land. When the harness cannot read the issue, it does not push. Once a commit of the issue is on the base branch, neither action stops the checks, repair or revert of that commit in the current run. If that run stops first, a later run leaves them undone.
