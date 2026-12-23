@@ -26,6 +26,7 @@ export type IssueState = {
   qaReply?: string;
   qaHead?: string;
   qaRed?: boolean;
+  qaRedOutput?: string;
   testedHead?: string;
   unpostedQuestions?: string[];
   fixerReply?: string;
@@ -162,6 +163,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.qaReply, 'string') &&
     isOptional(value.qaHead, 'string') &&
     isOptional(value.qaRed, 'boolean') &&
+    isOptional(value.qaRedOutput, 'string') &&
     isOptional(value.testedHead, 'string') &&
     (value.unpostedQuestions === undefined || isStrings(value.unpostedQuestions)) &&
     isOptional(value.fixerReply, 'string') &&

@@ -16,6 +16,7 @@ import {
 } from './job.mts';
 import { landApproved } from './land.mts';
 import { capDiff, history, reviewPrompt, type CutDiff } from './prompts.mts';
+import { qaRedOutput } from './qa.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
 import {
@@ -141,6 +142,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
           state.qaReply,
           config.commands.testChanged,
           cutDiff,
+          qaRedOutput(job),
         ),
         REVIEWING,
       ),

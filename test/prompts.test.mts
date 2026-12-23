@@ -148,9 +148,17 @@ test('the reviewer gets the reply of the implementer and falls back to a no repl
   );
 });
 
-test('the QA, implementer and review fixer prompts name the configured testChanged command and send the agent no config condition when commands.testChanged is set', () => {
+test('the QA prompt names the configured testChanged command and sends the agent no config condition when commands.testChanged is set', () => {
+  const prompt = qaPrompt(ISSUE, [], [], TEST_CHANGED);
+  expect(prompt).toContain(TEST_CHANGED);
+  expect(prompt).toMatch(/run/i);
+  expect(prompt).not.toMatch(/when the config sets/i);
+  expect(prompt).not.toMatch(/when the config does not set/i);
+  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+});
+
+test('the implementer and the review fixer are not asked to run testChanged before the change or to quote a failing run when commands.testChanged is set', () => {
   const prompts = [
-    qaPrompt(ISSUE, [], [], TEST_CHANGED),
     implementPrompt(ISSUE, [], [], [], undefined, TEST_CHANGED),
     fixPrompt(
       ISSUE,
@@ -164,11 +172,8 @@ test('the QA, implementer and review fixer prompts name the configured testChang
     ),
   ];
   for (const prompt of prompts) {
-    expect(prompt).toContain(TEST_CHANGED);
-    expect(prompt).toMatch(/run/i);
-    expect(prompt).not.toMatch(/when the config sets/i);
-    expect(prompt).not.toMatch(/when the config does not set/i);
-    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
+    expect(prompt).not.toMatch(/before the change and quote/i);
+    expect(prompt).not.toMatch(/quote its failing output/i);
   }
 });
 
@@ -186,7 +191,7 @@ test('the QA, implementer and review fixer prompts tell the agent not to run tes
   }
 });
 
-test('the reviewer asks for a failing run of the configured testChanged command with no config condition when commands.testChanged is set', () => {
+test('the reviewer asks for no failing run in the reply of the implementer when commands.testChanged is set', () => {
   const prompt = reviewPrompt(
     ISSUE,
     [],
@@ -197,8 +202,7 @@ test('the reviewer asks for a failing run of the configured testChanged command 
     undefined,
     TEST_CHANGED,
   );
-  expect(prompt).toContain(TEST_CHANGED);
-  expect(prompt).toMatch(/failing run/i);
+  expect(prompt).not.toMatch(/reply of the implementer has no failing run/i);
   expect(prompt).not.toMatch(/when the config sets/i);
   expect(prompt).not.toMatch(/when the config does not set/i);
   expect(prompt).not.toMatch(/\.next-issue\/config\.json/);

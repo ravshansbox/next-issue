@@ -13,6 +13,7 @@ import {
   runRole,
 } from './job.mts';
 import { donePrompt, implementPrompt } from './prompts.mts';
+import { qaRedOutput } from './qa.mts';
 import { undoingReview } from './review.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading } from '../shared/text.mts';
@@ -32,6 +33,7 @@ export async function implement(job: Run): Promise<Round> {
         state.unpostedQuestions,
         state.qaReply,
         context.config.commands.testChanged,
+        qaRedOutput(job),
       ),
       CODING,
     ),
@@ -134,7 +136,18 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
   await writeState(context.repo, state);
   const review = await undoingReview(job, before, () =>
     log.step('review', { alreadyDone: true }, () =>
-      runRole(job, 'reviewer', donePrompt(issue, comments, evidence), REVIEWING),
+      runRole(
+        job,
+        'reviewer',
+        donePrompt(
+          issue,
+          comments,
+          evidence,
+          context.config.commands.testChanged,
+          qaRedOutput(job),
+        ),
+        REVIEWING,
+      ),
     ),
   );
   const verdict = parseVerdict(review.text);

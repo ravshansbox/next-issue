@@ -83,8 +83,13 @@ async function requireRed(job: Run): Promise<Finished | undefined> {
   }
   log.event('qa.red', { cmd: result.command, code: result.code });
   state.qaRed = true;
+  state.qaRedOutput = result.output;
   await writeState(context.repo, state);
   return undefined;
+}
+
+export function qaRedOutput(job: Run): string | undefined {
+  return hasLabel(job.issue.labels, NO_FAILING_TEST_LABEL) ? undefined : job.state.qaRedOutput;
 }
 
 export async function verifyImplementer(job: Run): Promise<Finished | undefined> {

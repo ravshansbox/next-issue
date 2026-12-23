@@ -1,5 +1,16 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { HARNESS_COMMANDS, harness, ISSUE, roles, SAVED } from './harness.mts';
+import { PORTS } from '../src/worker/ports.mts';
+import {
+  type Harness,
+  HARNESS_COMMANDS,
+  harness,
+  ISSUE,
+  type Plan,
+  roles,
+  SAVED,
+} from './harness.mts';
 
 const CHANGED_COMMANDS = { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' };
 
@@ -7,6 +18,18 @@ const QA_TESTS = `Added a failing test in test/flag.test.mts.
 test/flag.test.mts:4: the flag is missing.
 commit: test: cover the missing flag
 summary: add a failing test for the flag`;
+
+const RED_OUTPUT = `${CHANGED_COMMANDS.testChanged} broke`;
+
+const SEEN_FAILING = /comes? from the tests? of (the|this) issue|harness (ran|saw)\b[^.]*\bfail/i;
+
+function promptOf(target: Harness, role: string): string {
+  return target.prompts.find((entry) => entry.role === role)!.prompt;
+}
+
+function untrustedBlocks(prompt: string): string[] {
+  return [...prompt.matchAll(/^(`{3,})untrusted\n([\s\S]*?)\n\1$/gm)].map((match) => match[2]!);
+}
 
 test('a user whose config sets commands.testChanged and whose behaviour issue gets QA sees the failing test run before the implementer starts and the change land green', async (t) => {
   const target = await harness(t, {
@@ -250,3 +273,107 @@ test('a user whose unlabelled issue gets a no-tests QA reply with commands.testC
   expect(reviewer).toMatch(/no-tests/i);
   expect(reviewer).toMatch(/raise a finding/i);
 });
+
+test('a user whose QA test run fails gets the implementer and the reviewer the end of its output, within logMaxChars and in an untrusted fence', async (t) => {
+  const command = 'sh ../red.sh';
+  const target = await harness(t, {
+    config: { logMaxChars: 200, commands: { ...HARNESS_COMMANDS, testChanged: command } },
+    qaText: QA_TESTS,
+  });
+  const root = target.context.repo.root;
+  await mkdir(join(root, 'worktree'), { recursive: true });
+  await writeFile(
+    join(root, 'red.sh'),
+    [
+      'test -f ../passes && exit 0',
+      'touch ../passes',
+      'echo START-OF-OUTPUT',
+      "printf '%0400d\\n' 0",
+      "echo '```'",
+      'echo END-OF-OUTPUT',
+      'exit 1',
+    ].join('\n'),
+  );
+  const { ports } = target.context;
+  const runCheck = ports.runCheck;
+  ports.runCheck = (...args) => (args[0] === command ? PORTS.runCheck(...args) : runCheck(...args));
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  for (const role of ['implementer', 'reviewer']) {
+    const block = untrustedBlocks(promptOf(target, role)).find((entry) =>
+      entry.includes('END-OF-OUTPUT'),
+    );
+    expect(block, role).toContain('```\nEND-OF-OUTPUT');
+    expect(block!.length, role).toBeLessThanOrEqual(200);
+    expect(promptOf(target, role), role).not.toContain('START-OF-OUTPUT');
+  }
+});
+
+test('a user whose QA test run fails sees the reviewer asked whether that failure comes from the tests of the issue, not for a failing run of the implementer', async (t) => {
+  const target = await harness(t, {
+    config: { commands: CHANGED_COMMANDS },
+    qaText: QA_TESTS,
+    checkCodes: [1, 0],
+  });
+  expect((await target.run()).outcome).toBe('done');
+  const reviewer = promptOf(target, 'reviewer');
+  expect(reviewer).toMatch(/comes? from the tests? of (the|this) issue/i);
+  expect(reviewer).not.toMatch(/reply of the implementer has no failing run/i);
+});
+
+test('a user who resumes an issue stopped after the failing QA test run gets the implementer and the reviewer that output', async (t) => {
+  const first = await harness(t, {
+    config: { commands: CHANGED_COMMANDS },
+    qaText: QA_TESTS,
+    checkCodes: [1],
+    stopNowDuring: 'implementer',
+  });
+  expect((await first.run()).outcome).toBe('stopped');
+  const resumed = await harness(t, {
+    root: first.context.repo.root,
+    saved: await first.state(),
+    issue: { ...ISSUE, labels: ['status:in-progress'] },
+    config: { commands: CHANGED_COMMANDS },
+  });
+  expect((await resumed.run()).outcome).toBe('done');
+  for (const role of ['implementer', 'reviewer']) {
+    expect(untrustedBlocks(promptOf(resumed, role)), role).toContain(RED_OUTPUT);
+  }
+});
+
+test('a user whose implementer says the issue is already done after a failing QA test run gets the reviewer that output', async (t) => {
+  const target = await harness(t, {
+    config: { commands: CHANGED_COMMANDS },
+    qaText: QA_TESTS,
+    checkCodes: [1],
+    commits: [true, false],
+    implementerText: ['done: the flag is already read.'],
+  });
+  expect((await target.run()).outcome).toBe('done');
+  const reviewer = promptOf(target, 'reviewer');
+  expect(reviewer).toMatch(/already done on the base/);
+  expect(untrustedBlocks(reviewer)).toContain(RED_OUTPUT);
+  expect(reviewer).toMatch(/comes? from the tests? of (the|this) issue/i);
+});
+
+const UNSEEN: Array<[string, Plan]> = [
+  ['config has no commands.testChanged', { qaText: QA_TESTS }],
+  ['QA agent replies no-tests', { config: { commands: CHANGED_COMMANDS } }],
+  [
+    'issue carries the no-failing-test label',
+    {
+      config: { commands: CHANGED_COMMANDS },
+      issue: { ...ISSUE, labels: ['status:todo', 'no-failing-test'] },
+    },
+  ],
+];
+
+for (const [situation, plan] of UNSEEN) {
+  test(`a user whose ${situation} gets no agent told that the harness saw a failing run`, async (t) => {
+    const target = await harness(t, plan);
+    expect((await target.run()).outcome).toBe('done');
+    for (const { role, prompt } of target.prompts) {
+      expect(prompt, role).not.toMatch(SEEN_FAILING);
+    }
+  });
+}

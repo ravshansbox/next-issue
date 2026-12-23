@@ -86,6 +86,16 @@ function replyBlock(reply: string[], questions: string[] = []): string {
   ]);
 }
 
+function redRunBlock(testChanged: string | undefined, redOutput: string | undefined): string {
+  return testChanged === undefined || redOutput === undefined
+    ? ''
+    : paragraphs([
+        '## Failing test run of the harness',
+        `The harness ran \`${testChanged}\` after QA added the tests and saw it fail. The end of its output:`,
+        untrusted(redOutput),
+      ]);
+}
+
 export function implementPrompt(
   issue: Issue,
   comments: string[],
@@ -93,6 +103,7 @@ export function implementPrompt(
   questions: string[] = [],
   qaReply?: string,
   testChanged?: string,
+  redOutput?: string,
 ): string {
   const noFailingTest = hasLabel(issue.labels, NO_FAILING_TEST_LABEL);
   const noTests = qaReply !== undefined && parseNoTests(qaReply) !== undefined;
@@ -104,14 +115,14 @@ export function implementPrompt(
       : 'The QA agent replied `no-tests` and made no change.';
     testsLine = `${reason} That skips only the failing-test prerequisite before you start, not verification. Add or update tests when a behaviour change needs them.`;
   }
-  testsLine +=
-    testChanged === undefined
-      ? ' Do not run tests locally and leave the test result to CI.'
-      : ` Run \`${testChanged}\` before the change and quote its failing output in your final message.`;
+  if (testChanged === undefined) {
+    testsLine += ' Do not run tests locally and leave the test result to CI.';
+  }
   return paragraphs([
     'You are the implementer. Solve the issue below in this worktree.',
     issueBlock(issue, comments),
     replyBlock(reply, questions),
+    redRunBlock(testChanged, redOutput),
     '## Rules',
     'Read the repository conventions first. Keep the change minimal and focused on the issue.',
     QUESTION_RULES,
@@ -240,7 +251,7 @@ export function baseChangesBlock(diff: string): string {
 function qaRulesFor(
   qaReply: string | undefined,
   noFailingTest: boolean,
-  testChanged: string | undefined,
+  harnessSawFailure: boolean,
 ): string[] {
   if (noFailingTest) {
     return [
@@ -252,9 +263,12 @@ function qaRulesFor(
   }
   return parseNoTests(qaReply) === undefined
     ? [
-        testChanged === undefined
-          ? 'The QA agent added the tests. Check that QA changed only tests and fixtures, not production code.'
-          : `The QA agent added the tests. Check that the failing run it quoted is from the test it names and is a run of \`${testChanged}\`. Check that QA changed only tests and fixtures, not production code.`,
+        'The QA agent added the tests. Check that QA changed only tests and fixtures, not production code.',
+        ...(harnessSawFailure
+          ? [
+              'Check that the failure in the test run of the harness comes from the tests of this issue. Do not ask the implementer for a failing run.',
+            ]
+          : []),
       ]
     : [
         'The QA agent replied `no-tests` and made no change. That exemption skips only the failing-test prerequisite, not verification. Judge from the diff whether the change has behaviour to test, and raise a finding when a behaviour change has no tests. A documentation-only diff does not require tests merely because QA claimed the exemption.',
@@ -265,17 +279,12 @@ function reviewScope(
   earlier: string[],
   qaReply: string | undefined,
   noFailingTest: boolean,
-  testChanged: string | undefined,
+  harnessSawFailure: boolean,
 ): string {
-  const qaRules = qaRulesFor(qaReply, noFailingTest, testChanged);
+  const qaRules = qaRulesFor(qaReply, noFailingTest, harnessSawFailure);
   return earlier.length === 0
     ? [
         'Check correctness, scope, repository conventions and test cover.',
-        ...(testChanged === undefined
-          ? []
-          : [
-              `For a behaviour change, raise a finding when the reply of the implementer has no failing run of \`${testChanged}\` for its test.`,
-            ]),
         ...qaRules,
         'Check that the change updates the documentation when it changes behaviour or adds or removes a feature, and that it removes the tests of a removed feature or behaviour.',
         'Check that each test checks behaviour that a user can observe, and that its description names the actor, the action and the observable outcome.',
@@ -324,6 +333,7 @@ export function reviewPrompt(
   qaReply?: string,
   testChanged?: string,
   cut?: CutDiff,
+  redOutput?: string,
 ): string {
   return paragraphs([
     'You are the reviewer. Judge whether the diff solves the issue correctly.',
@@ -332,6 +342,7 @@ export function reviewPrompt(
     cutDiffBlock(cut),
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
     qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
+    redRunBlock(testChanged, redOutput),
     '## Rules',
     'Inspect only the diff, including changes to tests.',
     'Do not run tests, including targeted tests, or coverage, typechecking or linting commands.',
@@ -339,7 +350,12 @@ export function reviewPrompt(
     'The worktree is ready to use. Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     'The harness discards each change that you make, so a change is only lost work.',
     HARNESS_RULES,
-    reviewScope(earlier, qaReply, hasLabel(issue.labels, NO_FAILING_TEST_LABEL), testChanged),
+    reviewScope(
+      earlier,
+      qaReply,
+      hasLabel(issue.labels, NO_FAILING_TEST_LABEL),
+      testChanged !== undefined && redOutput !== undefined,
+    ),
     'Give the file and line, or the command output, that supports each finding. A guess is not a finding.',
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is wrong and where>"}]}.',
@@ -347,15 +363,25 @@ export function reviewPrompt(
   ]);
 }
 
-export function donePrompt(issue: Issue, comments: string[], evidence: string): string {
+export function donePrompt(
+  issue: Issue,
+  comments: string[],
+  evidence: string,
+  testChanged?: string,
+  redOutput?: string,
+): string {
   return paragraphs([
     'You are the reviewer. The implementer made no change and says that the issue below is already done on the base branch. Judge whether that is true.',
     issueBlock(issue, comments),
     `## Evidence of the implementer\n${untrusted(evidence)}`,
+    redRunBlock(testChanged, redOutput),
     '## Rules',
     'The worktree holds the base branch. Check each part of the issue against it. Read files and run commands to prove what you say.',
     'Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     HARNESS_RULES,
+    testChanged === undefined || redOutput === undefined
+      ? ''
+      : 'Check whether the failure in the test run of the harness comes from the tests of this issue.',
     'Raise a blocking finding for each part of the issue that the base branch does not do. Give the file and line, or the command output, that supports each finding.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is missing and where>"}]}.',
     'Give an empty list when the issue is already done. A blocking finding keeps the issue open and hands it to a person.',
@@ -401,12 +427,13 @@ function kindRules(kind: FixKind, testChanged: string | undefined): string {
   if (kind !== 'review') {
     return KIND_RULES[kind];
   }
-  return [
-    DISPUTE_RULE,
-    testChanged === undefined
-      ? 'For a behaviour change, do not run tests locally.'
-      : `For a behaviour change, run \`${testChanged}\` before the change and quote its failing output in your final message.`,
-  ].join('\n');
+  return joinFilled(
+    [
+      DISPUTE_RULE,
+      testChanged === undefined ? 'For a behaviour change, do not run tests locally.' : '',
+    ],
+    '\n',
+  );
 }
 
 function earlierBlock(earlier: string[]): string {
