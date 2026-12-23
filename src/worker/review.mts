@@ -1,6 +1,7 @@
 import { REVIEWING } from './agents.mts';
 import { runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
+import { remoteRef } from '../shared/git.mts';
 import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
@@ -14,7 +15,7 @@ import {
   setStatus,
 } from './job.mts';
 import { landApproved } from './land.mts';
-import { capDiff, history, reviewPrompt } from './prompts.mts';
+import { capDiff, history, reviewPrompt, type CutDiff } from './prompts.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
 import {
@@ -113,10 +114,17 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
   }
   const full = await ports.diff(worktree, context.base, config.remote);
   const patch = capDiff(full, config.diffMaxChars);
+  const cut = full.length > config.diffMaxChars;
+  const cutDiff: CutDiff | undefined = cut
+    ? {
+        files: await ports.diffFiles(worktree, context.base, config.remote),
+        command: `git diff --ignore-submodules=none --submodule=short ${remoteRef(config.remote, context.base)}...HEAD`,
+      }
+    : undefined;
   const fields = {
     ...budgetUse(job, 'reviewRounds'),
     diffChars: full.length,
-    cut: full.length > config.diffMaxChars,
+    cut,
   };
   const review = await undoingReview(job, before, () =>
     log.step('review', fields, () =>
@@ -132,6 +140,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
           state.fixerReply ?? state.implementerReply,
           state.qaReply,
           config.commands.testChanged,
+          cutDiff,
         ),
         REVIEWING,
       ),

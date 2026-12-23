@@ -354,6 +354,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       return true;
     },
     diff: async () => plan.diff ?? 'the diff',
+    diffFiles: async () => plan.changedFiles ?? [],
     editIssueBody: async (_repo, number, body) => {
       state.bodies.push({ number, body });
     },

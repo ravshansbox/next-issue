@@ -296,6 +296,24 @@ function reviewScope(
       ].join('\n');
 }
 
+export type CutDiff = { files: string[]; command: string };
+
+function cutDiffBlock(cut: CutDiff | undefined): string {
+  if (cut === undefined) {
+    return '';
+  }
+  const files =
+    cut.files.length === 0
+      ? ''
+      : `Changed files:\n${untrusted(cut.files.map((file) => `- ${file}`).join('\n'))}`;
+  return paragraphs([
+    'The diff above is incomplete: it is cut and does not show every change.',
+    files,
+    `Run this read-only command to print the full diff: \`${cut.command}\``,
+    'Review the rest of the diff with that command before you give a verdict.',
+  ]);
+}
+
 export function reviewPrompt(
   issue: Issue,
   comments: string[],
@@ -305,11 +323,13 @@ export function reviewPrompt(
   reply?: string,
   qaReply?: string,
   testChanged?: string,
+  cut?: CutDiff,
 ): string {
   return paragraphs([
     'You are the reviewer. Judge whether the diff solves the issue correctly.',
     issueBlock(issue, comments),
     `## Diff\n${untrusted(diff)}`,
+    cutDiffBlock(cut),
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
     qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
     '## Rules',

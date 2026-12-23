@@ -84,6 +84,18 @@ export async function diff(cwd: string, base: string, remote: string): Promise<s
   ]);
 }
 
+export async function diffFiles(cwd: string, base: string, remote: string): Promise<string[]> {
+  const output = await git(cwd, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    '--ignore-submodules=none',
+    `${remoteRef(remote, base)}...HEAD`,
+  ]);
+  return output.split('\0').filter(Boolean);
+}
+
 async function gitRaw(cwd: string, args: string[]): Promise<string> {
   const result = await run('git', args, { cwd });
   const commandLine = `git ${args.join(' ')}`;
