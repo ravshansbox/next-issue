@@ -373,6 +373,22 @@ function gitDiffCommands(prompt: string): string[] {
     .filter((text) => /^(?:\w+=\S+\s+)*git\b/.test(text) && /\bdiff\b/.test(text));
 }
 
+test('a user whose git config sets diff.external gives the reviewer of a cut diff a command that prints the patch', async (t) => {
+  const repo = await gitRepo();
+  await git(repo.root, 'config', 'diff.external', 'echo');
+  const target = await harness(t, { root: repo.root, config: { diffMaxChars: 20 } });
+  const outputs: string[] = [];
+  withGit(target, async (worktree, request) => {
+    for (const command of gitDiffCommands(request.prompt)) {
+      outputs.push(await must('bash', ['-lc', command], { cwd: worktree }));
+    }
+  });
+
+  expect((await target.run()).outcome).toBe('done');
+  expect(outputs).toHaveLength(1);
+  expect(outputs[0]).toContain('+implementer');
+});
+
 test('a reviewer who gets a cut diff sees it is incomplete with every changed file and a command that prints the full diff including submodules', async (t) => {
   const dependency = await tempDir();
   await git(dependency, 'init', '-q', '-b', 'main');

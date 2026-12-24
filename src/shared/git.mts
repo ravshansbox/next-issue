@@ -88,6 +88,7 @@ export async function isDirty(cwd: string): Promise<boolean> {
 export async function diff(cwd: string, base: string, remote: string): Promise<string> {
   return git(cwd, [
     'diff',
+    '--no-ext-diff',
     '--ignore-submodules=none',
     '--submodule=short',
     `${remoteRef(remote, base)}...HEAD`,

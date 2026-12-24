@@ -116,7 +116,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
   const cutDiff: CutDiff | undefined = cut
     ? {
         files: await ports.diffFiles(worktree, context.base, config.remote),
-        command: `git diff --ignore-submodules=none --submodule=short ${remoteRef(config.remote, context.base)}...HEAD`,
+        command: `git diff --no-ext-diff --ignore-submodules=none --submodule=short ${remoteRef(config.remote, context.base)}...HEAD`,
       }
     : undefined;
   const fields = {

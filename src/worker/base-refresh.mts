@@ -8,7 +8,14 @@ import { setUpMergedBase } from './worktree-setup.mts';
 
 async function diffBetween(cwd: string, from: string, to: string): Promise<string> {
   try {
-    return await git(cwd, ['diff', '--ignore-submodules=none', '--submodule=short', from, to]);
+    return await git(cwd, [
+      'diff',
+      '--no-ext-diff',
+      '--ignore-submodules=none',
+      '--submodule=short',
+      from,
+      to,
+    ]);
   } catch {
     return '';
   }

@@ -80,6 +80,28 @@ test('a user who resumes an issue after the base changed sees the implementer ge
   expect(files['implementer.txt']?.trim()).toBe('implementer');
 });
 
+test('a user whose git config sets diff.external resumes an issue after the base changed and the implementer gets the patch of the base change', async (t) => {
+  const { repo, other } = await initClones();
+  await git(repo.root, 'config', 'diff.external', 'echo');
+  const first = await harness(t, { root: repo.root, config: CONFIG, stopNowDuring: 'implementer' });
+  useRealGit(first);
+  expect((await first.run()).outcome).toBe('stopped');
+
+  await pushBase(other, { 'framework.txt': 'a\n' });
+  const resumed = await harness(t, {
+    root: repo.root,
+    saved: (await first.state())!,
+    issue: ISSUE,
+    config: CONFIG,
+  });
+  useRealGit(resumed);
+
+  const report = await resumed.run();
+  expect(report.outcome, report.reason).toBe('done');
+  const prompt = resumed.prompts.find((entry) => entry.role === 'implementer')!.prompt;
+  expect(prompt).toContain('+++ b/framework.txt');
+});
+
 test('a user who resumes an issue in review after the base changed sees the reviewer get the new change and lands both changes', async (t) => {
   const { repo, other } = await initClones();
   const first = await harness(t, {
