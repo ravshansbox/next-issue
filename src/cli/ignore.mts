@@ -15,7 +15,7 @@ import { hasCode } from '../shared/errors.mts';
 import { readTextIfPresent, unlessMissing } from '../shared/files.mts';
 import { git } from '../shared/git.mts';
 import { STATE_DIR } from '../shared/state.mts';
-import { WORKTREE_DIR } from '../shared/worktree.mts';
+import { WORKTREE_DIR } from '../shared/worktree-env.mts';
 import { PROJECT_SKILL_FOLDERS } from './skills.mts';
 
 export const SETUP_EXCLUSIONS = [`${STATE_DIR}/`, `${WORKTREE_DIR}/`, ...PROJECT_SKILL_FOLDERS];

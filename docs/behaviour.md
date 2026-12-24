@@ -84,6 +84,8 @@ No person checks a change before it lands, so the config must hold these shell c
 
 `setup` and the check commands run in `bash -c` with the environment of the harness and read no shell profile, so they find the same tools in the same `PATH` order. To load a profile in `setup`, set it to `bash -lc '<command>'`.
 
+One difference applies to a command that runs in a worktree of the harness, including git hooks and agents: a `PATH` entry `<main worktree>/<folder>/node_modules/.bin`, such as the one `npx` adds, is replaced in its place by the same folder of that worktree. So a tool named directly, such as `prettier`, is the version that the branch installs.
+
 The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
 
 Files that git ignores do not land. The reviewer is told which ignored paths the QA agent, implementer and fixer created, with a new wholly ignored folder as one line, including files that a later agent adds to it. The list holds at most 200 paths, taken in turn from each folder, and says how many are left out.

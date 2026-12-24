@@ -3,6 +3,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { killTree, refuseWhenStopped, watch } from './children.mts';
 import { deadline, elapsedMs, minutesToMs } from './durations.mts';
 import { keepTail } from './text.mts';
+import { worktreeEnv } from './worktree-env.mts';
 
 export type RunResult = {
   code: number;
@@ -65,6 +66,7 @@ export function defaultCommandTimeoutMs(): number {
 function spawnChild(command: string, args: string[], options: RunOptions): ChildProcess {
   return spawn(command, args, {
     cwd: options.cwd,
+    env: worktreeEnv(process.env, options.cwd),
     detached: true,
     stdio: [
       options.input === undefined ? 'ignore' : 'pipe',

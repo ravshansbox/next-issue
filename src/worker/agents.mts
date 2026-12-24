@@ -12,6 +12,7 @@ import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
 import { keepTail } from '../shared/text.mts';
+import { worktreeEnv } from '../shared/worktree-env.mts';
 
 type Runtime = {
   env?: Record<string, string>;
@@ -290,7 +291,10 @@ async function runAgentInScope(
     try {
       child = spawn(engine.command, engine.arguments(request, thinking), {
         cwd: request.cwd,
-        env: { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
+        env: worktreeEnv(
+          { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
+          request.cwd,
+        ),
         detached: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });

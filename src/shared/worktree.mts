@@ -21,6 +21,7 @@ import {
   SHOW_UNTRACKED,
   succeeds,
 } from './git.mts';
+import { WORKTREE_DIR } from './worktree-env.mts';
 
 type Worktree = {
   path: string;
@@ -34,8 +35,6 @@ export class BranchFastForwardError extends Error {
     super(message(cause), { cause });
   }
 }
-
-export const WORKTREE_DIR = '.worktrees';
 
 export function huntPath(repo: Repo): string {
   return join(repo.root, WORKTREE_DIR, 'next-issue-hunt');
@@ -201,7 +200,7 @@ export async function linkedWorktree(repo: Repo, issue: number): Promise<string 
     }
     const line = worktreeLine(lines);
     if (line !== undefined && (await samePath(line, path))) {
-      return line;
+      return path;
     }
   }
   return undefined;
@@ -238,14 +237,11 @@ export async function findWorktree(
   branch: string,
 ): Promise<string | undefined> {
   const found = await holder(repo, branch);
-  if (
-    found === undefined ||
-    found.main ||
-    !(await samePath(found.path, worktreePath(repo, issue)))
-  ) {
+  const path = worktreePath(repo, issue);
+  if (found === undefined || found.main || !(await samePath(found.path, path))) {
     return undefined;
   }
-  return found.path;
+  return path;
 }
 
 async function refuseOwnWorktree(repo: Repo, issue: number, branch: string): Promise<void> {
