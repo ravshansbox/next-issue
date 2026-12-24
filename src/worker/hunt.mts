@@ -25,7 +25,7 @@ import {
   writeHuntCheckpoint,
 } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
-import { huntPath } from '../shared/worktree.mts';
+import { gitWithoutHooks, huntPath } from '../shared/worktree.mts';
 
 type HuntWorktree = { path: string; commit: string };
 
@@ -41,9 +41,9 @@ export async function huntWorktree(
   await git(repo.root, ['worktree', 'prune']);
   if (existsSync(join(path, '.git'))) {
     await resetHard(path, 'HEAD');
-    await git(path, ['checkout', '--no-overwrite-ignore', '--detach', target]);
+    await gitWithoutHooks(path, ['checkout', '--no-overwrite-ignore', '--detach', target]);
   } else {
-    await git(repo.root, ['worktree', 'add', '--detach', path, target]);
+    await gitWithoutHooks(repo.root, ['worktree', 'add', '--detach', path, target]);
   }
   return { path, commit: await revision(path) };
 }

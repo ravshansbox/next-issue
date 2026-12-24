@@ -76,7 +76,7 @@ export async function addWorktree(
       await keepDetachedEdits(repo, path, branch);
       await checkoutIssueBranch(path, reuseBranch ? [branch] : ['-B', branch, target]);
     } else {
-      await git(
+      await gitWithoutHooks(
         repo.root,
         reuseBranch
           ? ['worktree', 'add', path, branch]
@@ -110,8 +110,12 @@ async function bringToRemoteHead(path: string, remoteHead: string): Promise<void
 
 async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
   await keepingIndexCase(path, () =>
-    git(path, ['-c', `core.hooksPath=${devNull}`, 'checkout', '--no-overwrite-ignore', ...args]),
+    gitWithoutHooks(path, ['checkout', '--no-overwrite-ignore', ...args]),
   );
+}
+
+export function gitWithoutHooks(cwd: string, args: string[]): Promise<string> {
+  return git(cwd, ['-c', `core.hooksPath=${devNull}`, ...args]);
 }
 
 async function keepDetachedEdits(repo: Repo, path: string, branch: string): Promise<void> {
@@ -261,7 +265,7 @@ async function refuseOwnWorktree(repo: Repo, issue: number, branch: string): Pro
 async function releaseFromHunt(repo: Repo, branch: string): Promise<void> {
   const found = await holder(repo, branch);
   if (found !== undefined && !found.main && (await isHunt(repo, found.path))) {
-    await git(found.path, ['checkout', '--detach']);
+    await gitWithoutHooks(found.path, ['checkout', '--detach']);
   }
 }
 
