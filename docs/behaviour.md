@@ -35,7 +35,7 @@ An issue is ready when it:
 - is not blocked by an open issue;
 - has no `machine:<hostname>` label of another machine.
 
-The harness adds a `machine:<hostname>` label to each issue it claims. A later run resumes an issue that stopped part way. A machine that finds the label of another machine while it claims an issue leaves the issue to it. When two machines add their labels at the same time, the one that added its label first works on the issue and the other removes its own label. The labels are not a lock: a machine can still miss a label that another adds, or that GitHub shows, after it read the labels, and then both work on the issue.
+The harness adds a `machine:<hostname>` label to each issue it claims. The hostname is in lower case. GitHub allows 50 characters in a label name, so a hostname longer than 42 characters is cut to its first 33, followed by `-` and an 8-character hash of the whole hostname. A later run resumes an issue that stopped part way. A machine that finds the label of another machine while it claims an issue leaves the issue to it. When two machines add their labels at the same time, the one that added its label first works on the issue and the other removes its own label. The labels are not a lock: a machine can still miss a label that another adds, or that GitHub shows, after it read the labels, and then both work on the issue.
 
 To close a parent issue once its sub-issues are done, mark it as blocked by each of them and give it `status:todo`.
 

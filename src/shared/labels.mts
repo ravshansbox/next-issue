@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { asError, parseJson } from './errors.mts';
 import { gh, ghApi, ghOnce, type Named, names, repoArg, viewJson } from './gh.mts';
@@ -7,6 +8,7 @@ import { lines } from './text.mts';
 const KNOWN_LABELS = new Map<string, Set<string>>();
 export const NO_FAILING_TEST_LABEL = 'no-failing-test';
 const MACHINE_PREFIX = 'machine:';
+const LABEL_LIMIT = 50;
 
 async function labelsOf(repo: Repo, issue: number): Promise<string[]> {
   const parsed = await viewJson<{ labels: Named[] }>(repo, issue, 'labels');
@@ -80,7 +82,13 @@ async function addedBefore(
 }
 
 export function machineLabel(host: string): string {
-  return `${MACHINE_PREFIX}${host.toLowerCase()}`;
+  const name = host.toLowerCase();
+  const label = `${MACHINE_PREFIX}${name}`;
+  if (label.length <= LABEL_LIMIT) {
+    return label;
+  }
+  const suffix = `-${createHash('sha256').update(name).digest('hex').slice(0, 8)}`;
+  return `${label.slice(0, LABEL_LIMIT - suffix.length)}${suffix}`;
 }
 
 export function hasForeignMachineLabel(labels: string[], claimed?: string): boolean {
