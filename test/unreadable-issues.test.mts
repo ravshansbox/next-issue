@@ -1,16 +1,21 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type TestContext } from 'vitest';
+import { afterEach, beforeEach, expect, test, type TestContext } from 'vitest';
 import { parseArgs } from '../src/shared/args.mts';
 import { must } from '../src/shared/exec.mts';
+import { setRetrySleep } from '../src/shared/gh.mts';
 import type { Fields } from '../src/shared/render.mts';
 import { runsDir } from '../src/shared/state.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { applyEvent, startProgress } from '../src/worker/progress.mts';
 import { runRepo } from '../src/worker/run.mts';
+import { fakeClock } from './fake-clock.mts';
 import { installGh } from './fake-gh.mts';
 import { tempDir } from './temp-dir.mts';
 import { writeConfig, serveBase } from './helpers.mts';
+
+beforeEach(() => setRetrySleep(fakeClock().sleep));
+afterEach(() => setRetrySleep());
 
 const listed = JSON.stringify([
   {
@@ -33,7 +38,7 @@ async function runWithFailedRead(
     cwd: root,
   });
   await serveBase(root);
-  const marker = join(await tempDir(), 'read-failed');
+  const failedReads = join(await tempDir(), 'failed-reads');
   await installGh(
     t,
     await tempDir(),
@@ -41,8 +46,8 @@ async function runWithFailedRead(
 case "$1 $2" in
   "repo view") echo '{"defaultBranchRef":{"name":"main"}}' ;;
   "issue list")
-    if [ ! -e '${marker}' ]; then
-      touch '${marker}'
+    if [ "$(cat '${failedReads}' 2>/dev/null | wc -l)" -lt 3 ]; then
+      echo failed >> '${failedReads}'
       echo 'error connecting to api.github.com' >&2
       exit 1
     fi
