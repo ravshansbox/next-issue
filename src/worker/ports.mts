@@ -61,7 +61,7 @@ import {
 export type SetupResult = { code: number; stderr: string; timedOut?: boolean };
 
 async function runSetup(command: string, cwd: string, timeoutMs: number): Promise<SetupResult> {
-  return run('bash', ['-lc', command], { cwd, timeoutMs });
+  return run('bash', ['-c', command], { cwd, timeoutMs });
 }
 
 export type CheckResult = { code: number; output: string; timedOut: boolean };
