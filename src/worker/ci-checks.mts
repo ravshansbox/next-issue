@@ -17,7 +17,14 @@ type BaseRun = {
   jobs?: Job[];
 };
 
-type Job = { databaseId: number; name: string; status: string; conclusion: string };
+type Job = {
+  databaseId: number;
+  name: string;
+  status: string;
+  conclusion: string;
+  started_at: string;
+  completed_at: string;
+};
 
 type Check = { name: string; status: string; conclusion: string; url: string };
 
@@ -99,7 +106,7 @@ async function withoutIgnored(
     await ghApi(
       repo,
       `actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`,
-      '.jobs[] | {databaseId: .id, name, status, conclusion: (.conclusion // "")} | @json',
+      '.jobs[] | {databaseId: .id, name, status, conclusion: (.conclusion // ""), started_at: (.started_at // ""), completed_at: (.completed_at // "")} | @json',
       { paginate: true, remainingMs },
     ),
   );
@@ -121,7 +128,7 @@ async function withoutIgnored(
   }
   return {
     ...run,
-    conclusion: jobsConclusion(kept, run.conclusion, jobs.some(failedRun)),
+    conclusion: jobsConclusion(kept, run.conclusion, jobs),
     jobs: kept,
   };
 }
@@ -131,7 +138,7 @@ function passedWhileIgnoredWait(run: BaseRun, jobs: Job[], kept: Job[]): BaseRun
     kept.length > 0 &&
     !jobs.every(completedJob) &&
     kept.every(completedJob) &&
-    jobsConclusion(kept, 'success', jobs.some(failedRun)) === 'success';
+    jobsConclusion(kept, 'success', jobs) === 'success';
   return passed ? { ...run, status: 'completed', conclusion: 'success', jobs: kept } : run;
 }
 
@@ -143,7 +150,21 @@ function completedJob(job: Job): boolean {
   return job.status === 'completed';
 }
 
-function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean): string {
+function skippedAfterFailure(job: Job, jobs: Job[]): boolean {
+  return (
+    job.conclusion === 'skipped' &&
+    jobs
+      .filter(failedRun)
+      .some(
+        (failed) =>
+          job.started_at === '' ||
+          failed.completed_at === '' ||
+          job.started_at >= failed.completed_at,
+      )
+  );
+}
+
+function jobsConclusion(kept: Job[], runConclusion: string, jobs: Job[]): string {
   if (kept.some((job) => job.conclusion === AWAITS_APPROVAL)) {
     return AWAITS_APPROVAL;
   }
@@ -155,7 +176,7 @@ function jobsConclusion(kept: Job[], runConclusion: string, anyFailed: boolean):
   if (kept.some(failedRun)) {
     return 'failure';
   }
-  if (anyFailed && incomplete) {
+  if ((cancelled && jobs.some(failedRun)) || kept.some((job) => skippedAfterFailure(job, jobs))) {
     return CUT;
   }
   if (cancelled) {

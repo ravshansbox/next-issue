@@ -1938,3 +1938,96 @@ test(
     expect(target.closed).toStrictEqual([7]);
   },
 );
+
+test('a user whose ignored e2e job fails next to a job that only runs on pull requests gets the landed issue closed and done', async (t) => {
+  const target = await harness(t, {
+    config: {
+      checkGraceSeconds: 0,
+      checkIntervalSeconds: 1,
+      checkTimeoutMinutes: 1,
+      ignoredChecks: ['e2e'],
+    },
+  });
+  await fakeRunsGh(t, [RELEASE_FAILED_CI], [], {
+    sha: '2',
+    jobs: {
+      1: [
+        {
+          ...PASSED_TEST_JOB,
+          started_at: '2026-01-01T10:00:05Z',
+          completed_at: '2026-01-01T10:02:00Z',
+        },
+        {
+          databaseId: 12,
+          name: 'preview',
+          status: 'completed',
+          conclusion: 'skipped',
+          started_at: '2026-01-01T10:00:01Z',
+          completed_at: '2026-01-01T10:00:01Z',
+        },
+        {
+          databaseId: 13,
+          name: 'e2e',
+          status: 'completed',
+          conclusion: 'failure',
+          started_at: '2026-01-01T10:00:05Z',
+          completed_at: '2026-01-01T10:05:00Z',
+        },
+      ],
+    },
+  });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  const report = await target.run();
+  expect(report).toMatchObject({ outcome: 'done' });
+  expect(target.closed).toStrictEqual([7]);
+});
+
+test('a user whose kept test job is skipped as the first of two ignored jobs fails gets a hand-over with main checks cut short and no close', async (t) => {
+  const target = await harness(t, {
+    config: {
+      checkGraceSeconds: 0,
+      checkIntervalSeconds: 1,
+      checkTimeoutMinutes: 1,
+      ignoredChecks: ['build', 'e2e'],
+    },
+  });
+  await fakeRunsGh(t, [RELEASE_FAILED_CI], [], {
+    sha: '2',
+    jobs: {
+      1: [
+        {
+          databaseId: 11,
+          name: 'build',
+          status: 'completed',
+          conclusion: 'failure',
+          started_at: '2026-01-01T10:00:05Z',
+          completed_at: '2026-01-01T10:01:00Z',
+        },
+        {
+          databaseId: 12,
+          name: 'test',
+          status: 'completed',
+          conclusion: 'skipped',
+          started_at: '2026-01-01T10:01:00Z',
+          completed_at: '2026-01-01T10:00:59Z',
+        },
+        {
+          databaseId: 13,
+          name: 'e2e',
+          status: 'completed',
+          conclusion: 'failure',
+          started_at: '2026-01-01T10:00:05Z',
+          completed_at: '2026-01-01T10:05:00Z',
+        },
+      ],
+    },
+  });
+  target.context.ports.waitForCiChecks = waitForCiChecks;
+  const report = await target.run();
+  expect(report).toMatchObject({
+    outcome: 'needs-human',
+    reason: 'main checks cut short',
+    halt: true,
+  });
+  expect(target.closed).toStrictEqual([]);
+});
