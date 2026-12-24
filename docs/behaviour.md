@@ -24,7 +24,7 @@ When you close an issue or add the `status:blocked` label while the harness work
 
 When the `setup` command fails or times out at the start of two different issues in a row, the harness hands both over, claims no further issue and ends the run, also when it watches. A setup that passes starts the count again. Issues that are already being worked on carry on.
 
-The harness runs the git and `gh` commands for the change itself. It works in its own worktrees, and fast-forwards your local base branch when that is safe.
+The harness runs the git and `gh` commands for the change itself. It works in its own worktrees, and fast-forwards your local base branch when that is safe. These `git` commands, and the git hooks that they run, use `submodule.recurse=false`, whatever your git config says; your config stays as it is. `git fetch` and `git push` are the exceptions: they follow your git config, so they fetch, check and push submodule commits as usual.
 
 ## Which issues it takes
 

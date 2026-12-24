@@ -63,8 +63,13 @@ export function defaultCommandTimeoutMs(): number {
   return defaultTimeout.getStore() ?? DEFAULT_TIMEOUT_MS;
 }
 
+const GIT_DEFAULTS = ['-c', 'submodule.recurse=false'];
+
+const USER_RECURSION = new Set(['fetch', 'push']);
+
 function spawnChild(command: string, args: string[], options: RunOptions): ChildProcess {
-  return spawn(command, args, {
+  const recursionOff = command === 'git' && !USER_RECURSION.has(args[0] ?? '');
+  return spawn(command, recursionOff ? [...GIT_DEFAULTS, ...args] : args, {
     cwd: options.cwd,
     env: worktreeEnv(process.env, options.cwd),
     detached: true,

@@ -1125,7 +1125,7 @@ async function oldGit(
   const called = join(bin, 'called');
   await writeFile(
     join(bin, 'git'),
-    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "git version ${version}"; exit 0; fi\nexec "${stdout.trim()}" "$@"\n`,
+    `#!/bin/sh\ncase " $* " in *" --version "*) echo "git version ${version}"; exit 0;; esac\nexec "${stdout.trim()}" "$@"\n`,
     { mode: 0o755 },
   );
   await installGh(t, bin, `#!/bin/sh\ntouch "${called}"\nexit 1\n`);
