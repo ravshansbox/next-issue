@@ -1,8 +1,8 @@
 import { runStopped } from '../shared/children.mts';
 import { type Cli, leftoverLabels } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
-import { message } from '../shared/errors.mts';
-import { commitLink } from '../shared/gh.mts';
+import { errorMatches, message } from '../shared/errors.mts';
+import { commitLink, NETWORK_FAULT } from '../shared/gh.mts';
 import type { Issue } from '../shared/github.mts';
 import { HAND_OVER, threadEnd } from './hand-over-comments.mts';
 import { type Context, type Finished, type Run, setStatus } from './job.mts';
@@ -43,14 +43,15 @@ export async function escalateAndFinish(
     }
     const failure = message(error);
     job.log.event('hand-over.error', { reason, error: failure });
+    const report = await finish(
+      job,
+      'error',
+      `${reason}; the hand-over failed: ${failure}`,
+      preserveWorktree,
+    );
     return {
       done: true,
-      report: await finish(
-        job,
-        'error',
-        `${reason}; the hand-over failed: ${failure}`,
-        preserveWorktree,
-      ),
+      report: { ...report, ...(errorMatches(error, NETWORK_FAULT) ? { unreachable: true } : {}) },
     };
   }
   return { done: true, report: await finish(job, 'needs-human', reason, preserveWorktree) };
@@ -422,6 +423,7 @@ export async function claimedError(
   }
   const preserveWorktree = error instanceof BranchFastForwardError;
   let handedOver = false;
+  let unreachable = false;
   try {
     const kept = error instanceof HandOverFailed ? error.pending : earlier;
     await handOver(
@@ -435,6 +437,7 @@ export async function claimedError(
     );
     handedOver = true;
   } catch (failure) {
+    unreachable = errorMatches(failure, NETWORK_FAULT);
     log.event('hand-over.error', { error: message(failure) });
   }
   logIssueError(log, error, started);
@@ -444,6 +447,7 @@ export async function claimedError(
   const report = {
     ...issueReport(issue.number, 'error', state, started, reason),
     ...(handedOver ? { handedOver } : {}),
+    ...(unreachable ? { unreachable } : {}),
   };
   if (!(error instanceof UnsettledBase)) {
     return report;

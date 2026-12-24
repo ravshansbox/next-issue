@@ -139,6 +139,8 @@ The run also ends this way when the CLI of an agent that works on an issue exits
 
 Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`. `watch off` also turns hunting off.
 
+When an issue fails and the run cannot hand it over because it cannot reach GitHub, a watching run resumes the issue once it can reach GitHub again. When the harness keeps the worktree for the hand-over, because the branch cannot fast-forward or an agent changed `HEAD`, and GitHub drops before `status:needs-human` is set, the issue instead waits for a comment from a person with write access. An issue that it cannot hand over for another reason is not tried again in the same run.
+
 ### Hunt for bugs
 
 Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which also turns watching on. While fewer than `huntCap` issues are ready, a hunter agent looks for bugs and files them as ready issues with the `source:hunt` label. A run claims them with no check by a person.
