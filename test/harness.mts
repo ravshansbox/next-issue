@@ -588,6 +588,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     },
     saveSetupOutput: async () => {},
     uncommit: async () => {},
+    resetKeepingEdits: async () => {},
+    mergeCommits: async () => undefined,
+    revertInMerge: async (_cwd, merged) => merged,
+    isAncestor: async () => true,
     setAside: async (cwd, target, aside) => {
       state.asides.push({ target, aside });
       moveHead(cwd, Number(target));

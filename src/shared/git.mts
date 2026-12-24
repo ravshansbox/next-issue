@@ -408,6 +408,68 @@ export async function resetHard(cwd: string, target: string): Promise<void> {
   await matchIndexCase(cwd);
 }
 
+export async function resetKeepingEdits(cwd: string, target: string): Promise<void> {
+  await git(cwd, ['reset', '--mixed', target]);
+}
+
+export async function mergeCommits(
+  cwd: string,
+  ours: string,
+  theirs: string,
+  message: string,
+): Promise<string | undefined> {
+  const merged = await run('git', ['merge-tree', '--write-tree', ours, theirs], { cwd });
+  if (!succeeded(merged)) {
+    return undefined;
+  }
+  const tree = merged.stdout.split('\n')[0]!;
+  return git(cwd, ['commit-tree', tree, '-p', ours, '-p', theirs, '-m', message]);
+}
+
+export async function revertInMerge(
+  cwd: string,
+  merged: string,
+  commit: string,
+  theirs: string,
+  message: string,
+): Promise<string> {
+  const onCommit = (tree: string) => git(cwd, ['commit-tree', tree, '-p', commit, '-m', message]);
+  const reverted = await run(
+    'git',
+    [
+      'merge-tree',
+      '--write-tree',
+      '--name-only',
+      '--no-messages',
+      '-z',
+      await onCommit(`${merged}^{tree}`),
+      await onCommit(`${commit}^^{tree}`),
+    ],
+    { cwd },
+  );
+  const [written, ...conflicted] = reverted.stdout.split('\0').filter(Boolean);
+  let tree = written!;
+  if (conflicted.length > 0) {
+    const forkedAt = await git(cwd, ['merge-base', `${commit}^`, theirs]);
+    const changed = await gitRaw(cwd, [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      forkedAt,
+      theirs,
+    ]);
+    const changedByTheirs = new Set(changed.split('\0'));
+    await git(cwd, ['read-tree', tree]);
+    for (const path of conflicted) {
+      const source = changedByTheirs.has(path) ? merged : `${commit}^`;
+      await git(cwd, ['reset', '--quiet', source, '--', `:(literal,top)${path}`]);
+    }
+    tree = await git(cwd, ['write-tree']);
+  }
+  return git(cwd, ['commit-tree', tree, '-p', `${commit}^`, '-p', theirs, '-m', message]);
+}
+
 export async function uncommit(
   cwd: string,
   commit: string,

@@ -25,6 +25,8 @@ export type IssueState = {
   implementerReply?: string;
   qaReply?: string;
   qaHead?: string;
+  qaKeptHead?: string;
+  qaKeptCommit?: string;
   qaRed?: boolean;
   qaRedOutput?: string;
   ignoredByAgents?: string[];
@@ -166,6 +168,8 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.implementerReply, 'string') &&
     isOptional(value.qaReply, 'string') &&
     isOptional(value.qaHead, 'string') &&
+    isOptional(value.qaKeptHead, 'string') &&
+    isOptional(value.qaKeptCommit, 'string') &&
     isOptional(value.qaRed, 'boolean') &&
     isOptional(value.qaRedOutput, 'string') &&
     isOptional(value.testedHead, 'string') &&
