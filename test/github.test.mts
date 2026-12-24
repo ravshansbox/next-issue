@@ -72,6 +72,14 @@ test('the worker gives up a label edit after three tries when the network keeps 
   expect(await callsOf(dir, 'issue edit')).toBe(3);
 });
 
+test('the worker gives up a label edit after three tries when gh keeps reporting an error connecting to GitHub', async (t) => {
+  const dir = await flakyGh(t, 3, 'error connecting to api.github.com');
+  await expect(
+    setLabel({ owner: 'acme', name: 'offline', root: dir }, 1, 'status:todo', []),
+  ).rejects.toThrow(/error connecting to api\.github\.com/);
+  expect(await callsOf(dir, 'issue edit')).toBe(3);
+});
+
 test('the worker fails a label edit at once when gh fails for a reason other than the network', async (t) => {
   const dir = await flakyGh(t, 1, 'HTTP 404: Not Found');
   await expect(
