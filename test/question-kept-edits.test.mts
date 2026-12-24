@@ -18,13 +18,17 @@ async function read(cwd: string, name: string): Promise<string> {
   return text.trim();
 }
 
-async function edits(cwd: string) {
+async function edits(cwd: string, readFrom = read) {
   return {
-    agent: await read(cwd, 'agent.txt'),
-    person: await read(cwd, 'person.txt'),
-    tracked: await read(cwd, 'a.txt'),
-    asking: await read(cwd, 'asking.txt'),
+    agent: await readFrom(cwd, 'agent.txt'),
+    person: await readFrom(cwd, 'person.txt'),
+    tracked: await readFrom(cwd, 'a.txt'),
+    asking: await readFrom(cwd, 'asking.txt'),
   };
+}
+
+async function committed(root: string, name: string): Promise<string> {
+  return git(root, 'show', `${ISSUE.number}:${name}`).catch(() => 'missing');
 }
 
 for (const { asking, askingRole, replies } of [
@@ -89,7 +93,9 @@ for (const { asking, askingRole, replies } of [
       if (stopping === '') {
         expect(seenByImplementer).toStrictEqual([KEPT]);
       }
-      expect(await edits(worktree)).toStrictEqual(KEPT);
+      const commitsEdits = askingRole === 'qa' && stopping === '';
+      const found = commitsEdits ? await edits(repo.root, committed) : await edits(worktree);
+      expect(found).toStrictEqual(KEPT);
     });
   }
 }
