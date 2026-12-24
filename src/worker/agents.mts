@@ -355,7 +355,8 @@ async function runAgentInScope(
         const tail = stderr.trim();
         const detail = tail === '' ? '' : `: ${tail}`;
         const ending = tail === '' || !/[.!?]$/.test(tail) ? '.' : '';
-        throw new Error(
+        const Failure = session.sessionId === undefined ? AgentSetupError : Error;
+        throw new Failure(
           `The ${request.name} agent failed: ${engine.command} exited with code ${code}${detail}${ending}`,
         );
       }

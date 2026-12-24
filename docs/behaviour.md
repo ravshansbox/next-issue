@@ -130,6 +130,8 @@ When the CLI of an agent that works on an issue is not on `PATH`, the run ends a
 
 The same applies when a `models` setting has a model ID or a thinking level that the harness rejects for the CLI of that agent, such as a pi model ID with `--cli claude`: the error names the model. Correct the setting before the next run.
 
+The run also ends this way when the CLI of an agent that works on an issue exits with an error before its session starts, such as pi with a mistyped model ID: the error holds the message of the CLI. An agent that fails after its session started is treated as a failed issue.
+
 ### Watch for new issues
 
 Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`.
