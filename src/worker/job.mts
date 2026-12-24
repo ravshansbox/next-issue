@@ -119,6 +119,13 @@ function parentFolders(path: string): string[] {
   return parts.map((_part, index) => `${parts.slice(0, index + 1).join('/')}/`);
 }
 
+function outermostPaths(paths: string[]): string[] {
+  const listed = new Set(paths);
+  return [...listed].filter(
+    (path) => !parentFolders(path).some((folder) => folder !== path && listed.has(folder)),
+  );
+}
+
 function createdPaths(before: string[], present: string[], folded: string[]): string[] {
   const known = new Set(before);
   const held = new Set(before.flatMap(parentFolders));
@@ -148,7 +155,7 @@ export async function recordIgnored(job: Run): Promise<void> {
     const folded = await context.ports.ignoredPaths(worktree, true);
     const created = createdPaths(before, present, folded);
     if (created.length > 0) {
-      state.ignoredByAgents = [...new Set([...(state.ignoredByAgents ?? []), ...created])];
+      state.ignoredByAgents = outermostPaths([...(state.ignoredByAgents ?? []), ...created]);
     }
   } catch (error) {
     log.event('ignored.fail', { error: message(error) });

@@ -324,13 +324,41 @@ function cutDiffBlock(cut: CutDiff | undefined): string {
   ]);
 }
 
+const IGNORED_PATHS_LIMIT = 200;
+
+function spreadByFolder(paths: string[], depth = 0): string[] {
+  const folders = new Map<string | undefined, string[]>();
+  for (const path of paths) {
+    const name = path.split('/')[depth];
+    const group = folders.get(name) ?? [];
+    group.push(path);
+    folders.set(name, group);
+  }
+  return [...folders.values()]
+    .flatMap((group) =>
+      (group.length === 1 ? group : spreadByFolder(group, depth + 1)).map((path, turn) => ({
+        path,
+        turn,
+      })),
+    )
+    .toSorted((first, second) => first.turn - second.turn)
+    .map(({ path }) => path);
+}
+
 function ignoredBlock(paths: string[]): string {
+  const leftOut = paths.length - IGNORED_PATHS_LIMIT;
   return paths.length === 0
     ? ''
     : paragraphs([
         '## Ignored paths that the agents created',
         'Git ignores these paths, so they are not in the commit and do not land. Raise a finding when the change needs one of them.',
-        untrusted(paths.map((path) => `- ${path}`).join('\n')),
+        untrusted(
+          spreadByFolder(paths)
+            .slice(0, IGNORED_PATHS_LIMIT)
+            .map((path) => `- ${path}`)
+            .join('\n'),
+        ),
+        leftOut > 0 ? `The list is cut: ${leftOut} more paths are left out.` : '',
       ]);
 }
 

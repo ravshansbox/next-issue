@@ -84,7 +84,7 @@ No person checks a change before it lands, so the config must hold these shell c
 
 The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
 
-Files that git ignores do not land. The reviewer is told which ignored paths the QA agent, implementer and fixer created, with a new wholly ignored folder as one line.
+Files that git ignores do not land. The reviewer is told which ignored paths the QA agent, implementer and fixer created, with a new wholly ignored folder as one line, including files that a later agent adds to it. The list holds at most 200 paths, taken in turn from each folder, and says how many are left out.
 
 Format your base branch once before you start, or the first issue may change unrelated files.
 

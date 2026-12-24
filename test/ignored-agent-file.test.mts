@@ -241,3 +241,93 @@ test('a user whose run dies while the implementer works gets the reviewer of the
   expect(report.outcome, report.reason).toBe('done');
   expect(reviews[0]).toMatch(/^- parse\.log$/m);
 });
+
+const REVIEW_PROMPTS: { review: string; plan: Plan }[] = [
+  { review: 'the change', plan: {} },
+  { review: 'an already done issue', plan: { implementerText: ['done: the flag exists'] } },
+];
+
+test.for(REVIEW_PROMPTS)(
+  'a reviewer of $review gets a folder that the QA agent created as one line after the implementer adds files to it',
+  async ({ plan }, t) => {
+    const reviews: string[] = [];
+    const { report } = await realRun(
+      t,
+      'cache/\n',
+      async (request) => {
+        if (request.name === 'reviewer') {
+          reviews.push(request.prompt);
+          return undefined;
+        }
+        await mkdir(join(request.cwd, 'cache'), { recursive: true });
+        await writeFiles(join(request.cwd, 'cache'), { [request.name]: 'ignored\n' });
+        return request.name === 'qa' ? 'commit: test: cover the flag' : undefined;
+      },
+      plan,
+    );
+
+    expect(report.outcome, report.reason).toBe('done');
+    expect(reviews[0]!.match(/^- cache\/.*$/gm)).toEqual(['- cache/']);
+  },
+);
+
+test.for(REVIEW_PROMPTS)(
+  'a reviewer of $review gets a cut list with the number of paths left out when the implementer adds thousands of files to a folder of the setup command',
+  async ({ plan }, t) => {
+    const added = 3_000;
+    const files = Object.fromEntries(
+      Array.from({ length: added }, (_value, index) => [
+        `module-${String(index).padStart(60, '0')}.mjs`,
+        'export {};\n',
+      ]),
+    );
+    const reviews: string[] = [];
+    const { report } = await realRun(
+      t,
+      'lib/\n',
+      async (request) => {
+        if (request.name === 'implementer') {
+          await writeFiles(join(request.cwd, 'lib'), files);
+        }
+        if (request.name === 'reviewer') {
+          reviews.push(request.prompt);
+        }
+        return undefined;
+      },
+      plan,
+      { setup: DEPENDENCY_SETUP },
+    );
+
+    expect(report.outcome, report.reason).toBe('done');
+    const listed = reviews[0]!.match(/^- lib\/module-.*$/gm) ?? [];
+    expect(listed.length).toBeGreaterThan(0);
+    expect(reviews[0]!.length).toBeLessThan(100_000);
+    expect(reviews[0]).toMatch(new RegExp(`\\b${added - listed.length}\\b[^\\n]*left out`));
+  },
+);
+
+test('a reviewer is told about a single module that the implementer adds to one ignored setup folder while it adds thousands of files to another', async (t) => {
+  const files = Object.fromEntries(
+    Array.from({ length: 300 }, (_value, index) => [`module-${index}.mjs`, 'export {};\n']),
+  );
+  const reviews: string[] = [];
+  const { report } = await realRun(
+    t,
+    'lib/\nvendor/\n',
+    async (request) => {
+      if (request.name === 'implementer') {
+        await writeFiles(join(request.cwd, 'lib'), files);
+        await writeFiles(join(request.cwd, 'vendor'), { 'parse.mjs': 'export {};\n' });
+      }
+      if (request.name === 'reviewer') {
+        reviews.push(request.prompt);
+      }
+      return undefined;
+    },
+    {},
+    { setup: `${DEPENDENCY_SETUP} && mkdir -p vendor && echo generated > vendor/generated.js` },
+  );
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(reviews[0]).toMatch(/^- vendor\/parse\.mjs$/m);
+});
