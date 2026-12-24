@@ -6,6 +6,7 @@ import { hostname, hostOf, repoArg } from '../src/shared/gh.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
 import {
   changedFiles,
+  currentBranch,
   detectRepo,
   diff,
   discardChanges,
@@ -343,4 +344,16 @@ test('the worker keeps the exact names of changed files whose paths start or end
   await git(path, 'commit', '-q', '-m', 'spaces');
   const added = await git(path, 'rev-parse', 'HEAD');
   expect((await changedFiles(path, [added])).sort()).toStrictEqual([...names].sort());
+});
+
+test('a user whose repository has a tag 45 is read as being on branch 45, and on no branch once HEAD is detached', async () => {
+  const { repo } = await clones();
+  await git(repo.root, 'checkout', '-q', '-b', '45');
+  await git(repo.root, 'tag', '45');
+
+  expect(await currentBranch(repo.root)).toBe('45');
+
+  await git(repo.root, 'checkout', '-q', '--detach');
+
+  expect(await currentBranch(repo.root)).toBeUndefined();
 });

@@ -537,8 +537,8 @@ export async function revision(cwd: string): Promise<string> {
 }
 
 export async function currentBranch(cwd: string): Promise<string | undefined> {
-  const result = await run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd });
-  return succeeded(result) ? result.stdout.trim() : undefined;
+  const result = await run('git', ['symbolic-ref', '--quiet', 'HEAD'], { cwd });
+  return succeeded(result) ? result.stdout.trim().replace(/^refs\/heads\//, '') : undefined;
 }
 
 export async function isAncestor(
