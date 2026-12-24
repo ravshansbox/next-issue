@@ -411,6 +411,7 @@ export function donePrompt(
   testChanged?: string,
   redOutput?: string,
   ignored: string[] = [],
+  qaCommit = false,
 ): string {
   return paragraphs([
     'You are the reviewer. The implementer made no change and says that the issue below is already done on the base branch. Judge whether that is true.',
@@ -419,7 +420,9 @@ export function donePrompt(
     ignoredBlock(ignored),
     redRunBlock(testChanged, redOutput),
     '## Rules',
-    'The worktree holds the base branch. Check each part of the issue against it. Read files and run commands to prove what you say.',
+    qaCommit
+      ? 'The worktree holds the base branch plus the commit of the QA agent, which does not land. Check each part of the issue against the base branch, without what that commit adds. Read files and run commands to prove what you say.'
+      : 'The worktree holds the base branch. Check each part of the issue against it. Read files and run commands to prove what you say.',
     'Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     HARNESS_RULES,
     testChanged === undefined || redOutput === undefined

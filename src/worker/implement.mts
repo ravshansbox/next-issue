@@ -95,15 +95,16 @@ async function addQuestions(job: Run, questions: string[]): Promise<void> {
 
 async function useEarlierCommit(job: Run): Promise<Round | undefined> {
   const { context, log, state, worktree } = job;
+  const evidence = parseDone(state.implementerReply ?? '');
+  const landsQaCommit = evidence !== undefined && state.qaRed !== true;
   const earlier = await context.ports.latestSubject(
     worktree,
     context.base,
     context.config.remote,
     'HEAD',
-    state.qaHead,
+    landsQaCommit ? undefined : state.qaHead,
   );
   if (earlier === undefined) {
-    const evidence = parseDone(state.implementerReply ?? '');
     if (evidence !== undefined) {
       return closeIfDone(job, evidence);
     }
@@ -146,6 +147,7 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
           context.config.commands.testChanged,
           qaRedOutput(job),
           ignored,
+          state.qaRed === true,
         ),
       ),
     ),

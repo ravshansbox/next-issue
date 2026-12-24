@@ -26,6 +26,19 @@ test('a user whose implementer finds the issue already done on the base and whos
   expect(review).toMatch(/src\/flag\.mts already reads the flag at line 12\./);
 });
 
+test('a user whose issue carries the no-failing-test label and whose implementer finds it already done gets it closed as done with nothing landed', async (t) => {
+  const target = await harness(t, {
+    issue: { ...ISSUE, labels: ['status:todo', 'no-failing-test'] },
+    commits: [false],
+    implementerText: [DONE],
+    verdicts: [APPROVE],
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(target.closed).toStrictEqual([7]);
+  expect(target.landed).toStrictEqual([]);
+});
+
 test('a user whose implementer finds the issue already done but whose reviewer disagrees gets the issue handed over with the findings of the reviewer', async (t) => {
   const target = await harness(t, {
     commits: [false],

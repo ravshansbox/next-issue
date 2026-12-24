@@ -341,7 +341,7 @@ test('a user who resumes an issue stopped after the failing QA test run gets the
   }
 });
 
-test('a user whose implementer says the issue is already done after a failing QA test run gets the reviewer that output', async (t) => {
+test('a user whose implementer says the issue is already done after a failing QA test run gets a reviewer told of that output and of the QA commit that does not land', async (t) => {
   const target = await harness(t, {
     config: { commands: CHANGED_COMMANDS },
     qaText: QA_TESTS,
@@ -354,6 +354,9 @@ test('a user whose implementer says the issue is already done after a failing QA
   expect(reviewer).toMatch(/already done on the base/);
   expect(untrustedBlocks(reviewer)).toContain(RED_OUTPUT);
   expect(reviewer).toMatch(/comes? from the tests? of (the|this) issue/i);
+  expect(reviewer).toMatch(/worktree holds the base branch (plus|and)\b[^.]*\bQA\b/i);
+  expect(reviewer).toMatch(/\b(does|will) not land\b/i);
+  expect(target.landed).toStrictEqual([]);
 });
 
 const UNSEEN: Array<[string, Plan]> = [
