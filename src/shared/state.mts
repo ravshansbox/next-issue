@@ -105,13 +105,16 @@ function file(repo: Repo, issue: number): string {
   return join(stateDir(repo.root), `${issue}.json`);
 }
 
+export function readStateText(repo: Repo, issue: number): Promise<string | undefined> {
+  return readTextIfPresent(file(repo, issue));
+}
+
 export async function readState(repo: Repo, issue: number): Promise<IssueState | undefined> {
-  const path = file(repo, issue);
-  const text = await readTextIfPresent(path);
+  const text = await readStateText(repo, issue);
   if (text === undefined) {
     return undefined;
   }
-  return parseState(path, text);
+  return parseState(file(repo, issue), text);
 }
 
 function parseState(path: string, text: string): IssueState {

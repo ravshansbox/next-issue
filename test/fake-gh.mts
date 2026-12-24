@@ -29,21 +29,27 @@ export async function installGh(t: TestContext, dir: string, script: string): Pr
 
 export const DENIED = 'HTTP 403: Resource not accessible by integration';
 
-export type Issues = Record<number, 'OPEN' | 'CLOSED' | 'UNREADABLE'>;
+export type Issues = Record<number, 'OPEN' | 'CLOSED' | 'UNREADABLE' | 'MISSING'>;
+
+export type FakeIssues = ((issue: number) => Promise<string[]>) & {
+  setState: (issue: number, state: Issues[number]) => Promise<void>;
+};
 
 export async function fakeIssues(
   t: TestContext,
   issues: Issues,
   labels: Record<number, string[]> = {},
-): Promise<(issue: number) => Promise<string[]>> {
+): Promise<FakeIssues> {
   const dir = await tempDir();
   const script = join(dir, 'gh.cjs');
   const store = join(dir, 'labels.json');
   await writeFile(store, JSON.stringify(labels));
+  const states = join(dir, 'issues.json');
+  await writeFile(states, JSON.stringify(issues));
   await writeFile(
     script,
     `const fs = require('node:fs');
-const issues = ${JSON.stringify(issues)};
+const issues = JSON.parse(fs.readFileSync(${JSON.stringify(states)}, 'utf8'));
 const store = ${JSON.stringify(store)};
 const labels = JSON.parse(fs.readFileSync(store, 'utf8'));
 const args = process.argv.slice(2);
@@ -78,7 +84,7 @@ if (args[0] === 'repo' && args[1] === 'view') {
   console.log(JSON.stringify({ defaultBranchRef: { name: 'main' } }));
 } else if (args[0] === 'issue' && args[1] === 'view') {
   const number = args[2];
-  if (issues[number] === undefined) fail('Could not resolve to an issue or pull request');
+  if ([undefined, 'MISSING'].includes(issues[number])) fail('Could not resolve to an issue or pull request');
   if (issues[number] === 'UNREADABLE') fail('${DENIED}');
   console.log(JSON.stringify(json(number)));
 } else if (args[0] === 'issue' && args[1] === 'list') {
@@ -106,7 +112,12 @@ if (args[0] === 'repo' && args[1] === 'view') {
 `,
   );
   await installGh(t, dir, `exec "${process.execPath}" "${script}" "$@"\n`);
-  return async (issue) => JSON.parse(await readFile(store, 'utf8'))[issue] ?? [];
+  const labelsOf = async (issue: number) => JSON.parse(await readFile(store, 'utf8'))[issue] ?? [];
+  const setState = async (issue: number, state: Issues[number]) => {
+    const current = JSON.parse(await readFile(states, 'utf8'));
+    await writeFile(states, JSON.stringify({ ...current, [issue]: state }));
+  };
+  return Object.assign(labelsOf, { setState });
 }
 
 export async function idleGh(t: TestContext): Promise<NodeJS.ProcessEnv> {

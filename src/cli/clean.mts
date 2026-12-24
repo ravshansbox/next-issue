@@ -19,7 +19,7 @@ import {
 import { closedIssuesWith, defaultBranch, NO_ISSUE } from '../shared/github.mts';
 import { hasLabel, removeLabels } from '../shared/labels.mts';
 import { going } from '../shared/protocol.mts';
-import { dropState, savedIssues, STATE_DIR } from '../shared/state.mts';
+import { dropState, readStateText, savedIssues, STATE_DIR } from '../shared/state.mts';
 import { lines } from '../shared/text.mts';
 import {
   type ListedWorktree,
@@ -98,21 +98,38 @@ export async function clean(
 }
 
 async function remove(repo: Repo, leftovers: Leftover[], report: Report): Promise<boolean> {
-  const busy = await busyIssues(repo.root);
   let complete = true;
-  for (const leftover of leftovers) {
-    if (busy.has(leftover.issue)) {
-      await report(`kept ${leftover.text}: a run is working on #${leftover.issue}`);
-      continue;
-    }
-    try {
-      const kept = await leftover.remove();
-      await report(
-        kept === undefined ? `deleted ${leftover.text}` : `kept ${leftover.text}: ${kept}`,
-      );
-    } catch (error) {
+  for (const issue of new Set(leftovers.map((leftover) => leftover.issue))) {
+    const busy = (await busyIssues(repo.root)).has(issue);
+    const { closed, open, failures } = await closedIssues(repo, busy ? [] : [issue], []);
+    for (const failure of failures) {
       complete = false;
-      await report(`kept ${leftover.text}: ${message(error)}`);
+      await report(failure);
+    }
+    let reason: string | undefined;
+    if (busy) {
+      reason = `a run is working on #${issue}`;
+    } else if (failures.length > 0) {
+      reason = `the state of #${issue} cannot be read`;
+    } else if (open.has(issue)) {
+      reason = `#${issue} is open`;
+    } else if (!closed.has(issue)) {
+      reason = `#${issue} no longer exists`;
+    }
+    for (const leftover of leftovers.filter((item) => item.issue === issue)) {
+      if (reason !== undefined) {
+        await report(`kept ${leftover.text}: ${reason}`);
+        continue;
+      }
+      try {
+        const kept = await leftover.remove();
+        await report(
+          kept === undefined ? `deleted ${leftover.text}` : `kept ${leftover.text}: ${kept}`,
+        );
+      } catch (error) {
+        complete = false;
+        await report(`kept ${leftover.text}: ${message(error)}`);
+      }
     }
   }
   return complete;
@@ -168,8 +185,9 @@ async function closedIssues(
   repo: Repo,
   issues: number[],
   labels: string[],
-): Promise<{ closed: Map<number, string[]>; failures: string[] }> {
+): Promise<{ closed: Map<number, string[]>; open: Set<number>; failures: string[] }> {
   const closed = new Map<number, string[]>();
+  const open = new Set<number>();
   const failures: string[] = [];
   for (const issue of issues) {
     try {
@@ -178,7 +196,9 @@ async function closedIssues(
         issue,
         'state,url,labels',
       );
-      if (found.state === 'CLOSED' && found.url?.includes('/pull/') !== true) {
+      if (found.state === 'OPEN') {
+        open.add(issue);
+      } else if (found.state === 'CLOSED' && found.url?.includes('/pull/') !== true) {
         closed.set(
           issue,
           names(found.labels ?? []).filter((label) => hasLabel(labels, label)),
@@ -190,7 +210,7 @@ async function closedIssues(
       }
     }
   }
-  return { closed, failures };
+  return { closed, open, failures };
 }
 
 async function findLeftovers(
@@ -217,10 +237,8 @@ async function findLeftovers(
       found.leftovers.push({ issue, text, remove });
     const keep = (text: string) => found.kept.push({ issue, text });
     if (saved.includes(issue)) {
-      add(`state file ${STATE_DIR}/${issue}.json`, async () => {
-        await dropState(repo, issue);
-        return undefined;
-      });
+      const listed = await readStateText(repo, issue);
+      add(`state file ${STATE_DIR}/${issue}.json`, () => deleteState(repo, issue, listed));
     }
     let removable: ListedWorktree | undefined;
     for (const worktree of worktrees) {
@@ -292,6 +310,19 @@ async function unfinishedBranches(worktree: ListedWorktree): Promise<string[]> {
     paths.map((path) => unlessMissing(() => readFile(resolve(worktree.path, path), 'utf8'))),
   );
   return names.flatMap((name) => (name ? [name.trim().replace(/^refs\/heads\//, '')] : []));
+}
+
+async function deleteState(
+  repo: Repo,
+  issue: number,
+  listed: string | undefined,
+): Promise<string | undefined> {
+  const current = await readStateText(repo, issue);
+  if (current !== undefined && current !== listed) {
+    return 'it changed after it was listed';
+  }
+  await dropState(repo, issue);
+  return undefined;
 }
 
 async function deleteWorktree(repo: Repo, listed: ListedWorktree): Promise<string | undefined> {

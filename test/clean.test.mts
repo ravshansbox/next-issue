@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { access, appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { packageVersion } from '../src/shared/version.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { commit, git } from './clones.mts';
-import { DENIED, fakeIssues, type Issues } from './fake-gh.mts';
+import { DENIED, type FakeIssues, fakeIssues, type Issues } from './fake-gh.mts';
 import { repository, serveBase, until } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRuns } from './worker-harness.mts';
@@ -19,7 +20,7 @@ const LEFT_LABELS = ['status:todo', 'status:in-progress', 'status:in-review', 's
 
 process.env.HOME = await tempDir();
 
-type Clone = { root: string; served: string; labels: (issue: number) => Promise<string[]> };
+type Clone = { root: string; served: string; labels: FakeIssues };
 
 async function clone(
   t: TestContext,
@@ -109,6 +110,27 @@ async function expectLeftovers({ root, served }: Clone, issue: number): Promise<
     ]),
   );
   expect(await branches(served)).toContain(`${issue}`);
+}
+
+async function startRun(t: TestContext, root: string) {
+  const fake = fakeRuns();
+  const { logPath: _logPath, ...paths } = workerPaths(root);
+  const worker = (await startWorker({
+    root,
+    ...paths,
+    version: await packageVersion(),
+    runRepo: fake.runRepo,
+  }))!;
+  t.onTestFinished(async () => {
+    await worker.close();
+  });
+  const client = await connect(t, paths.socketPath);
+  client.send({ type: 'start', root });
+  await client.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  return async (issue: number) => {
+    fake.controls().onEvent!({ kind: 'issue.start', issue });
+    await client.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 1);
+  };
 }
 
 async function expectRemoved({ root, served }: Clone, issue: number): Promise<void> {
@@ -260,26 +282,8 @@ test('a user who runs clean --yes during a run keeps the leftovers of a closed i
   const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED' });
   await leftovers(target, 1007);
   await leftovers(target, 1009);
-  const fake = fakeRuns();
-  const { logPath: _logPath, ...paths } = workerPaths(target.root);
-  const worker = (await startWorker({
-    root: target.root,
-    ...paths,
-    version: await packageVersion(),
-    runRepo: fake.runRepo,
-  }))!;
-  t.onTestFinished(async () => {
-    await worker.close();
-  });
-  const client = await connect(t, paths.socketPath);
-  client.send({ type: 'start', root: target.root });
-  await client.next(
-    (value) => value.type === 'runs' && value.runs[target.root]?.status === 'running',
-  );
-  fake.controls().onEvent!({ kind: 'issue.start', issue: 1007 });
-  await client.next(
-    (value) => value.type === 'runs' && value.runs[target.root]?.issues.length === 1,
-  );
+  const workOn = await startRun(t, target.root);
+  await workOn(1007);
 
   const run = clean(t, target.root, ['--yes']);
   await run.exited;
@@ -495,6 +499,112 @@ test('a user who runs clean --yes sees the status labels of a closed issue liste
   }
   expect(await target.labels(1007)).toStrictEqual(kept);
   expect(await target.labels(1008)).toStrictEqual(LEFT_LABELS);
+});
+
+test('a user who reopens a listed issue before confirming clean keeps all its leftovers and is told that it is open', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED' }, { 1007: LEFT_LABELS });
+  const { root } = target;
+  await leftovers(target, 1007);
+  await leftovers(target, 1009);
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  await target.labels.setState(1007, 'OPEN');
+  await writeState(
+    { owner: 'acme', name: 'clean', root },
+    { ...newState(1007, '1007'), title: 'reopened work' },
+  );
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  await expectLeftovers(target, 1007);
+  expect(await readFile(stateFile(root, 1007), 'utf8')).toContain('reopened work');
+  expect(await target.labels(1007)).toStrictEqual(LEFT_LABELS);
+  expect(lines(run.output(), /kept .*1007/), run.output()).toMatch(/: #1007 is open$/m);
+  await expectRemoved(target, 1009);
+});
+
+test('a user whose listed issue no longer exists after they confirm clean keeps all its leftovers and is told that it no longer exists', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' }, { 1007: LEFT_LABELS });
+  await leftovers(target, 1007);
+
+  const run = clean(t, target.root, [], true);
+  await run.asked();
+  await target.labels.setState(1007, 'MISSING');
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  await expectLeftovers(target, 1007);
+  expect(await target.labels(1007)).toStrictEqual(LEFT_LABELS);
+  expect(lines(run.output(), /kept .*1007/), run.output()).toMatch(/: #1007 no longer exists$/m);
+});
+
+test('a user whose listed issue cannot be read after they confirm clean keeps all its leftovers, sees the error and gets exit code 1', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED' }, { 1007: LEFT_LABELS });
+  await leftovers(target, 1007);
+  await leftovers(target, 1009);
+
+  const run = clean(t, target.root, [], true);
+  await run.asked();
+  await target.labels.setState(1007, 'UNREADABLE');
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(1);
+  expect(run.output()).toContain(DENIED);
+  await expectLeftovers(target, 1007);
+  expect(await target.labels(1007)).toStrictEqual(LEFT_LABELS);
+  await expectRemoved(target, 1009);
+});
+
+test('a user whose run starts on a listed issue while clean deletes an earlier one keeps its leftovers and is told that a run is working on it', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED', 1009: 'CLOSED' });
+  const { root, served } = target;
+  await leftovers(target, 1007);
+  await leftovers(target, 1009);
+  const workOn = await startRun(t, root);
+  const signals = await tempDir();
+  const reached = join(signals, 'reached');
+  const release = join(signals, 'release');
+  await writeFile(
+    join(served, '.git/hooks/pre-receive'),
+    `#!/bin/sh
+read old new ref
+[ "$ref" = refs/heads/1007 ] || exit 0
+touch "${reached}"
+timeout=600
+while [ ! -e "${release}" ] && [ "$timeout" -gt 0 ]; do sleep 0.05; timeout=$((timeout - 1)); done
+`,
+    { mode: 0o755 },
+  );
+
+  const run = clean(t, root, ['--yes']);
+  await until(() => existsSync(reached), 'clean to delete the branch of #1007');
+  await workOn(1009);
+  await writeFile(release, '');
+
+  expect(await run.exited, run.output()).toBe(0);
+  await expectRemoved(target, 1007);
+  await expectLeftovers(target, 1009);
+  expect(run.output()).toMatch(/kept .*: a run is working on #1009/);
+});
+
+test('a user whose state file of a closed issue changes before they confirm clean keeps the file and is told that it changed', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const { root } = target;
+  await saveState(root, 1007);
+
+  const run = clean(t, root, [], true);
+  await run.asked();
+  await writeState(
+    { owner: 'acme', name: 'clean', root },
+    { ...newState(1007, '1007'), title: 'newer work' },
+  );
+  run.answer('y\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await exists(stateFile(root, 1007)), run.output()).toBe(true);
+  expect(await readFile(stateFile(root, 1007), 'utf8')).toContain('newer work');
+  expect(run.output()).toMatch(/kept state file \.next-issue\/1007\.json: .*changed/);
 });
 
 test('a user who runs --help sees the clean command and its --yes option', async (t) => {
