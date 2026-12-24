@@ -1,7 +1,7 @@
 {
   "name": "next-issue",
   "version": "0.0.0",
-  "description": "Autonomous issue harness driven by Claude Code",
+  "description": "Autonomous issue harness driven by the pi, Claude Code or Codex CLI",
   "keywords": [
     "github",
     "issues",
