@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Amended by [ADR 13](0013-format-before-each-commit.md).
+Accepted. Amended by [ADR 13](0013-format-before-each-commit.md) and [ADR 14](0014-init-leaves-out-missing-commands.md).
 
 ## Context
 

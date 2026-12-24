@@ -53,7 +53,7 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `testChanged` commands, writes `.next-issue/config.json` and installs the skills. It replaces an existing config file. Read or change one key with `get` and `set`. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
+It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file. Read or change one key with `get` and `set`. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
 
 | Field                   | Default         | Effect                                                                                               |
 | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |

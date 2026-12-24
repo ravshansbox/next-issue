@@ -481,6 +481,16 @@ test('a user who runs set concurrency 2 with no run going sees the number in the
   expect(await configText(root)).toStrictEqual({ commands: COMMANDS, concurrency: 2 });
 });
 
+test('a user who runs set for a command while other required commands are missing sees it saved in the file and exit code 0', async () => {
+  const root = await repository();
+  await writeFile(join(root, '.next-issue/config.json'), '{ "commands": {} }\n');
+  await configCommand(root, ['set', 'commands.lint', 'oxlint']);
+  await configCommand(root, ['set', 'commands.test', 'vitest run']);
+  expect(await configText(root)).toStrictEqual({
+    commands: { lint: 'oxlint', test: 'vitest run' },
+  });
+});
+
 test('a user who runs get or set without .next-issue/config.json sees an error that says to run init and exit code 1', async () => {
   const root = await repository();
   await rm(join(root, '.next-issue/config.json'));

@@ -4,17 +4,19 @@ import { createInterface } from 'node:readline/promises';
 import { CHECKS, COMMAND_NAMES, type Commands } from '../shared/config.mts';
 import { hasCode } from '../shared/errors.mts';
 
-const COMMAND_QUESTIONS: Commands = {
+const COMMAND_QUESTIONS: Record<(typeof COMMAND_NAMES)[number], string> = {
   setup:
-    'Shell command that installs the dependencies in a new worktree, or true when there is nothing to install (setup)',
-  format: 'Shell command that writes the formatting of the files (format)',
-  typecheck: 'Shell command that checks the types and fails on a problem (typecheck)',
-  lint: 'Shell command that runs the linter and fails on a problem (lint)',
-  test: 'Shell command that runs the tests and fails on a problem (test)',
+    'Shell command that installs the dependencies in a new worktree, or true when there is nothing to install',
+  format: 'Shell command that writes the formatting of the files',
+  typecheck: 'Shell command that checks the types and fails on a problem',
+  lint: 'Shell command that runs the linter and fails on a problem',
+  test: 'Shell command that runs the tests and fails on a problem',
 };
 
 const TEST_CHANGED_QUESTION =
   'Optional shell command that runs the tests of the changed files and fails on a problem';
+
+const LEFT_FOR_LATER = ', where an empty answer leaves the command for later';
 
 const NO_TEST_CHANGED = ', where an empty answer means no local test runs';
 
@@ -43,7 +45,7 @@ type Package = { packageJson: PackageJson; lockfiles: string[] };
 
 type Ask = (question: string) => Promise<string>;
 
-export async function askInit(root: string): Promise<Commands> {
+export async function askInit(root: string): Promise<Partial<Commands>> {
   if (process.stdin.isTTY !== true) {
     throw new Error('`init` needs a terminal to ask for the commands of the config');
   }
@@ -141,16 +143,16 @@ function withSuggestion(question: string, suggestion: string | undefined): strin
   return suggestion === undefined ? `${question}: ` : `${question} [${suggestion}]: `;
 }
 
-async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Commands> {
+async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Partial<Commands>> {
   const commands: Partial<Commands> = {};
   for (const name of COMMAND_NAMES) {
+    const emptyAnswer = suggestions[name] === undefined ? LEFT_FOR_LATER : '';
+    const question = `${COMMAND_QUESTIONS[name]}${emptyAnswer} (${name})`;
     const answer =
-      (await ask(withSuggestion(COMMAND_QUESTIONS[name], suggestions[name]))) ||
-      (suggestions[name] ?? '');
-    if (answer === '') {
-      throw new Error(`answer a shell command for ${name}, not an empty line`);
+      (await ask(withSuggestion(question, suggestions[name]))) || (suggestions[name] ?? '');
+    if (answer !== '') {
+      commands[name] = answer;
     }
-    commands[name] = answer;
   }
   const emptyAnswer = suggestions.testChanged === undefined ? NO_TEST_CHANGED : '';
   const question = `${TEST_CHANGED_QUESTION}${emptyAnswer} (testChanged)`;
@@ -160,5 +162,5 @@ async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Co
   if (testChanged !== '') {
     commands.testChanged = testChanged;
   }
-  return commands as Commands;
+  return commands;
 }

@@ -67,6 +67,8 @@ The harness does not reject an issue without this format. The `no-failing-test` 
 
 `npx -y next-issue@latest init` asks for your commands, writes `.next-issue/config.json` and installs the skills. Run it in a terminal. It replaces an existing config file with the defaults and your answers.
 
+When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
+
 The [README](../README.md#configuration) lists the config fields. Read or change one with `get` and `set`. An unknown field or a wrong value stops the run. A change applies during a going run, with no restart: the worker rereads the file before each claim, hunt and watch pass. An issue in progress keeps the config it was claimed with. A lower `concurrency` stops no issue in progress. A change to `remote` or `keepRunDays` applies from the next run. A value given with `--cli`, `--hunt-severity` or a later switch stays over the config. When the changed file is invalid, the run logs a `config.invalid` warning with the error and keeps the last valid config.
 
 ### Local checks

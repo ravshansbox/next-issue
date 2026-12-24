@@ -613,3 +613,24 @@ test('a user who sets a group of keys gets an error that says to set a key insid
     );
   }
 });
+
+test('a user who sets one command while other required commands are missing gets it saved and the others still missing', async () => {
+  const dir = await root(JSON.stringify({ commands: { setup: 'true' } }));
+  await setConfigValue(dir, 'commands.lint', { kind: 'value', value: 'oxlint' });
+  expect(await fileOf(dir)).toStrictEqual({ commands: { setup: 'true', lint: 'oxlint' } });
+  await expect(loadConfig(dir)).rejects.toThrow(/lacks the commands format, typecheck and test\./);
+});
+
+test('a user who sets an unknown key or an invalid value while required commands are missing gets an error that names it and the file unchanged', async () => {
+  const dir = await root(JSON.stringify({ commands: { setup: 'true' } }));
+  const before = await readFile(join(dir, CONFIG_FILE), 'utf8');
+  for (const [key, value, error] of [
+    ['commands.build', 'make', /unknown config key: `commands\.build`/],
+    ['commands.lint', '', /commands\.lint must be text that is not empty/],
+    ['concurrency', 'abc', /concurrency must be a whole number of 1 or more/],
+    ['cli', 'other', /cli must be pi, claude or codex/],
+  ] as const) {
+    await expect(setConfigValue(dir, key, { kind: 'value', value })).rejects.toThrow(error);
+  }
+  expect(await readFile(join(dir, CONFIG_FILE), 'utf8')).toBe(before);
+});

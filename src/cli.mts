@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs, USAGE } from './shared/args.mts';
 import {
+  COMMAND_NAMES,
   configValueText,
   loadConfig,
   moveOldConfig,
@@ -12,6 +13,7 @@ import {
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
 import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
+import { allOf } from './shared/text.mts';
 import { ensureExcluded, excludeFile, removeIgnored, SETUP_EXCLUSIONS } from './cli/ignore.mts';
 import { followLog, newestRunLog } from './cli/logs.mts';
 import { daemon } from './worker/daemon.mts';
@@ -150,10 +152,17 @@ async function init(root: string): Promise<number> {
     await setCommands(moved, commands);
     await write(process.stdout, `moved ${OLD_CONFIG_FILE} to ${moved}\n`);
   }
-  await loadConfig(root);
+  await loadConfig(root, { allowMissingCommands: true });
   await excludeStateDirectories(root, process.stdout);
   for (const note of await installSkills(root)) {
     await write(process.stdout, `${note}\n`);
+  }
+  const missing = COMMAND_NAMES.filter((name) => commands[name] === undefined);
+  if (missing.length > 0) {
+    await write(
+      process.stdout,
+      `\`start\` needs the ${missing.length === 1 ? 'command' : 'commands'} ${allOf(missing)}: set each with \`npx -y next-issue@latest set commands.<name> <value>\`\n`,
+    );
   }
   return 0;
 }

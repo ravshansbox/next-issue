@@ -169,14 +169,17 @@ function configFile(root: string): string {
   return join(root, CONFIG_FILE);
 }
 
-export async function writeDefaultConfig(root: string, commands: Commands): Promise<string> {
+export async function writeDefaultConfig(
+  root: string,
+  commands: Partial<Commands>,
+): Promise<string> {
   const path = configFile(root);
   await mkdir(dirname(path), { recursive: true });
   await writeJson(path, { ...FILE_DEFAULTS, commands });
   return path;
 }
 
-export async function setCommands(path: string, commands: Commands): Promise<void> {
+export async function setCommands(path: string, commands: Partial<Commands>): Promise<void> {
   const file = record(readJson((await readTextIfPresent(path)) ?? ''), 'the file');
   await writeJson(path, { ...file, commands });
 }
@@ -209,7 +212,7 @@ export async function rejectOldConfig(root: string): Promise<void> {
 
 export async function loadConfig(
   root: string,
-  options: { sortFile?: boolean } = {},
+  options: { sortFile?: boolean; allowMissingCommands?: boolean } = {},
 ): Promise<Config> {
   let raw: string | undefined;
   try {
@@ -221,7 +224,7 @@ export async function loadConfig(
     return parseConfig({});
   }
   const file = readJson(raw);
-  const config = parseConfig(file);
+  const config = parseConfig(file, options);
   if (options.sortFile === true) {
     await sortConfigFile(root, file as Record<string, unknown>);
   }
@@ -253,10 +256,13 @@ async function sortConfigFile(root: string, file: Record<string, unknown>): Prom
   }
 }
 
-export function parseConfig(value: unknown): Config {
+export function parseConfig(
+  value: unknown,
+  options: { allowMissingCommands?: boolean } = {},
+): Config {
   const file = record(value, 'the file');
   rejectUnknown(file, FIELDS, 'field');
-  const config: Config = { ...defaults(), commands: parseCommands(file.commands) };
+  const config: Config = { ...defaults(), commands: parseCommands(file.commands, options) };
   if (file.cli !== undefined) {
     config.cli = cliName(file.cli);
   }
@@ -283,11 +289,11 @@ export function parseConfig(value: unknown): Config {
   return config;
 }
 
-function parseCommands(value: unknown): Commands {
+function parseCommands(value: unknown, options: { allowMissingCommands?: boolean }): Commands {
   const commands = value === undefined ? {} : record(value, 'commands');
   rejectUnknown(commands, CONFIG_COMMAND_NAMES, 'command');
   const missing = COMMAND_NAMES.filter((name) => commands[name] === undefined);
-  if (missing.length > 0) {
+  if (missing.length > 0 && options.allowMissingCommands !== true) {
     throw new Error(
       `${CONFIG_FILE} lacks the ${missing.length === 1 ? 'command' : 'commands'} ${allOf(missing)}. Set each to a shell command, and setup to true when there is nothing to install.`,
     );
@@ -463,7 +469,7 @@ export async function setConfigValue(
   const current = group[name ?? field];
   group[name ?? field] = changedValue(key, found, current, change);
   const changed = name === undefined ? group : { ...file, [field]: group };
-  parseConfig(changed);
+  parseConfig(changed, { allowMissingCommands: true });
   await replaceJson(configFile(root), changed);
 }
 

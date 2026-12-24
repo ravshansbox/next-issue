@@ -103,20 +103,96 @@ test('a user who runs init in a terminal is asked for setup, format, typecheck, 
   );
 });
 
-test('a user who gives an empty answer to a command question in init gets exit code 1, an error that names the command and the config file and info/exclude unchanged', async () => {
+function assertNamesMissing(stdout: string, missing: string[]): void {
+  const report = stdout
+    .slice(stdout.indexOf('(testChanged)'))
+    .split('\n')
+    .find((line) => /\bstart\b.*\bneeds?\b|\bneeds?\b.*\bstart\b/.test(line));
+  expect(report, stdout).toBeDefined();
+  for (const name of ['setup', 'format', 'typecheck', 'lint', 'test']) {
+    const named = new RegExp(`\\b${name}\\b`).test(report!);
+    expect(named, `${name} in ${report}`).toBe(missing.includes(name));
+  }
+}
+
+function question(stdout: string, name: string): string {
+  return stdout.split(/(?<=: )/).find((part) => part.includes(`(${name})`)) ?? '';
+}
+
+const LEAVES_FOR_LATER = /empty answer.*\blater\b/i;
+
+test('a user who gives an empty answer to the typecheck and lint questions of init gets exit code 0, the other answers and the defaults in the config file, the skills and output that names typecheck and lint as needed by start', async () => {
   const home = await tempDir();
   const root = await repository();
-  await linkedWorktree(root);
-  await expect(
-    init(root, home, [], 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n'),
-  ).rejects.toThrow(
-    expect.toSatisfy((error: { code: number; stderr: string }) => {
-      expect(error.code).toBe(1);
-      expect(error.stderr).toMatch(/typecheck/);
-      return true;
-    }),
+  const { stdout } = await init(root, home, [], 'true\ncargo fmt --check\n\n\ncargo test\n\n');
+  const config = JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'));
+  expect(config.commands).toStrictEqual({
+    setup: 'true',
+    format: 'cargo fmt --check',
+    test: 'cargo test',
+  });
+  expect(config.maxCiFixes).toBe(5);
+  expect(config.labels.ready).toBe('status:todo');
+  await assertInstalled(join(root, '.claude', 'skills'));
+  await assertInstalled(join(root, '.agents', 'skills'));
+  assertNamesMissing(stdout, ['typecheck', 'lint']);
+});
+
+test('a user who gives an empty answer to every command question of init gets exit code 0, a config file with no commands, the skills and output that names each of the five commands', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n');
+  expect(await writtenCommands(root)).toStrictEqual({});
+  await assertInstalled(join(root, '.claude', 'skills'));
+  assertNamesMissing(stdout, ['setup', 'format', 'typecheck', 'lint', 'test']);
+});
+
+test('a user with no command suggestion who runs init reads at each required question that an empty answer leaves the command for later', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(root, home, []);
+  for (const name of ['setup', 'format', 'typecheck', 'lint', 'test']) {
+    expect(question(stdout, name), name).toMatch(LEAVES_FOR_LATER);
+  }
+});
+
+test('a user who runs init again after leaving a command out gets the outdated next-issue skill copies updated', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const input = 'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n';
+  await init(root, home, [], input);
+  const folders = [join(root, '.claude', 'skills'), join(root, '.agents', 'skills')];
+  for (const folder of folders) {
+    await writeFile(join(folder, 'create-issue', 'SKILL.md'), 'outdated');
+  }
+  await init(root, home, [], input);
+  for (const folder of folders) {
+    await assertInstalled(folder);
+  }
+});
+
+test('a user with a root next-issue.config.json who leaves a command out of init gets the file moved with only the answered commands and exit code 0', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  await rm(join(root, CONFIG_FILE));
+  await writeFile(join(root, 'next-issue.config.json'), '{ "maxCiFixes": 9 }\n');
+  const { stdout } = await init(
+    root,
+    home,
+    [],
+    'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n',
   );
-  await untouched(root, home);
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
+    maxCiFixes: 9,
+    commands: {
+      setup: 'true',
+      format: 'cargo fmt --check',
+      lint: 'cargo clippy',
+      test: 'cargo test',
+    },
+  });
+  await assertInstalled(join(root, '.claude', 'skills'));
+  assertNamesMissing(stdout, ['typecheck']);
 });
 
 test('a user who runs init with no terminal gets exit code 1, an error that says init needs a terminal to ask for the commands and nothing written', async () => {
@@ -423,41 +499,25 @@ test('a user who answers the package manager question with another name than npm
   await assertFailsUnwritten(root, home, 'deno\n\n\n\n\n\n', /answer npm, pnpm, yarn or bun/);
 });
 
-test('a user whose package.json has no typecheck script runs init and gets no typecheck prefill, so an empty answer fails with exit code 1, while the other questions keep their prefills', async () => {
+test('a user whose package.json has no typecheck script runs init, reads that an empty answer leaves typecheck for later and gets the other prefills without typecheck in commands', async () => {
   const home = await tempDir();
   const root = await packageRepository({
     scripts: { format: 'x', lint: 'x', test: 'x' },
   });
-  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /typecheck/);
-  const { stdout } = await init(root, home, [], '\n\n\ntsc --noEmit\n\n\n\n');
-  expect(stdout).toMatch(/\(typecheck\): /);
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
+  expect(question(stdout, 'typecheck')).toMatch(LEAVES_FOR_LATER);
   expect(stdout).toMatch(/\(format\) \[npm run format\]/);
   expect(stdout).toMatch(/\(lint\) \[npm run lint\]/);
+  for (const name of ['setup', 'format', 'lint', 'test']) {
+    expect(question(stdout, name), name).not.toMatch(LEAVES_FOR_LATER);
+  }
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'npm install',
     format: 'npm run format',
-    typecheck: 'tsc --noEmit',
     lint: 'npm run lint',
     test: 'npm run test',
   });
-});
-
-test('a user whose package.json has no format script runs init and gets no format prefill, so an empty answer fails with exit code 1, while the other questions keep their prefills', async () => {
-  const home = await tempDir();
-  const root = await packageRepository({
-    scripts: { typecheck: 'x', lint: 'x', test: 'x' },
-  });
-  await assertFailsUnwritten(root, home, '\n\n\n\n\n\n\n', /for format/);
-  const { stdout } = await init(root, home, [], '\n\nprettier --write .\n\n\n\n\n');
-  expect(stdout).toMatch(/\(format\): /);
-  expect(stdout).toMatch(/\(typecheck\) \[npm run typecheck\]/);
-  expect(await writtenCommands(root)).toStrictEqual({
-    setup: 'npm install',
-    format: 'prettier --write .',
-    typecheck: 'npm run typecheck',
-    lint: 'npm run lint',
-    test: 'npm run test',
-  });
+  assertNamesMissing(stdout, ['typecheck']);
 });
 
 test('a user who types an answer to a prefilled command question in init gets the typed answer in commands instead of the prefill', async () => {
