@@ -100,6 +100,18 @@ test('the worker kills a command that passes the time limit', async () => {
   expect(result.code).not.toBe(0);
 });
 
+test('a user whose computer sleeps past the time limit of a command gets its output after it wakes', async () => {
+  const exec = new URL('../src/shared/exec.mts', import.meta.url).href;
+  const command = 'sleep 0.5; kill -STOP $PPID; sleep 4; kill -CONT $PPID; sleep 0.5; echo done';
+  const inner = [
+    `import { run } from ${JSON.stringify(exec)};`,
+    `const result = await run("bash", ["-c", ${JSON.stringify(command)}], { timeoutMs: 3000 });`,
+    `process.stdout.write(JSON.stringify(result));`,
+  ].join('\n');
+  const outer = await run(NODE, ['--input-type=module', '-e', inner]);
+  expect(JSON.parse(outer.stdout)).toMatchObject({ code: 0, stdout: 'done\n', timedOut: false });
+});
+
 test('the worker settles a command that times out when the child never exits', async () => {
   const exec = new URL('../src/shared/exec.mts', import.meta.url).href;
   const inner = [

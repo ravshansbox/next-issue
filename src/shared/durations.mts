@@ -21,15 +21,25 @@ export type Deadline = {
   clear: () => void;
 };
 
+const DEADLINE_STEP_MS = 1000;
+
 export function deadline(ms: number | undefined, onExpire: () => void): Deadline {
   let timedOut = false;
-  const timer =
-    ms === undefined
-      ? undefined
-      : setTimeout(() => {
-          timedOut = true;
-          onExpire();
-        }, timerMs(ms));
+  let timer: NodeJS.Timeout | undefined;
+  const count = (leftMs: number): void => {
+    const step = Math.min(leftMs, DEADLINE_STEP_MS);
+    timer = setTimeout(() => {
+      if (leftMs > step) {
+        count(leftMs - step);
+        return;
+      }
+      timedOut = true;
+      onExpire();
+    }, step);
+  };
+  if (ms !== undefined) {
+    count(ms);
+  }
   return { timedOut: () => timedOut, clear: () => clearTimeout(timer) };
 }
 
