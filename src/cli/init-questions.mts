@@ -14,7 +14,9 @@ const COMMAND_QUESTIONS: Commands = {
 };
 
 const TEST_CHANGED_QUESTION =
-  'Shell command that runs the tests of the changed files and fails on a problem (testChanged)';
+  'Optional shell command that runs the tests of the changed files and fails on a problem';
+
+const NO_TEST_CHANGED = ', where an empty answer means no local test runs';
 
 const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
 
@@ -150,8 +152,10 @@ async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Co
     }
     commands[name] = answer;
   }
+  const emptyAnswer = suggestions.testChanged === undefined ? NO_TEST_CHANGED : '';
+  const question = `${TEST_CHANGED_QUESTION}${emptyAnswer} (testChanged)`;
   const testChanged =
-    (await ask(withSuggestion(TEST_CHANGED_QUESTION, suggestions.testChanged ?? commands.test))) ||
+    (await ask(withSuggestion(question, suggestions.testChanged))) ||
     (suggestions.testChanged ?? '');
   if (testChanged !== '') {
     commands.testChanged = testChanged;

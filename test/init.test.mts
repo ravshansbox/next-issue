@@ -325,6 +325,14 @@ async function writtenCommands(root: string): Promise<unknown> {
   return JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands;
 }
 
+function assertAsksTestChangedWithoutPrefill(stdout: string): void {
+  const [asked] = stdout.slice(stdout.indexOf('(test)')).split('\n');
+  expect(asked).toMatch(/\(testChanged\)/);
+  expect(asked).not.toMatch(/\(testChanged\).*\[/);
+  expect(asked).toMatch(/optional/i);
+  expect(asked).toMatch(/no (tests? locally|local tests?)/i);
+}
+
 async function assertFailsUnwritten(
   root: string,
   home: string,
@@ -473,14 +481,14 @@ test('a user who types an answer to a prefilled command question in init gets th
   });
 });
 
-test('a user who accepts the testChanged prompt with Enter after overriding the test suggestion sees that test command as the prompt default and gets no testChanged in commands', async () => {
+test('a user who accepts the testChanged prompt with Enter after overriding the test suggestion sees an optional question with no prefill and gets no testChanged in commands', async () => {
   const home = await tempDir();
   const root = await packageRepository({
     packageManager: 'yarn@4.0.0',
     scripts: ALL_SCRIPTS,
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\nvitest run\n\n');
-  expect(stdout).toMatch(/\(testChanged\) \[vitest run\]/);
+  assertAsksTestChangedWithoutPrefill(stdout);
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'yarn install',
     format: 'yarn run format',
@@ -499,19 +507,19 @@ test('a user who enters a testChanged command in init gets it in commands withou
     [],
     `${Object.values(ANSWERED).join('\n')}\ncargo test --changed\n`,
   );
-  expect(stdout).toMatch(/\(testChanged\) \[cargo test\]/);
+  assertAsksTestChangedWithoutPrefill(stdout);
   expect(await writtenCommands(root)).toStrictEqual({
     ...ANSWERED,
     testChanged: 'cargo test --changed',
   });
 });
 
-test('a user with no root package.json runs init and is asked no package manager question and sees only the test command as the testChanged prefill', async () => {
+test('a user with no root package.json runs init and is asked no package manager question and sees an optional testChanged question with no prefill', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
   expect(stdout).not.toMatch(/npm\/pnpm\/yarn\/bun/);
-  expect(stdout).toMatch(/\(testChanged\) \[cargo test\]/);
+  assertAsksTestChangedWithoutPrefill(stdout);
   expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
 });
 
@@ -523,6 +531,7 @@ test('a user whose package.json has a test:changed script runs init, accepts eve
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   expect(stdout).toMatch(/\(testChanged\) \[pnpm run test:changed\]/);
+  expect(stdout).not.toMatch(/no (tests? locally|local tests?)/i);
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'pnpm install',
     format: 'pnpm run format',
@@ -533,13 +542,13 @@ test('a user whose package.json has a test:changed script runs init, accepts eve
   });
 });
 
-test('a user whose package.json has other test script spellings but no test:changed script runs init, accepts every prefill with Enter and sees the test command as the testChanged suggestion with no testChanged in commands', async () => {
+test('a user whose package.json has other test script spellings but no test:changed script runs init, accepts every prefill with Enter and sees an optional testChanged question with no prefill and gets no testChanged in commands', async () => {
   const home = await tempDir();
   const root = await packageRepository({
     scripts: { ...ALL_SCRIPTS, 'test-changed': 'x', testChanged: 'x' },
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
-  expect(stdout).toMatch(/\(testChanged\) \[npm run test\]/);
+  assertAsksTestChangedWithoutPrefill(stdout);
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'npm install',
     format: 'npm run format',
