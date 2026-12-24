@@ -259,3 +259,13 @@ test('the worker lists a text conflict as marked when the merged base adds a con
   expect(await readFile(join(path, 'a.txt'), 'utf8')).toMatch(/^<{7} /m);
   expect(await commitMerge(path, merge(head, ['a.txt']), 'chore: merge')).toBe(false);
 });
+
+test('the worker fast-forwards a branch with no commits of its own to a moved base for a user with merge.ff set to only, adding no merge commit', async () => {
+  const { repo, other } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await git(path, 'config', 'merge.ff', 'only');
+  const moved = await commit(other, 'b.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  expect((await startMerge(path, 'main', 'origin')).files).toBe(undefined);
+  expect(await revision(path)).toBe(moved);
+});

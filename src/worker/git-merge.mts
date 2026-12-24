@@ -23,7 +23,7 @@ export async function startMerge(cwd: string, base: string, remote: string): Pro
       `git merge ${target} failed: ignored files would be overwritten by merge:\n${collisions.join('\n')}`,
     );
   }
-  const result = await run('git', [...NO_RERERE, 'merge', '--no-commit', target], {
+  const result = await run('git', [...NO_RERERE, 'merge', '--ff', '--no-commit', target], {
     cwd,
   });
   if (succeeded(result)) {
