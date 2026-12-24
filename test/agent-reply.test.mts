@@ -56,7 +56,9 @@ test('the worker keeps a backtick inside the commit subject', () => {
 });
 
 test('the worker falls back to the default subject when the commit subject is only backticks', () => {
+  expect(parseCommitSubject('commit: `', FALLBACK)).toBe(FALLBACK);
   expect(parseCommitSubject('commit: ``', FALLBACK)).toBe(FALLBACK);
+  expect(parseCommitSubject('commit: ```', FALLBACK)).toBe(FALLBACK);
 });
 
 test('the worker reads the unrelated failure from the marker line of the fixer', () => {

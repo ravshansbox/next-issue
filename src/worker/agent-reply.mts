@@ -95,9 +95,6 @@ export function parseIssues(text: string): string[] {
 }
 
 export function parseCommitSubject(text: string, fallback: string): string {
-  const subject = markerValues(linesOutsideFences(text), 'commit')
-    .at(-1)
-    ?.replace(/^`+|`+$/g, '')
-    .trim();
-  return subject || fallback;
+  const subject = unwrap(markerValues(linesOutsideFences(text), 'commit').at(-1) ?? '');
+  return /^`*$/.test(subject) ? fallback : subject;
 }
