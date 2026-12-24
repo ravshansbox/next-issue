@@ -414,6 +414,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
         },
         ended: (ended) => {
           summary = ended;
+          run.halted = ended.issues.some((report) => report.halt === true);
         },
       }),
     )
@@ -580,7 +581,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
 type Refuse = (text: string) => void;
 
 function upgradedRun(run: Run): boolean {
-  return run.progress.upgrade !== undefined && run.progress.status === 'stopped';
+  return (
+    run.progress.upgrade !== undefined && run.progress.status === 'stopped' && run.halted !== true
+  );
 }
 
 function resumeArgs(run: Run): string[] {

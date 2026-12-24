@@ -123,7 +123,7 @@ The `labels` field renames these labels. An empty `labels.ready` makes the harne
 
 Follow a run with `logs`, and check it with `status`. `workers` lists the workers of all your repositories.
 
-When npm has a newer version, the worker moves the run to it between issues.
+When npm has a newer version, the worker moves the run to it between issues. A run that halts ends instead, and the new version does not start it again.
 
 Time that the computer is asleep does not count towards the limits of agents and commands.
 

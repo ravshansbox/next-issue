@@ -1121,6 +1121,16 @@ function alive(pid: number): boolean {
   }
 }
 
+function killProcessGroup(pid: number): void {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (error) {
+    if (!hasCode(error, 'ESRCH') && !hasCode(error, 'EPERM')) {
+      throw error;
+    }
+  }
+}
+
 async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number) {
   const root = await tempDir();
   const pidFile = join(root, 'command.pid');
@@ -1135,13 +1145,7 @@ async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number)
     `import { serve } from ${JSON.stringify(SERVE)}; import { run } from ${JSON.stringify(EXEC)}; import { onStop, runChildren, withRunChildren } from ${JSON.stringify(CHILDREN)}; const serving = serve(${JSON.stringify(root)}, undefined, ${stopGraceMs}); process.on('SIGUSR2', () => { ${onUser} }); while (process.listenerCount('SIGTERM') === 0) { await new Promise((resolve) => setTimeout(resolve, 10)); } ${agent} await serving;`,
     async () => {
       if (pid !== 0) {
-        try {
-          process.kill(-pid, 'SIGKILL');
-        } catch (error) {
-          if (!hasCode(error, 'ESRCH')) {
-            throw error;
-          }
-        }
+        killProcessGroup(pid);
       }
       await stopWorker(root);
     },
@@ -1150,13 +1154,7 @@ async function stubbornWorker(t: TestContext, onUser = '', stopGraceMs?: number)
     pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
   }
   t.onTestFinished(() => {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch (error) {
-      if (!hasCode(error, 'ESRCH')) {
-        throw error;
-      }
-    }
+    killProcessGroup(pid);
   });
   return { root, child, exited, pid, laterFile, output };
 }
@@ -1240,13 +1238,7 @@ test('a worker that crashes while an agent that ignores SIGTERM runs kills the a
     pid = Number(await readFile(pidFile, 'utf8').catch(() => '0'));
   }
   t.onTestFinished(() => {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch (error) {
-      if (!hasCode(error, 'ESRCH')) {
-        throw error;
-      }
-    }
+    killProcessGroup(pid);
   });
   child.kill('SIGUSR2');
   expect(await exited).toBe(1);

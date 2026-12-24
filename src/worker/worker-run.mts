@@ -21,6 +21,7 @@ export type Run = {
   stop?: StopPoint;
   stoppedByPerson?: boolean;
   upgradeCancelled?: boolean;
+  halted?: boolean;
   children: RunChildren;
   wake?: () => void;
   lookNow: AbortController;

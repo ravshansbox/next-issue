@@ -110,7 +110,9 @@ async function processInScope(
       if (!handedOver && !(error instanceof BranchFastForwardError)) {
         await putBackBeforeHandOver(context, log, issue, state);
       }
-      return claimedError(context, log, issue, state, error, started, saved?.pendingHandOver);
+      const pending = saved?.pendingHandOver;
+      const failed = await claimedError(context, log, issue, state, error, started, pending);
+      return haltOnBrokenSetup(context, failed);
     }
     report = stopNow(log, issue, state, started, issueFailure()?.message);
   }
@@ -119,6 +121,10 @@ async function processInScope(
   if (failure !== undefined) {
     throw failure;
   }
+  return haltOnBrokenSetup(context, report);
+}
+
+function haltOnBrokenSetup(context: Context, report: IssueResult): IssueResult {
   return context.setupBroken === true ? { ...report, halt: true } : report;
 }
 
