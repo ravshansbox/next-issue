@@ -199,7 +199,7 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
     ],
     [
       'post guidance through the CLI',
-      /printf '\{"action":"guidance","issue":<number>,"guidance":"<guidance>"\}' \| npx -y next-issue@latest hand-over/,
+      /^(?=[\s\S]*\{"action":"guidance","issue":<number>,"guidance":"<guidance>","expected":<expected>\})(?=[\s\S]*npx -y next-issue@latest hand-over < <answer>)/,
     ],
     [
       'never release an issue when posting guidance fails',
