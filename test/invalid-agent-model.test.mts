@@ -8,7 +8,7 @@ import { pendingIssueBatch } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { watchIssues } from '../src/worker/watch.mts';
-import { type Harness, harness, ISSUE, type Plan, roles } from './harness.mts';
+import { changes, type Harness, harness, ISSUE, type Plan, roles } from './harness.mts';
 
 const OPEN = [1, 2, 3].map((number) => ({
   ...ISSUE,
@@ -42,7 +42,11 @@ const SETTINGS: Array<{ mistake: string; config: Partial<Config>; error: string 
 const ROLES: Array<{ role: string; models: Config['models']; plan: Plan }> = [
   { role: 'implementer', models: { implementer: PI_MODEL }, plan: {} },
   { role: 'reviewer', models: { reviewer: PI_MODEL }, plan: {} },
-  { role: 'fixer', models: { fixer: PI_MODEL }, plan: { checkCodes: [1] } },
+  {
+    role: 'fixer',
+    models: { fixer: PI_MODEL },
+    plan: { verdicts: [changes('The count is wrong.')] },
+  },
 ];
 
 async function withRejectedModel(t: TestContext, plan: Plan, role?: string): Promise<Harness> {
