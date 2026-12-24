@@ -29,8 +29,12 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
     }
     return unreadChecks(job, error);
   }
-  if (checks === 'cancelled' && (await newerBasePasses(job, sha))) {
-    checks = 'pass';
+  if (checks === 'cancelled') {
+    const newer = await newerBaseResult(job, sha);
+    if (newer === 'reverted') {
+      return revertedOnBase(job);
+    }
+    checks = newer ?? checks;
   }
   if (checks === 'pass' || checks === 'none') {
     if (job.state.halted === true) {
@@ -106,7 +110,19 @@ async function waitForChecks(
   return checks;
 }
 
-export async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
+async function revertedOnBase(job: Run): Promise<Finished> {
+  const reverted = await revertOrReport(job);
+  return escalateAndFinish(
+    job,
+    `The change was reverted on ${job.context.base} while its checks ran, and the checks of the newer head passed.${reverted}`,
+    'change reverted',
+  );
+}
+
+export async function newerBaseResult(
+  job: Run,
+  sha: string,
+): Promise<'pass' | 'reverted' | undefined> {
   const { context, log } = job;
   const { config, ports, base } = context;
   let waited = sha;
@@ -114,11 +130,14 @@ export async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
     for (;;) {
       const head = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
       if (head === undefined || head === waited) {
-        return false;
+        return undefined;
       }
       const checks = await waitForChecks(job, head, { newer: true });
       if (checks !== 'cancelled') {
-        return checks === 'pass';
+        if (checks !== 'pass') {
+          return undefined;
+        }
+        return (await isLandedChangeReverted(job)) ? 'reverted' : 'pass';
       }
       waited = head;
     }
@@ -127,8 +146,15 @@ export async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
       throw error;
     }
     log.event('ci-checks.newer-failed', { sha, error: asError(error).message });
-    return false;
+    return undefined;
   }
+}
+
+function isLandedChangeReverted(job: Run): Promise<boolean> {
+  const { context, state, branch, worktree } = job;
+  const { config, ports, base } = context;
+  const change = { base, remote: config.remote, branch, shas: state.landed ?? [] };
+  return ports.isRevertedOnBase(worktree, change);
 }
 
 async function rerunOnce(job: Run, sha: string, checks: CheckState): Promise<CheckState> {

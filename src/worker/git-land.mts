@@ -194,7 +194,7 @@ export function isRevertedOnBase(
   return keepingIndexCase(cwd, async () => {
     const target = await fetchBase(cwd, base, remote);
     try {
-      return (await stageRevert(cwd, target, shas)) && (await stagedTreeMatches(cwd, target));
+      return (await trialRevert(cwd, target, shas))?.reverted === true;
     } finally {
       await putBranchBack(cwd, branch);
     }
@@ -207,14 +207,36 @@ async function stageRevert(cwd: string, target: string, shas: string[]): Promise
   return succeeds(cwd, ['revert', '--no-commit', ...shas.toReversed()]);
 }
 
+type Trial = { commit: string; reverted: boolean };
+
+async function trialRevert(
+  cwd: string,
+  target: string,
+  shas: string[],
+): Promise<Trial | undefined> {
+  const landed = shas.at(-1)!;
+  const newer = await git(cwd, ['rev-list', '--first-parent', `${landed}..${target}`]);
+  for (const commit of [target, ...newer.split('\n').slice(1)]) {
+    if (commit !== target && !(await isAncestor(cwd, landed, commit))) {
+      break;
+    }
+    if (await stageRevert(cwd, commit, shas)) {
+      return { commit, reverted: await stagedTreeMatches(cwd, commit) };
+    }
+    await succeeds(cwd, ['revert', '--quit']);
+  }
+  return undefined;
+}
+
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
   const { base, remote, branch, shas, message, reapply, pushing, confirmed } = revert;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
     const target = await fetchBase(cwd, base, remote);
-    if (!(await stageRevert(cwd, target, shas))) {
+    const trial = await trialRevert(cwd, target, shas);
+    if (trial === undefined || (!trial.reverted && trial.commit !== target)) {
       return 'failed';
     }
-    if (await stagedTreeMatches(cwd, target)) {
+    if (trial.reverted) {
       await git(cwd, ['revert', '--abort']);
       await git(cwd, ['cherry-pick', '--no-commit', ...shas]);
       await commitOnBranch(cwd, reapply, branch);

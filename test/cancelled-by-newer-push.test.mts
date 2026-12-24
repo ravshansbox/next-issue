@@ -50,7 +50,23 @@ function useRealBase(target: Harness): void {
   Object.assign(target.context.ports, { isOnBase, waitForCiChecks });
 }
 
-async function landUnderAPush(t: TestContext) {
+async function pushByPerson(other: string): Promise<void> {
+  await pushBase(other, { 'person.txt': 'person\n' });
+}
+
+async function revertByPerson(other: string): Promise<void> {
+  await git(other, 'fetch', '-q', 'origin');
+  await git(other, 'reset', '-q', '--hard', 'origin/main');
+  await git(other, 'revert', '--no-edit', 'HEAD');
+  await git(other, 'push', '-q', 'origin', 'main');
+}
+
+async function revertAndEditByPerson(other: string): Promise<void> {
+  await revertByPerson(other);
+  await pushBase(other, { 'implementer.txt': 'person\n' });
+}
+
+async function landUnderAPush(t: TestContext, push = pushByPerson) {
   const { repo, other } = await clones();
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
@@ -61,7 +77,7 @@ async function landUnderAPush(t: TestContext) {
   const { pushToBase } = ports;
   ports.pushToBase = async (...args) => {
     const pushed = await pushToBase(...args);
-    await pushBase(other, { 'person.txt': 'person\n' });
+    await push(other);
     return pushed;
   };
   return { repo, other, ci, target };
@@ -86,6 +102,46 @@ test('a user who pushes to main again while the checks of the newer push run get
 
   expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
   expect(target.closed).toStrictEqual([7]);
+});
+
+for (const [edit, push] of [
+  ['', revertByPerson],
+  [' and then edits the same lines', revertAndEditByPerson],
+] as const) {
+  test(`a user who reverts a landed change on main${edit} while its checks run, so that GitHub cancels them and passes the checks of the newer push, finds the issue open with the revert named and the run not halted`, async (t) => {
+    const { other, target } = await landUnderAPush(t, push);
+
+    const report = await target.run();
+
+    expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'change reverted']);
+    expect(report.halt).toBe(undefined);
+    expect(target.closed).toStrictEqual([]);
+    expect(target.labels.map(({ label }) => label)).not.toContain('status:done');
+    expect(target.comments.at(-1)).toContain('The change was reverted on main');
+    expect((await target.state())?.landed).toBe(undefined);
+    expect(await git(other, 'log', '--format=%s', await remoteMain(other))).toContain(
+      'Revert "fix: work on #7 (#7)"',
+    );
+  });
+}
+
+test('a user who retries an issue whose landed change they reverted gets the change landed again and the issue closed', async (t) => {
+  const { repo, other, target } = await landUnderAPush(t, revertByPerson);
+  expect((await target.run()).reason).toBe('change reverted');
+
+  const retried = await harness(t, {
+    root: repo.root,
+    config: CONFIG,
+    issue: { ...ISSUE, labels: [] },
+  });
+  useRealBase(retried);
+  const report = await retried.run();
+
+  expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
+  expect(retried.closed).toStrictEqual([7]);
+  expect(await git(other, 'show', `${await remoteMain(other)}:implementer.txt`)).toBe(
+    'implementer',
+  );
 });
 
 for (const [newer, conclusion] of [
