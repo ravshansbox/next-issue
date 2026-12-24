@@ -74,6 +74,10 @@ export function outputBlock(output: string, limit = COMMENT_OUTPUT_CHARS): strin
 const CLOSING_REFERENCE =
   /(\s*[,;]?\s*(?:and\s+)?)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:\s*|\s+)(?:[\w.-]+\/[\w.-]+#\d+|#\d+|GH-\d+|https?:\/\/\S+\/(?:issues|pull)\/\d+)(?!\w)/gi;
 
+const DROPPED = '\uE000';
+
+const EMPTIED_BRACKETS = /\(\s*(?:\uE000[\s,;]*)+\)|\[\s*(?:\uE000[\s,;]*)+\]|\uE000/g;
+
 const BARE_TYPE = /^\w+(?:\([^)]*\))?!?$/;
 
 export function withoutClosingReferences(subject: string, fallback: string): string {
@@ -81,9 +85,9 @@ export function withoutClosingReferences(subject: string, fallback: string): str
     .replace(
       CLOSING_REFERENCE,
       (_match, _lead: string, keyword: string, separator: string, offset: number) =>
-        offset === 0 && separator.includes(':') ? `${keyword}: ` : '',
+        offset === 0 && separator.includes(':') ? `${keyword}: ` : DROPPED,
     )
-    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(EMPTIED_BRACKETS, '')
     .replace(/\s+/g, ' ')
     .replace(/[\s,;:]+$/, '')
     .replace(/^(?:[\s,;:\u2013\u2014]|-(?!\d))+/, '')
