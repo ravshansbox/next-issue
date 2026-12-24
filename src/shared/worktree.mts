@@ -6,6 +6,8 @@ import { message } from './errors.mts';
 import { commitAll } from './git-commit.mts';
 import {
   currentBranch,
+  hasCaseRenames,
+  keepingIndexCase,
   fetchBase,
   git,
   gitFetch,
@@ -98,20 +100,18 @@ async function bringToRemoteHead(path: string, remoteHead: string): Promise<void
     return;
   }
   try {
-    await git(path, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteHead]);
+    await keepingIndexCase(path, () =>
+      git(path, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteHead]),
+    );
   } catch (error) {
     throw new BranchFastForwardError(error);
   }
 }
 
 async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
-  await git(path, [
-    '-c',
-    `core.hooksPath=${devNull}`,
-    'checkout',
-    '--no-overwrite-ignore',
-    ...args,
-  ]);
+  await keepingIndexCase(path, () =>
+    git(path, ['-c', `core.hooksPath=${devNull}`, 'checkout', '--no-overwrite-ignore', ...args]),
+  );
 }
 
 async function keepDetachedEdits(repo: Repo, path: string, branch: string): Promise<void> {
@@ -363,7 +363,7 @@ async function initialisedSubmodules(path: string): Promise<string[]> {
 async function isClean(path: string): Promise<boolean> {
   return (
     (await git(path, [...SHOW_UNTRACKED, 'status', '--porcelain', '--ignore-submodules=none'])) ===
-    ''
+      '' && !(await hasCaseRenames(path))
   );
 }
 

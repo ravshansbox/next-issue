@@ -7,6 +7,7 @@ import {
   isDirty,
   isLanded,
   isOnBase,
+  keepingIndexCase,
   oneFetchAtATime,
   remoteRef,
   revision,
@@ -49,7 +50,7 @@ export async function squashOnto(
     await evenWhenStopped(() => git(cwd, ['reset', '--soft', head]));
     throw error;
   }
-  await evenWhenStopped(() => git(cwd, ['reset', '--hard', head]));
+  await evenWhenStopped(() => keepingIndexCase(cwd, () => git(cwd, ['reset', '--hard', head])));
   return false;
 }
 
@@ -93,7 +94,11 @@ export type Revert = {
 
 type Reverted = 'pushed' | 'failed' | 'already reverted';
 
-export async function revertOnBase(cwd: string, revert: Revert): Promise<Reverted> {
+export function revertOnBase(cwd: string, revert: Revert): Promise<Reverted> {
+  return keepingIndexCase(cwd, () => revertKeepingBranch(cwd, revert));
+}
+
+async function revertKeepingBranch(cwd: string, revert: Revert): Promise<Reverted> {
   try {
     const reverted = await pushRevert(cwd, revert);
     if (reverted !== 'failed') {
@@ -120,7 +125,11 @@ type Reapply = Pick<Revert, 'base' | 'remote' | 'branch' | 'reapply'> & {
   reverted: string;
 };
 
-export async function reapplyRevert(cwd: string, reapply: Reapply): Promise<boolean> {
+export function reapplyRevert(cwd: string, reapply: Reapply): Promise<boolean> {
+  return keepingIndexCase(cwd, () => reapplyOnBranch(cwd, reapply));
+}
+
+async function reapplyOnBranch(cwd: string, reapply: Reapply): Promise<boolean> {
   const { base, remote, branch, reverted } = reapply;
   if ((await isAncestor(cwd, reverted, 'HEAD')) && !(await isLanded(cwd, base, remote))) {
     return false;

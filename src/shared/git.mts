@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
-import { cp, lstat, mkdtemp, rm } from 'node:fs/promises';
+import { cp, lstat, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { evenWhenStopped } from './children.mts';
 import { failedWith, must, run, succeeded } from './exec.mts';
 import { oneAtATime } from './lock.mts';
 import { lines } from './text.mts';
@@ -83,7 +84,107 @@ export const SHOW_UNTRACKED = ['-c', 'status.showUntrackedFiles=normal'];
 
 export async function isDirty(cwd: string): Promise<boolean> {
   const status = await git(cwd, [...SHOW_UNTRACKED, 'status', '--porcelain']);
-  return status.length > 0;
+  return status.length > 0 || (await hasCaseRenames(cwd));
+}
+
+function foldCase(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
+async function caseRenamedPaths(cwd: string): Promise<string[]> {
+  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
+  const paths = new Set<string>();
+  const spellings = new Map<string, Set<string>>();
+  for (const entry of entries.split('\0').filter(Boolean)) {
+    const path = entry.slice(entry.indexOf('\t') + 1);
+    const segments = path.split('/');
+    for (let depth = 1; depth <= segments.length; depth += 1) {
+      const prefix = segments.slice(0, depth).join('/');
+      const folded = foldCase(prefix);
+      spellings.set(folded, (spellings.get(folded) ?? new Set()).add(prefix));
+    }
+    if (!entry.startsWith('160000 ')) {
+      paths.add(path);
+    }
+  }
+  const listings = new Map<string, Promise<string[]>>();
+  const list = (folder: string): Promise<string[]> => {
+    const listing =
+      listings.get(folder) ??
+      readdir(join(cwd, folder)).then(
+        (names) => names.map((name) => name.normalize('NFC')),
+        () => [],
+      );
+    listings.set(folder, listing);
+    return listing;
+  };
+  const isRenamed = async (path: string): Promise<boolean> => {
+    const segments = path.split('/');
+    for (const [depth, segment] of segments.entries()) {
+      const names = await list(segments.slice(0, depth).join('/'));
+      if (!names.includes(segment.normalize('NFC'))) {
+        const prefix = segments.slice(0, depth + 1).join('/');
+        return (
+          spellings.get(foldCase(prefix))?.size === 1 &&
+          names.some((name) => foldCase(name) === foldCase(segment))
+        );
+      }
+    }
+    return false;
+  };
+  const renamed: string[] = [];
+  for (const path of paths) {
+    if (await isRenamed(path)) {
+      renamed.push(path);
+    }
+  }
+  return renamed;
+}
+
+export async function hasCaseRenames(cwd: string): Promise<boolean> {
+  return (await caseRenamedPaths(cwd)).length > 0;
+}
+
+async function matchCase(cwd: string, paths: string[]): Promise<void> {
+  for (const path of paths) {
+    let folder = cwd;
+    for (const segment of path.split('/')) {
+      const names = await readdir(folder).catch((): string[] => []);
+      const wanted = segment.normalize('NFC');
+      if (!names.some((name) => name.normalize('NFC') === wanted)) {
+        const actual = names.find((name) => foldCase(name) === foldCase(segment));
+        if (actual !== undefined && existsSync(join(folder, segment))) {
+          await rename(join(folder, actual), join(folder, segment));
+        }
+      }
+      folder = join(folder, segment);
+    }
+  }
+}
+
+export async function matchIndexCase(cwd: string): Promise<void> {
+  await matchCase(cwd, await caseRenamedPaths(cwd));
+}
+
+export async function keepingIndexCase<T>(cwd: string, write: () => Promise<T>): Promise<T> {
+  const renamed = new Set(await caseRenamedPaths(cwd));
+  try {
+    return await write();
+  } finally {
+    await evenWhenStopped(async () => {
+      const stale = (await caseRenamedPaths(cwd)).filter((path) => !renamed.has(path));
+      await matchCase(cwd, stale);
+    });
+  }
+}
+
+export async function stageAll(cwd: string, excluded: string[]): Promise<void> {
+  const renamed = await caseRenamedPaths(cwd);
+  if (renamed.length > 0) {
+    const paths = renamed.map((path) => `:(literal,top)${path}`);
+    await git(cwd, ['rm', '--cached', '--force', '--quiet', '--', ...paths]);
+  }
+  await git(cwd, ['add', '-A', '--', ...excluded]);
 }
 
 export async function diff(cwd: string, base: string, remote: string): Promise<string> {
@@ -238,8 +339,10 @@ export async function holdNestedCheckouts(cwd: string): Promise<HeldCheckouts> {
 }
 
 export async function stageEverything(cwd: string): Promise<void> {
-  await git(cwd, ['add', '-A', '--', ...(await untrackedNestedRepositoryExclusions(cwd))]);
+  await stageAll(cwd, await untrackedNestedRepositoryExclusions(cwd));
 }
+
+const SNAPSHOT_IDENTITY = ['-c', 'user.name=next-issue', '-c', 'user.email=next-issue@localhost'];
 
 export async function saveEdits(cwd: string): Promise<string | undefined> {
   if (!(await isDirty(cwd))) {
@@ -247,8 +350,19 @@ export async function saveEdits(cwd: string): Promise<string | undefined> {
   }
   try {
     await stageEverything(cwd);
-    const snapshot = await git(cwd, ['stash', 'create', 'next-issue: edits']);
-    return snapshot === '' ? undefined : snapshot;
+    const tree = await git(cwd, ['write-tree']);
+    if (tree === (await git(cwd, ['rev-parse', 'HEAD^{tree}']))) {
+      return undefined;
+    }
+    return await git(cwd, [
+      ...SNAPSHOT_IDENTITY,
+      'commit-tree',
+      tree,
+      '-p',
+      'HEAD',
+      '-m',
+      'next-issue: edits',
+    ]);
   } finally {
     await git(cwd, ['reset', '-q']);
   }
@@ -261,28 +375,41 @@ export async function worktreeTree(cwd: string): Promise<string> {
 
 export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {
   const parent = await git(cwd, ['rev-parse', `${snapshot}^`]);
-  const output = await gitRaw(cwd, ['diff', '--name-only', '--no-renames', '-z', parent, snapshot]);
-  const paths = output.split('\0').filter(Boolean);
-  if (paths.length === 0) {
-    return;
-  }
-  await must(
-    'git',
-    [
-      'restore',
-      '--source',
+  for (const filter of ['D', 'd']) {
+    const output = await gitRaw(cwd, [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      `--diff-filter=${filter}`,
+      '-z',
+      parent,
       snapshot,
-      '--worktree',
-      '--',
-      ...paths.map((path) => `:(literal,top)${path}`),
-    ],
-    { cwd },
-  );
+    ]);
+    const paths = output.split('\0').filter(Boolean);
+    if (paths.length > 0) {
+      await must(
+        'git',
+        [
+          'restore',
+          '--source',
+          snapshot,
+          '--worktree',
+          '--',
+          ...paths.map((path) => `:(literal,top)${path}`),
+        ],
+        { cwd },
+      );
+    }
+    if (filter === 'd') {
+      await matchCase(cwd, paths);
+    }
+  }
 }
 
 export async function resetHard(cwd: string, target: string): Promise<void> {
   await git(cwd, ['reset', '--hard', target]);
   await git(cwd, ['clean', '-fd']);
+  await matchIndexCase(cwd);
 }
 
 export async function uncommit(

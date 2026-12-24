@@ -5,8 +5,10 @@ import { message } from './errors.mts';
 import {
   excludePath,
   git,
+  hasCaseRenames,
   indexedSubmodules,
   revision,
+  stageAll,
   succeeds,
   untrackedNestedRepositoryExclusions,
 } from './git.mts';
@@ -44,7 +46,7 @@ export async function commitAll(
     '--untracked-files=normal',
     '--ignore-submodules=dirty',
   ]);
-  if (status.length === 0) {
+  if (status.length === 0 && !(await hasCaseRenames(cwd))) {
     return false;
   }
   return commitEverything(cwd, commitMessage, options);
@@ -70,7 +72,7 @@ export async function commitEverything(
   if (staging === 'parentFiles') {
     excluded.push(...(await indexedSubmodules(cwd)).map(excludePath));
   }
-  await git(cwd, ['add', '-A', '--', ...excluded]);
+  await stageAll(cwd, excluded);
   if (staging === 'all') {
     await stageSubmoduleUpdates(cwd);
   }
@@ -89,7 +91,7 @@ export async function stageParentFiles(cwd: string): Promise<void> {
     ...(await untrackedNestedRepositoryExclusions(cwd)),
     ...(await indexedSubmodules(cwd)).map(excludePath),
   ];
-  await git(cwd, ['add', '-A', '--', ...excluded]);
+  await stageAll(cwd, excluded);
 }
 
 async function stageSubmoduleUpdates(cwd: string): Promise<void> {

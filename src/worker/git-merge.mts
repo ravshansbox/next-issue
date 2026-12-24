@@ -8,6 +8,8 @@ import {
   fetchBase,
   git,
   isAncestor,
+  keepingIndexCase,
+  matchIndexCase,
   resetHard,
   stageEverything,
   succeeds,
@@ -23,9 +25,9 @@ export async function startMerge(cwd: string, base: string, remote: string): Pro
       `git merge ${target} failed: ignored files would be overwritten by merge:\n${collisions.join('\n')}`,
     );
   }
-  const result = await run('git', [...NO_RERERE, 'merge', '--ff', '--no-commit', target], {
-    cwd,
-  });
+  const result = await keepingIndexCase(cwd, () =>
+    run('git', [...NO_RERERE, 'merge', '--ff', '--no-commit', target], { cwd }),
+  );
   if (succeeded(result)) {
     return { target, files: (await merging(cwd)) ? [] : undefined, unmarked: [] };
   }
@@ -126,6 +128,7 @@ export async function holdMerge(cwd: string): Promise<(() => Promise<void>) | un
   return async () => {
     await stageEverything(cwd);
     await git(cwd, ['read-tree', '--reset', '-u', tree]);
+    await matchIndexCase(cwd);
     await putBack();
   };
 }
@@ -158,7 +161,7 @@ export type Merge = { before: string; target: string; files: string[]; branch: s
 
 export async function commitMerge(cwd: string, merge: Merge, message: string): Promise<boolean> {
   if ((await currentBranch(cwd)) !== merge.branch) {
-    await git(cwd, ['checkout', '--force', merge.branch]);
+    await keepingIndexCase(cwd, () => git(cwd, ['checkout', '--force', merge.branch]));
   }
   if (!(await merging(cwd))) {
     await refuseUnmerged(cwd, merge);
