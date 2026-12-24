@@ -27,6 +27,7 @@ case "$*" in
         other commit -q --allow-empty -m again && other push -q origin main || exit 1
     fi
     conclusion=cancelled
+    [ -f "$d/older" ] && conclusion="$(cat "$d/older")"
     if [ "$(git -C "${remote}" rev-parse main)" = "$sha" ]; then
       conclusion=success
       [ -f "$d/newest" ] && conclusion="$(cat "$d/newest")"
@@ -42,7 +43,11 @@ case "$*" in
 esac
 `,
   );
-  return { newest: join(dir, 'newest'), pushAgain: join(dir, 'push-again') };
+  return {
+    older: join(dir, 'older'),
+    newest: join(dir, 'newest'),
+    pushAgain: join(dir, 'push-again'),
+  };
 }
 
 function useRealBase(target: Harness): void {
@@ -182,4 +187,104 @@ test('a user who retries an issue whose checks a newer push cancelled gets it cl
   expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
   expect(retried.closed).toStrictEqual([7]);
   expect((await retried.state())?.halted).toBe(undefined);
+});
+
+for (const [edit, push, older, checks] of [
+  ['', revertByPerson, 'success', 'pass'],
+  [' and then edits the same lines', revertAndEditByPerson, 'success', 'pass'],
+  ['', revertByPerson, 'none', 'are missing'],
+] as const) {
+  test(`a user who reverts a landed change on main${edit} while its checks run, and whose checks then ${checks}, finds the issue open with the revert named and the run not halted`, async (t) => {
+    const { repo, ci, target } = await landUnderAPush(t, push);
+    await writeFile(ci.older, older);
+
+    const report = await target.run();
+
+    expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'change reverted']);
+    expect(report.halt).toBe(undefined);
+    expect(target.closed).toStrictEqual([]);
+    expect(target.labels.map(({ label }) => label)).not.toContain('status:done');
+    expect(target.comments.at(-1)).toContain('The change was reverted on main');
+    expect((await target.state())?.landed).toBe(undefined);
+    expect(await git(repo.root, 'show', '7:implementer.txt')).toBe('implementer');
+  });
+}
+
+test('a user who retries an issue they reverted while its checks passed gets the change landed again and the issue closed', async (t) => {
+  const { repo, other, ci, target } = await landUnderAPush(t, revertByPerson);
+  await writeFile(ci.older, 'success');
+  expect((await target.run()).reason).toBe('change reverted');
+
+  const retried = await harness(t, {
+    root: repo.root,
+    config: CONFIG,
+    issue: { ...ISSUE, labels: [] },
+  });
+  useRealBase(retried);
+  const report = await retried.run();
+
+  expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
+  expect(retried.closed).toStrictEqual([7]);
+  expect(await git(other, 'show', `${await remoteMain(other)}:implementer.txt`)).toBe(
+    'implementer',
+  );
+});
+
+test('a user who stops the run while the checks of a landed issue run, reverts the change and resumes after the checks pass finds the issue open with the revert named', async (t) => {
+  const { repo, other, ci, target } = await landUnderAPush(t, async () => {});
+  await writeFile(ci.older, 'success');
+  target.context.ports.waitForCiChecks = async () => {
+    target.stopNow();
+    throw new Error('The run stopped.');
+  };
+  expect((await target.run()).outcome).toBe('stopped');
+  await revertByPerson(other);
+
+  const resumed = await harness(t, {
+    root: repo.root,
+    config: CONFIG,
+    issue: { ...ISSUE, labels: [] },
+  });
+  useRealBase(resumed);
+  const report = await resumed.run();
+
+  expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'change reverted']);
+  expect(report.halt).toBe(undefined);
+  expect(resumed.closed).toStrictEqual([]);
+  expect((await resumed.state())?.landed).toBe(undefined);
+  expect(await git(repo.root, 'show', '7:implementer.txt')).toBe('implementer');
+});
+
+for (const [base, push] of [
+  ['holds the landed change after a later push', pushByPerson],
+  ['did not move', async () => {}],
+] as const) {
+  test(`a user whose landed checks pass while main ${base} gets the issue closed as done`, async (t) => {
+    const { ci, target } = await landUnderAPush(t, push);
+    await writeFile(ci.older, 'success');
+
+    const report = await target.run();
+
+    expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
+    expect(target.closed).toStrictEqual([7]);
+    expect(target.labels.at(-1)!.label).toBe('status:done');
+  });
+}
+
+test('a user whose landed checks pass but whose main cannot then be read for a revert gets the issue handed over with the failed read named and the run halted', async (t) => {
+  const { ci, target } = await landUnderAPush(t);
+  await writeFile(ci.older, 'success');
+  target.context.ports.newerBaseHead = async () => {
+    throw new Error('could not resolve host');
+  };
+
+  const report = await target.run();
+
+  expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'checks error']);
+  expect(report.halt).toBe(true);
+  expect(target.closed).toStrictEqual([]);
+  expect(target.comments.at(-1)).toContain('The check for a revert on main failed');
+  expect(target.comments.at(-1)).toContain('could not resolve host');
+  expect(target.comments.at(-1)).toContain('The run halts');
+  expect((await target.state())?.landed).toHaveLength(1);
 });

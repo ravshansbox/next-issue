@@ -28,9 +28,19 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
   if (checks === 'cancelled') {
     const newer = await newerBaseResult(job, sha);
     if (newer === 'reverted') {
-      return revertedOnBase(job);
+      return revertedOnBase(job, 'newer head');
     }
     checks = newer ?? checks;
+  } else if (checks === 'pass' || checks === 'none') {
+    let reverted: boolean;
+    try {
+      reverted = await isRevertedByNewerBase(job, sha);
+    } catch (error) {
+      return unreadRevert(job, error);
+    }
+    if (reverted) {
+      return revertedOnBase(job, 'landed commit');
+    }
   }
   if (checks === 'pass' || checks === 'none') {
     if (job.state.halted === true) {
@@ -106,11 +116,11 @@ async function waitForChecks(
   return checks;
 }
 
-async function revertedOnBase(job: Run): Promise<Finished> {
+async function revertedOnBase(job: Run, passed: string): Promise<Finished> {
   const reverted = await revertOrReport(job);
   return escalateAndFinish(
     job,
-    `The change was reverted on ${job.context.base} while its checks ran, and the checks of the newer head passed.${reverted}`,
+    `The change was reverted on ${job.context.base} while its checks ran, and the checks of the ${passed} passed.${reverted}`,
     'change reverted',
   );
 }
@@ -144,6 +154,12 @@ export async function newerBaseResult(
     log.event('ci-checks.newer-failed', { sha, error: asError(error).message });
     return undefined;
   }
+}
+
+async function isRevertedByNewerBase(job: Run, sha: string): Promise<boolean> {
+  const { config, ports, base } = job.context;
+  const head = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
+  return head !== undefined && (await isLandedChangeReverted(job));
 }
 
 function isLandedChangeReverted(job: Run): Promise<boolean> {
@@ -251,7 +267,25 @@ async function failedChecksFix(job: Run, sha: string): Promise<Gate> {
   return GATE_FIXED;
 }
 
-async function unreadChecks(job: Run, error: unknown): Promise<Finished> {
+function unreadChecks(job: Run, error: unknown): Promise<Finished> {
+  return unreadBase(job, error, 'The read of the checks on', 'its checks were not awaited');
+}
+
+function unreadRevert(job: Run, error: unknown): Promise<Finished> {
+  return unreadBase(
+    job,
+    error,
+    'The check for a revert on',
+    'nobody knows whether the change is still there',
+  );
+}
+
+async function unreadBase(
+  job: Run,
+  error: unknown,
+  read: string,
+  unknown: string,
+): Promise<Finished> {
   if (runStopped()) {
     throw error;
   }
@@ -260,7 +294,7 @@ async function unreadChecks(job: Run, error: unknown): Promise<Finished> {
   job.state.halted = true;
   return escalateAndFinish(
     job,
-    `The read of the checks on ${base} failed: ${sentence(message(error))} The landed commit is on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`,
+    `${read} ${base} failed: ${sentence(message(error))} The landed commit is on \`${base}\`, and ${unknown}. ${HALT_NOTE}`,
     'checks error',
   );
 }
