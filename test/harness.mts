@@ -371,6 +371,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     issueBranches: async () => [],
     linkedWorktree: async () => (removed ? undefined : join(root, 'worktree')),
     newerBaseHead: async () => undefined,
+    isRevertedOnBase: async () => false,
     remoteBranchHead: async () => '',
     removeLabels: async () => undefined,
     ensureLabel: async () => undefined,

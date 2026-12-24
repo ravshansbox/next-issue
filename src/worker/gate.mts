@@ -106,7 +106,7 @@ async function waitForChecks(
   return checks;
 }
 
-async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
+export async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
   const { context, log } = job;
   const { config, ports, base } = context;
   let waited = sha;

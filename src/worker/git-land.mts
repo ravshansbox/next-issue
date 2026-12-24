@@ -187,13 +187,31 @@ async function existingHead(cwd: string, branch: string): Promise<string | undef
   return git(cwd, ['rev-parse', '--verify', ref]);
 }
 
+export function isRevertedOnBase(
+  cwd: string,
+  { base, remote, branch, shas }: Pick<Revert, 'base' | 'remote' | 'branch' | 'shas'>,
+): Promise<boolean> {
+  return keepingIndexCase(cwd, async () => {
+    const target = await fetchBase(cwd, base, remote);
+    try {
+      return (await stageRevert(cwd, target, shas)) && (await stagedTreeMatches(cwd, target));
+    } finally {
+      await putBranchBack(cwd, branch);
+    }
+  });
+}
+
+async function stageRevert(cwd: string, target: string, shas: string[]): Promise<boolean> {
+  await git(cwd, ['checkout', '--force', '--detach', target]);
+  await git(cwd, ['clean', '-fd']);
+  return succeeds(cwd, ['revert', '--no-commit', ...shas.toReversed()]);
+}
+
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
   const { base, remote, branch, shas, message, reapply, pushing, confirmed } = revert;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
     const target = await fetchBase(cwd, base, remote);
-    await git(cwd, ['checkout', '--force', '--detach', target]);
-    await git(cwd, ['clean', '-fd']);
-    if (!(await succeeds(cwd, ['revert', '--no-commit', ...shas.toReversed()]))) {
+    if (!(await stageRevert(cwd, target, shas))) {
       return 'failed';
     }
     if (await stagedTreeMatches(cwd, target)) {

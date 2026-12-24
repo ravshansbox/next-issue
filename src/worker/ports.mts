@@ -4,6 +4,7 @@ import { run } from '../shared/exec.mts';
 import { commitAll, saveSetupOutput } from '../shared/git-commit.mts';
 import {
   baseMoved,
+  isRevertedOnBase,
   pushBranch,
   pushToBase,
   reapplyRevert,
@@ -105,6 +106,7 @@ export const PORTS = {
   isDirty,
   isLanded,
   isOnBase,
+  isRevertedOnBase,
   issueBranches,
   issueEditors,
   labeler,

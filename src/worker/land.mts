@@ -4,14 +4,20 @@ import { checkGate, escalateError } from './gate.mts';
 import { PUSH_TRIES } from './git-land.mts';
 import { updateLocalBase } from './local-base.mts';
 import { localChecks } from './local-checks.mts';
-import { dropClosed, escalateAndFinish, finishDone, jobReport, stop } from './handover.mts';
+import {
+  dropClosed,
+  escalateAndFinish,
+  finishDone,
+  jobReport,
+  landedNote,
+  stop,
+} from './handover.mts';
 import { AgentChangedHead, type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { readState, savedIssues, writeState } from '../shared/state.mts';
 import { hasLabel } from '../shared/labels.mts';
 import { message } from '../shared/errors.mts';
-import { commitLink } from '../shared/gh.mts';
-import { agentHeading, outputBlock } from '../shared/text.mts';
+import { outputBlock } from '../shared/text.mts';
 import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './unsettled.mts';
 
 const GIT_ERROR_CHARS = 1000;
@@ -238,15 +244,6 @@ async function withdrawnReport(job: Run): Promise<Finished | undefined> {
   }
   log.event('issue.skip', { title: issue.title, reason: 'stop-label' });
   return { done: true, report: jobReport(job, 'skipped') };
-}
-
-function landedNote(job: Run): string | undefined {
-  const landed = job.state.landed ?? [];
-  if (landed.length === 0) {
-    return undefined;
-  }
-  const links = landed.map((sha) => `- ${commitLink(job.context.repo, sha)}`);
-  return `${agentHeading('Worker', 'landed')}\n\n${links.join('\n')}`;
 }
 
 function gitError(label: string, failure: string): string {

@@ -3,7 +3,8 @@ import { refundIfCut, spendBudget } from './budget.mts';
 import type { Format } from '../shared/git-commit.mts';
 import type { Merge } from './git-merge.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
-import { escalateAndFinish } from './handover.mts';
+import { newerBasePasses } from './gate.mts';
+import { escalateAndFinish, finishDone, landedNote } from './handover.mts';
 import { AgentChangedHead, fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
@@ -56,6 +57,11 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
     commit: (cwd, message, format) => squash(job, cwd, target, message, format),
   });
   if (!squashed) {
+    if (await baseAlreadyFixed(job)) {
+      job.repairing = false;
+      delete state.halted;
+      return finishDone(job, landedNote(job));
+    }
     return escalateAndFinish(
       job,
       `The change holds nothing that ${config.remote}/${base} does not already hold.`,
@@ -63,6 +69,18 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
     );
   }
   return undefined;
+}
+
+async function baseAlreadyFixed(job: Run): Promise<boolean> {
+  const { context, state, branch, worktree } = job;
+  const { config, ports, base } = context;
+  const shas = state.landed ?? [];
+  const landed = shas.at(-1);
+  if (!job.repairing || landed === undefined || !(await newerBasePasses(job, landed))) {
+    return false;
+  }
+  const change = { base, remote: config.remote, branch, shas };
+  return !(await ports.isRevertedOnBase(worktree, change));
 }
 
 async function squash(

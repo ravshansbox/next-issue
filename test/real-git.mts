@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import { commitAll, saveSetupOutput } from '../src/shared/git-commit.mts';
-import { pushToBase, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
+import { isRevertedOnBase, pushToBase, revertOnBase, squashOnto } from '../src/worker/git-land.mts';
 import { abortMerge, commitMerge, holdMerge, startMerge } from '../src/worker/git-merge.mts';
 import {
   diff,
@@ -36,6 +36,7 @@ const REAL_GIT = {
   ignoredPaths,
   isDirty,
   isLanded,
+  isRevertedOnBase,
   latestSubject,
   newerBaseHead,
   pushToBase,

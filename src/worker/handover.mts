@@ -2,6 +2,7 @@ import { runStopped } from '../shared/children.mts';
 import { type Cli, leftoverLabels } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
+import { commitLink } from '../shared/gh.mts';
 import type { Issue } from '../shared/github.mts';
 import { HAND_OVER, threadEnd } from './hand-over-comments.mts';
 import { type Context, type Finished, type Run, setStatus } from './job.mts';
@@ -12,7 +13,7 @@ import { revertFailedFix } from './revert.mts';
 import { logIssueError } from './skip.mts';
 import { dropState, type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 import type { IssueReport, Outcome } from '../shared/summary.mts';
-import { COMMENT_CUT, fitComment } from '../shared/text.mts';
+import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
 import { BranchFastForwardError } from '../shared/worktree.mts';
 import { blocksLanding, heldOnBase, UnsettledBase } from './unsettled.mts';
 
@@ -89,6 +90,15 @@ export async function finishDone(job: Run, note?: string): Promise<Finished> {
     await context.ports.closeIssue(context.repo, issue.number);
   }
   return { done: true, report: await finish(job, 'done') };
+}
+
+export function landedNote(job: Run): string | undefined {
+  const landed = job.state.landed ?? [];
+  if (landed.length === 0) {
+    return undefined;
+  }
+  const links = landed.map((sha) => `- ${commitLink(job.context.repo, sha)}`);
+  return `${agentHeading('Worker', 'landed')}\n\n${links.join('\n')}`;
 }
 
 export async function finishClosing(
