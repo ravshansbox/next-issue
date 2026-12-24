@@ -383,6 +383,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.hunts.push(base);
       return { path: join(root, 'hunt'), commit: plan.baseCommit ?? 'base' };
     },
+    ignoredPaths: async () => [],
     isDirty: async () => plan.fixerWrites === true,
     latestSubject: async () => plan.earlier,
     openBlockers: async () => plan.blockers ?? [],

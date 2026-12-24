@@ -8,6 +8,7 @@ import {
   AgentChangedHead,
   commentOrLog,
   ROUND_CONTINUE,
+  ignoredByAgents,
   type Round,
   type Run,
   runRole,
@@ -119,6 +120,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
         command: `git diff --no-ext-diff --ignore-submodules=none --submodule=short ${remoteRef(config.remote, context.base)}...HEAD`,
       }
     : undefined;
+  const ignored = await ignoredByAgents(job);
   const fields = {
     ...budgetUse(job, 'reviewRounds'),
     diffChars: full.length,
@@ -140,6 +142,7 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
           config.commands.testChanged,
           cutDiff,
           qaRedOutput(job),
+          ignored,
         ),
       ),
     ),

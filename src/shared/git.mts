@@ -261,6 +261,18 @@ export async function discardChanges(
   return reset;
 }
 
+export async function ignoredPaths(cwd: string, folded = false): Promise<string[]> {
+  const output = await git(cwd, [
+    'ls-files',
+    '--others',
+    '--ignored',
+    '--exclude-standard',
+    ...(folded ? ['--directory', '--no-empty-directory'] : []),
+    '-z',
+  ]);
+  return output.split('\0').filter(Boolean);
+}
+
 export async function indexedSubmodules(cwd: string): Promise<string[]> {
   const entries = await git(cwd, ['ls-files', '--stage', '-z']);
   return entries.split('\0').flatMap((entry) => {

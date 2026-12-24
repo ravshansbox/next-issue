@@ -27,6 +27,8 @@ export type IssueState = {
   qaHead?: string;
   qaRed?: boolean;
   qaRedOutput?: string;
+  ignoredByAgents?: string[];
+  ignoredBefore?: string[];
   testedHead?: string;
   unpostedQuestions?: string[];
   fixerReply?: string;
@@ -164,6 +166,8 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.qaRed, 'boolean') &&
     isOptional(value.qaRedOutput, 'string') &&
     isOptional(value.testedHead, 'string') &&
+    (value.ignoredByAgents === undefined || isStrings(value.ignoredByAgents)) &&
+    (value.ignoredBefore === undefined || isStrings(value.ignoredBefore)) &&
     (value.unpostedQuestions === undefined || isStrings(value.unpostedQuestions)) &&
     isOptional(value.fixerReply, 'string') &&
     typeof value.ciFixes === 'number' &&

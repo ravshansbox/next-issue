@@ -10,6 +10,7 @@ import {
   type Round,
   type Run,
   runRole,
+  ignoredByAgents,
 } from './job.mts';
 import { donePrompt, implementPrompt } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
@@ -132,6 +133,7 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
   const before = await context.ports.revision(worktree);
   state.reviewing = before;
   await writeState(context.repo, state);
+  const ignored = await ignoredByAgents(job);
   const review = await undoingReview(job, before, () =>
     log.step('review', { alreadyDone: true }, () =>
       runRole(
@@ -143,6 +145,7 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
           evidence,
           context.config.commands.testChanged,
           qaRedOutput(job),
+          ignored,
         ),
       ),
     ),

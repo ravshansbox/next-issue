@@ -36,6 +36,7 @@ const HARNESS_RULES = [
 const COMMIT_RULES = [
   HARNESS_RULES,
   'Do not run git, gh or any push command. The harness commits for you.',
+  'Files that git ignores are not committed.',
   'End your final message with one line in the form `commit: <conventional commit subject>`.',
   'Just before the `commit:` line, write one line in the form `summary: <one sentence on what you changed>`. The harness posts it on the issue with the commit.',
 ].join('\n');
@@ -323,6 +324,16 @@ function cutDiffBlock(cut: CutDiff | undefined): string {
   ]);
 }
 
+function ignoredBlock(paths: string[]): string {
+  return paths.length === 0
+    ? ''
+    : paragraphs([
+        '## Ignored paths that the agents created',
+        'Git ignores these paths, so they are not in the commit and do not land. Raise a finding when the change needs one of them.',
+        untrusted(paths.map((path) => `- ${path}`).join('\n')),
+      ]);
+}
+
 export function reviewPrompt(
   issue: Issue,
   comments: string[],
@@ -334,12 +345,14 @@ export function reviewPrompt(
   testChanged?: string,
   cut?: CutDiff,
   redOutput?: string,
+  ignored: string[] = [],
 ): string {
   return paragraphs([
     'You are the reviewer. Judge whether the diff solves the issue correctly.',
     issueBlock(issue, comments),
     `## Diff\n${untrusted(diff)}`,
     cutDiffBlock(cut),
+    ignoredBlock(ignored),
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
     qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
     redRunBlock(testChanged, redOutput),
@@ -369,11 +382,13 @@ export function donePrompt(
   evidence: string,
   testChanged?: string,
   redOutput?: string,
+  ignored: string[] = [],
 ): string {
   return paragraphs([
     'You are the reviewer. The implementer made no change and says that the issue below is already done on the base branch. Judge whether that is true.',
     issueBlock(issue, comments),
     `## Evidence of the implementer\n${untrusted(evidence)}`,
+    ignoredBlock(ignored),
     redRunBlock(testChanged, redOutput),
     '## Rules',
     'The worktree holds the base branch. Check each part of the issue against it. Read files and run commands to prove what you say.',

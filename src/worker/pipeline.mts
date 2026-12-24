@@ -16,7 +16,7 @@ import {
 } from './handover.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
-import { AgentChangedHead, type Context, type Run } from './job.mts';
+import { AgentChangedHead, type Context, recordIgnored, type Run } from './job.mts';
 import type { IssueResult } from './loop.mts';
 import { recordCommands } from './command-records.mts';
 import type { Recorder } from './observe.mts';
@@ -175,6 +175,7 @@ async function work(
       return undefined;
     }
     const opened = { ...claimed, slot };
+    await recordIgnored(opened);
     await settleReview(opened);
     await settleSquash(opened);
     return { job: opened, setup: await setUp(opened) };

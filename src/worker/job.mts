@@ -1,5 +1,5 @@
 import { AccountError, type AgentResult, failsBriefly, passesWithTime } from './agents.mts';
-import { failIssue, refuseWhenStopped, runStopped } from '../shared/children.mts';
+import { evenWhenStopped, failIssue, refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { type Cli, type Config, type HuntSeverity, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
@@ -11,7 +11,7 @@ import { REAL_CLOCK } from './poll.mts';
 import type { Ports } from './ports.mts';
 import { notesBlock } from './prompts.mts';
 import type { Slot } from './slots.mts';
-import { type IssueState, notesPath, type PendingHandOver } from '../shared/state.mts';
+import { type IssueState, notesPath, type PendingHandOver, writeState } from '../shared/state.mts';
 import type { IssueReport } from '../shared/summary.mts';
 import { COMMENT_CUT, fitComment, paragraphs, withoutClosingReferences } from '../shared/text.mts';
 
@@ -114,6 +114,59 @@ async function holdWorktree(job: Run, head: string): Promise<HeldCheckouts> {
   };
 }
 
+function parentFolders(path: string): string[] {
+  const parts = path.split('/').slice(0, -1);
+  return parts.map((_part, index) => `${parts.slice(0, index + 1).join('/')}/`);
+}
+
+function createdPaths(before: string[], present: string[], folded: string[]): string[] {
+  const known = new Set(before);
+  const held = new Set(before.flatMap(parentFolders));
+  const ignoredFolders = folded.filter((path) => path.endsWith('/'));
+  return present
+    .filter((path) => !known.has(path))
+    .map((path) => {
+      const ignored = ignoredFolders.find((folder) => path.startsWith(folder));
+      if (ignored === undefined) {
+        return path;
+      }
+      const created = parentFolders(path).find(
+        (folder) => folder.length >= ignored.length && !held.has(folder),
+      );
+      return created ?? path;
+    });
+}
+
+export async function recordIgnored(job: Run): Promise<void> {
+  const { context, log, state, worktree } = job;
+  const before = state.ignoredBefore;
+  if (before === undefined) {
+    return;
+  }
+  try {
+    const present = await context.ports.ignoredPaths(worktree);
+    const folded = await context.ports.ignoredPaths(worktree, true);
+    const created = createdPaths(before, present, folded);
+    if (created.length > 0) {
+      state.ignoredByAgents = [...new Set([...(state.ignoredByAgents ?? []), ...created])];
+    }
+  } catch (error) {
+    log.event('ignored.fail', { error: message(error) });
+  }
+  delete state.ignoredBefore;
+  await writeState(context.repo, state);
+}
+
+export async function ignoredByAgents(job: Run): Promise<string[]> {
+  const recorded = job.state.ignoredByAgents ?? [];
+  if (recorded.length === 0) {
+    return [];
+  }
+  const present = await job.context.ports.ignoredPaths(job.worktree);
+  const held = new Set([...present, ...present.flatMap(parentFolders)]);
+  return recorded.filter((path) => held.has(path));
+}
+
 export async function runRole(
   job: Run,
   role: 'implementer' | 'reviewer' | 'fixer' | 'qa',
@@ -141,6 +194,10 @@ export async function runRole(
       !runStopped() && (await ports.revision(job.worktree)) !== before;
     held = await holdWorktree(job, before);
     const { restore } = held;
+    if (writable) {
+      job.state.ignoredBefore = await ports.ignoredPaths(job.worktree);
+      await writeState(context.repo, job.state);
+    }
     const attempt = (): Promise<AgentResult> =>
       ports.runAgent(job.log, request).catch(async (failure: unknown) => {
         if (!(failure instanceof AccountError) && (await changedHead())) {
@@ -172,6 +229,7 @@ export async function runRole(
     }
     throw error;
   } finally {
+    await evenWhenStopped(() => recordIgnored(job));
     await held?.drop();
     if (took) {
       job.slot?.free();

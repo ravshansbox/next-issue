@@ -7,6 +7,7 @@ import { abortMerge, commitMerge, holdMerge, startMerge } from '../src/worker/gi
 import {
   diff,
   discardChanges,
+  ignoredPaths,
   isDirty,
   isLanded,
   latestSubject,
@@ -31,6 +32,7 @@ const REAL_GIT = {
   discardChanges,
   findWorktree,
   holdMerge,
+  ignoredPaths,
   isDirty,
   isLanded,
   latestSubject,
