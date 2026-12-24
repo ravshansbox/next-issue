@@ -1,3 +1,6 @@
+import { cp, lstat, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { failedWith, must, run, succeeded } from './exec.mts';
 import { oneAtATime } from './lock.mts';
 import { lines } from './text.mts';
@@ -161,12 +164,72 @@ export async function discardChanges(
   return reset;
 }
 
+export function excludePath(path: string): string {
+  return `:(exclude,literal,top)${path}`;
+}
+
+async function untrackedNestedRepositories(cwd: string): Promise<string[]> {
+  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
+  return untracked
+    .split('\0')
+    .filter((path) => path.endsWith('/'))
+    .map((path) => path.slice(0, -1));
+}
+
+export async function untrackedNestedRepositoryExclusions(cwd: string): Promise<string[]> {
+  return (await untrackedNestedRepositories(cwd)).map(excludePath);
+}
+
+export type HeldCheckouts = { restore: () => Promise<void>; drop: () => Promise<void> };
+
+async function isCopyable(path: string): Promise<boolean> {
+  const stats = await lstat(path);
+  return !stats.isSocket() && !stats.isFIFO();
+}
+
+export async function holdNestedCheckouts(cwd: string): Promise<HeldCheckouts> {
+  const held = await untrackedNestedRepositories(cwd);
+  const folder = await mkdtemp(join(tmpdir(), 'next-issue-checkouts-'));
+  const copy = (from: string, to: string): Promise<void> =>
+    cp(from, to, {
+      recursive: true,
+      verbatimSymlinks: true,
+      preserveTimestamps: true,
+      filter: isCopyable,
+    });
+  const remove = (path: string): Promise<void> => rm(path, { recursive: true, force: true });
+  const drop = (): Promise<void> => remove(folder);
+  try {
+    for (const [index, path] of held.entries()) {
+      await copy(join(cwd, path), join(folder, String(index)));
+    }
+  } catch (error) {
+    await drop();
+    throw error;
+  }
+  return {
+    restore: async () => {
+      for (const path of new Set([...(await untrackedNestedRepositories(cwd)), ...held])) {
+        await remove(join(cwd, path));
+      }
+      for (const [index, path] of held.entries()) {
+        await copy(join(folder, String(index)), join(cwd, path));
+      }
+    },
+    drop,
+  };
+}
+
+export async function stageEverything(cwd: string): Promise<void> {
+  await git(cwd, ['add', '-A', '--', ...(await untrackedNestedRepositoryExclusions(cwd))]);
+}
+
 export async function saveEdits(cwd: string): Promise<string | undefined> {
   if (!(await isDirty(cwd))) {
     return undefined;
   }
   try {
-    await git(cwd, ['add', '-A']);
+    await stageEverything(cwd);
     const snapshot = await git(cwd, ['stash', 'create', 'next-issue: edits']);
     return snapshot === '' ? undefined : snapshot;
   } finally {

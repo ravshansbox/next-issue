@@ -10,7 +10,7 @@ import {
   revertOnBase,
   squashOnto,
 } from './git-land.mts';
-import { abortMerge, commitMerge, startMerge } from './git-merge.mts';
+import { abortMerge, commitMerge, holdMerge, startMerge } from './git-merge.mts';
 import {
   changedFiles,
   deleteBranch,
@@ -19,6 +19,7 @@ import {
   diffFiles,
   discardChanges,
   disputeBranches,
+  holdNestedCheckouts,
   isDirty,
   isLanded,
   isOnBase,
@@ -95,6 +96,8 @@ export const PORTS = {
   failedCiLogs,
   fastForwardBase,
   findWorktree,
+  holdMerge,
+  holdNestedCheckouts,
   huntWorktree,
   isDirty,
   isLanded,
