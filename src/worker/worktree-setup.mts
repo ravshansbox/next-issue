@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
@@ -145,7 +146,13 @@ async function setupFailed(
   const note = late
     ? `The setup command did not finish in ${job.context.config.setupTimeoutMinutes} minutes${when}.`
     : `The setup command failed in the worktree${when}.`;
-  return escalateAndFinish(job, `${note}${unsettled}`, late ? 'setup timeout' : 'setup failed');
+  const exit = late ? '' : ` with exit code ${setup.code}`;
+  const where = ` It ran on \`${hostname()}\`${exit}. To find the error, look for the \`setup.fail\` event in \`.next-issue/worker.log\` on that machine. That log cuts long output; the run log in \`.next-issue/runs/\` holds up to the last 2000 characters of the error output.`;
+  return escalateAndFinish(
+    job,
+    `${note}${where}${unsettled}`,
+    late ? 'setup timeout' : 'setup failed',
+  );
 }
 
 function unsettledBase(job: Run): string {

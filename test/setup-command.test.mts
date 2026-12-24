@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { expect, test } from 'vitest';
 import { HARNESS_COMMANDS, harness, ISSUE, roles, SAVED } from './harness.mts';
 
@@ -28,6 +29,30 @@ test('the worker hands the issue to a person when the setup command does not fin
   expect(target.labels.at(-1)?.label).toBe('status:needs-human');
   expect(roles(target)).toStrictEqual([]);
 });
+
+for (const [ending, timedOut, detail] of [
+  ['fails', false, /(exit|code)\D{0,20}\b42\b/i],
+  ['does not finish', true, /did not finish in 5 minutes/],
+] as const) {
+  test(`a user whose setup command ${ending} reads in the hand-over comment how and on which machine it ended and where to find the error, without its output or local paths`, async (t) => {
+    const target = await harness(t, { config: { setupTimeoutMinutes: 5 } });
+    target.context.ports.runSetup = async () => ({
+      code: 42,
+      stderr: 'registry token s3cr3t-token rejected\n  at /home/someone/private/.npmrc',
+      timedOut,
+    });
+    await target.run();
+    const comment = target.comments.at(-1) ?? '';
+    expect(comment).toMatch(detail);
+    expect(comment.toLowerCase()).toContain(hostname().toLowerCase());
+    expect(comment).toContain('.next-issue/worker.log');
+    expect(comment).toContain('setup.fail');
+    expect(comment).toContain('.next-issue/runs/');
+    expect(comment).not.toContain('s3cr3t-token');
+    expect(comment).not.toContain('/home/someone/private');
+    expect(comment).not.toContain(target.context.repo.root);
+  });
+}
 
 test('a user who resumes an issue with a change landed on main and whose setup command fails gets the issue handed over and the run halted', async (t) => {
   const target = await harness(t, {
