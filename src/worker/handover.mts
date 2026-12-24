@@ -356,11 +356,6 @@ async function handOver(
   const keptReason = first?.reason ?? reason;
   log.event('hand-over', { reason: keptReason });
   const { pendingHandOver: _pending, closing: _closing, ...taken } = state;
-  if (preserveWorktree) {
-    delete taken.setupBase;
-    delete taken.setupHead;
-    delete taken.refreshedHead;
-  }
   let pending: PendingHandOver | undefined = first;
   try {
     const since =

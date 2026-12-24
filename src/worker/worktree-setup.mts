@@ -7,11 +7,10 @@ import { type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import type { SetupResult } from './ports.mts';
 import { keepTail } from '../shared/text.mts';
 import { heldOnBase, unsettledNote } from './unsettled.mts';
-import { writeState } from '../shared/state.mts';
 
 export async function setUp(job: Run): Promise<Round> {
   const current = await job.context.ports.revision(job.worktree);
-  const saved = await setupStart(job, current);
+  const saved = setupStart(job, current);
   const edits =
     job.resumed && job.state.phase === 'claimed'
       ? await job.context.ports.saveEdits(job.worktree)
@@ -19,11 +18,7 @@ export async function setUp(job: Run): Promise<Round> {
   const setup = await restoreOnStop(job, saved, () => runSetup(job), edits);
   if (succeeded(setup)) {
     job.context.failedSetup = undefined;
-    if (job.resumed) {
-      await putBack(job, saved, edits);
-    } else {
-      await recordSetupHead(job, saved);
-    }
+    await putBack(job, saved, edits);
     return ROUND_CONTINUE;
   }
   countFailedSetup(job);
@@ -39,34 +34,10 @@ function countFailedSetup(job: Run): void {
   context.failedSetup = issue.number;
 }
 
-async function setupStart(job: Run, current: string): Promise<string> {
-  const { state } = job;
-  if (job.resumed && state.phase === 'claimed') {
-    if (state.setupBase === undefined) {
-      return current;
-    }
-    if (state.refreshedHead !== undefined) {
-      return current === state.refreshedHead ? state.refreshedHead : current;
-    }
-    if (state.qaHead !== undefined) {
-      return current === state.qaHead ? state.qaHead : current;
-    }
-    return state.setupHead !== undefined && current === state.setupHead ? state.setupBase : current;
-  }
-  if (!job.resumed && state.setupBase === undefined) {
-    state.setupBase = current;
-    await writeState(job.context.repo, state);
-  }
-  return current;
-}
-
-async function recordSetupHead(job: Run, saved: string): Promise<void> {
-  const head = await job.context.ports.revision(job.worktree);
-  if (head === saved) {
-    return;
-  }
-  job.state.setupHead = head;
-  await writeState(job.context.repo, job.state);
+function setupStart(job: Run, current: string): string {
+  const { resumed, state } = job;
+  const committed = resumed && state.phase === 'claimed' && current === state.setupHead;
+  return committed ? (state.setupBase ?? current) : current;
 }
 
 export async function setUpMergedBase(

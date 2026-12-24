@@ -52,7 +52,6 @@ export type IssueState = {
   machineLabel?: string;
   fresh?: boolean;
   baseSeen?: string;
-  refreshedHead?: string;
 };
 
 export type ReviewRound = {
@@ -189,8 +188,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.halted, 'boolean') &&
     isOptional(value.machineLabel, 'string') &&
     isOptional(value.fresh, 'boolean') &&
-    isOptional(value.baseSeen, 'string') &&
-    isOptional(value.refreshedHead, 'string')
+    isOptional(value.baseSeen, 'string')
   );
 }
 

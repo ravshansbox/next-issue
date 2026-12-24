@@ -76,8 +76,6 @@ export async function refreshBase(job: Run): Promise<Finished | undefined> {
     result.target,
   );
   state.baseSeen = result.target;
-  state.refreshedHead = result.merged;
-  state.setupBase = result.merged;
   await writeState(context.repo, state);
   if (state.branchHead !== (await ports.revision(worktree))) {
     await pushBranch(job);

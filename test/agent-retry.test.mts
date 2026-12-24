@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { delimiter, join } from 'node:path';
@@ -180,15 +179,26 @@ test(
     const { repo } = await clones();
     await git(repo.root, 'config', 'user.name', 't');
     await git(repo.root, 'config', 'user.email', 't@t');
+    let implementing = false;
     const target = await harness(t, {
       root: repo.root,
       issue: { ...ISSUE, labels: [...ISSUE.labels, NO_FAILING_TEST_LABEL] },
+      onEvent: (record) => {
+        implementing ||= record.kind === 'implement.start';
+      },
     });
+    const leaveEdits = async (worktree: string) => {
+      await writeFile(join(worktree, 'a.txt'), 'edited before\n');
+      await writeFile(join(worktree, 'before.txt'), 'untracked before\n');
+      await git(worktree, 'init', '-q', 'nested');
+      await writeFile(join(worktree, 'nested', 'nested.txt'), 'nested before\n');
+      await addSocketAndPipe(t, join(worktree, 'nested'));
+    };
     const snapshot = async (worktree: string) => ({
       head: await git(worktree, 'rev-parse', 'HEAD'),
       status: await git(worktree, 'status', '--porcelain', '--untracked-files=all'),
       tracked: await readFile(join(worktree, 'a.txt'), 'utf8'),
-      untracked: await readFile(join(worktree, 'setup.txt'), 'utf8'),
+      untracked: await readFile(join(worktree, 'before.txt'), 'utf8'),
       nested: await readFile(join(worktree, 'nested', 'nested.txt'), 'utf8'),
       nestedStatus: await git(join(worktree, 'nested'), 'status', '--porcelain'),
     });
@@ -205,22 +215,18 @@ test(
       latestSubject,
       removeWorktree,
       restoreEdits,
-      revision,
+      revision: async (worktree: string) => {
+        if (implementing) {
+          implementing = false;
+          await leaveEdits(worktree);
+        }
+        return revision(worktree);
+      },
       saveEdits,
       setAside,
       squashOnto,
       pushToBase,
       worktreeTree,
-      runSetup: async (_command: string, worktree: string) => {
-        await writeFile(join(worktree, 'a.txt'), 'edited before\n');
-        await writeFile(join(worktree, 'setup.txt'), 'untracked before\n');
-        await git(worktree, 'init', '-q', 'nested');
-        await writeFile(join(worktree, 'nested', 'nested.txt'), 'nested before\n');
-        if (!existsSync(join(worktree, 'nested', 'pipe'))) {
-          await addSocketAndPipe(t, join(worktree, 'nested'));
-        }
-        return { code: 0, stderr: '', timedOut: false };
-      },
     });
     const fakeAgent = target.context.ports.runAgent;
     target.context.ports.runAgent = async (recorder, request) => {
@@ -236,7 +242,7 @@ test(
       during: async ({ cwd }) => {
         tries.push(await snapshot(cwd));
         await writeFile(join(cwd, 'a.txt'), 'edited by the failed try\n');
-        await writeFile(join(cwd, 'setup.txt'), 'changed by the failed try\n');
+        await writeFile(join(cwd, 'before.txt'), 'changed by the failed try\n');
         await writeFile(join(cwd, 'left-over.txt'), 'left over\n');
         await git(cwd, 'add', 'left-over.txt');
         await writeFile(join(cwd, 'nested', 'nested.txt'), 'changed by the failed try\n');

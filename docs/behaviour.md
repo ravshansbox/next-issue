@@ -82,6 +82,8 @@ No person checks a change before it lands, so the config must hold these shell c
 | `test`        | The full test suite; the harness does not run it locally, so run it in CI              |
 | `testChanged` | Optional. Tests the uncommitted changes. Without it, the harness runs no tests locally |
 
+The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
+
 Format your base branch once before you start, or the first issue may change unrelated files.
 
 ### Agents
