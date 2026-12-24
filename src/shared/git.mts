@@ -562,6 +562,16 @@ export async function isOnBase(
   return isAncestor(cwd, sha, await fetchBase(cwd, base, remote));
 }
 
+export async function newerBaseHead(
+  cwd: string,
+  base: string,
+  remote: string,
+  sha: string,
+): Promise<string | undefined> {
+  const head = await git(cwd, ['rev-parse', await fetchBase(cwd, base, remote)]);
+  return head !== sha && (await isAncestor(cwd, sha, head)) ? head : undefined;
+}
+
 export async function deleteBranch(repo: Repo, branch: string): Promise<boolean> {
   return succeeds(repo.root, ['branch', '-D', branch]);
 }

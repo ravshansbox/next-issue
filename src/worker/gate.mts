@@ -29,6 +29,9 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
     }
     return unreadChecks(job, error);
   }
+  if (checks === 'cancelled' && (await newerBasePasses(job, sha))) {
+    checks = 'pass';
+  }
   if (checks === 'pass' || checks === 'none') {
     if (job.state.halted === true) {
       delete job.state.halted;
@@ -101,6 +104,31 @@ async function waitForChecks(
   );
   log.event('ci-checks.state', { state: checks, ...fields });
   return checks;
+}
+
+async function newerBasePasses(job: Run, sha: string): Promise<boolean> {
+  const { context, log } = job;
+  const { config, ports, base } = context;
+  let waited = sha;
+  try {
+    for (;;) {
+      const head = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
+      if (head === undefined || head === waited) {
+        return false;
+      }
+      const checks = await waitForChecks(job, head, { newer: true });
+      if (checks !== 'cancelled') {
+        return checks === 'pass';
+      }
+      waited = head;
+    }
+  } catch (error) {
+    if (runStopped()) {
+      throw error;
+    }
+    log.event('ci-checks.newer-failed', { sha, error: asError(error).message });
+    return false;
+  }
 }
 
 async function rerunOnce(job: Run, sha: string, checks: CheckState): Promise<CheckState> {
