@@ -1246,6 +1246,52 @@ test('the worker keeps waiting for a running workflow run whose listed jobs have
   ).toBe('timeout');
 });
 
+const PASSED_TEST_JOB = {
+  databaseId: 11,
+  name: 'test',
+  status: 'completed',
+  conclusion: 'success',
+};
+const WAITING_DEPLOY_JOB = { databaseId: 12, name: 'deploy', status: 'waiting', conclusion: '' };
+
+for (const [jobsDescription, jobs, ignoredChecks] of [
+  [
+    'a job outside the ignored checks waits for an approval',
+    [PASSED_TEST_JOB, WAITING_DEPLOY_JOB],
+    ['release'],
+  ],
+  [
+    'a job outside the ignored checks has not finished next to a waiting ignored job',
+    [
+      PASSED_TEST_JOB,
+      WAITING_DEPLOY_JOB,
+      { databaseId: 13, name: 'lint', status: 'queued', conclusion: '' },
+    ],
+    ['deploy'],
+  ],
+  ['only an ignored job is listed and waits for an approval', [WAITING_DEPLOY_JOB], ['deploy']],
+] as const) {
+  test(`the worker keeps waiting for a waiting workflow run when ${jobsDescription}`, async (t) => {
+    const dir = await fakeRunsGh(
+      t,
+      [{ databaseId: 1, name: 'ci', status: 'waiting', conclusion: '', attempt: 1 }],
+      [],
+      { jobs: { 1: [...jobs] } },
+    );
+    const repo = { owner: 'acme', name: 'tool', root: dir };
+    expect(
+      await waitForCiChecks(
+        repo,
+        'abc',
+        'main',
+        { ...BASE_WAIT, timeoutMs: 1500 },
+        [],
+        [...ignoredChecks],
+      ),
+    ).toBe('timeout');
+  });
+}
+
 test('the worker fails the checks when a job outside the ignored checks fails next to an ignored one', async (t) => {
   const dir = await fakeRunsGh(t, [RELEASE_FAILED_CI], [], {
     jobs: {
@@ -1867,3 +1913,28 @@ for (const conclusion of ['stale', 'mystery']) {
     expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
   });
 }
+
+test(
+  'a user whose landed commit passes its test job while an ignored deploy job waits for an approval gets the issue closed and done',
+  { timeout: 120_000 },
+  async (t) => {
+    const target = await harness(t, {
+      config: {
+        checkGraceSeconds: 0,
+        checkIntervalSeconds: 1,
+        checkTimeoutMinutes: 1,
+        ignoredChecks: ['deploy'],
+      },
+    });
+    await fakeRunsGh(
+      t,
+      [{ databaseId: 1, name: 'ci', status: 'waiting', conclusion: '', attempt: 1 }],
+      [],
+      { sha: '2', jobs: { 1: [PASSED_TEST_JOB, WAITING_DEPLOY_JOB] } },
+    );
+    target.context.ports.waitForCiChecks = waitForCiChecks;
+    const report = await target.run();
+    expect(report).toMatchObject({ outcome: 'done' });
+    expect(target.closed).toStrictEqual([7]);
+  },
+);

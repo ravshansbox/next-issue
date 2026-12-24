@@ -91,7 +91,8 @@ async function withoutIgnored(
   ignored: string[],
   remainingMs?: () => number,
 ): Promise<BaseRun | undefined> {
-  if (run.status !== 'completed' || run.conclusion === 'success') {
+  const waiting = run.status === 'waiting';
+  if (!waiting && (run.status !== 'completed' || run.conclusion === 'success')) {
     return run;
   }
   const jobs = jsonLines<Job>(
@@ -106,6 +107,9 @@ async function withoutIgnored(
     return run;
   }
   const kept = jobs.filter((job) => !ignored.includes(job.name));
+  if (waiting) {
+    return passedWhileIgnoredWait(run, jobs, kept);
+  }
   if (kept.length === jobs.length || unexplainedFailure(run, jobs)) {
     return run;
   }
@@ -120,6 +124,15 @@ async function withoutIgnored(
     conclusion: jobsConclusion(kept, run.conclusion, jobs.some(failedRun)),
     jobs: kept,
   };
+}
+
+function passedWhileIgnoredWait(run: BaseRun, jobs: Job[], kept: Job[]): BaseRun {
+  const passed =
+    kept.length > 0 &&
+    !jobs.every(completedJob) &&
+    kept.every(completedJob) &&
+    jobsConclusion(kept, 'success', jobs.some(failedRun)) === 'success';
+  return passed ? { ...run, status: 'completed', conclusion: 'success', jobs: kept } : run;
 }
 
 function unexplainedFailure(run: BaseRun, jobs: Job[]): boolean {

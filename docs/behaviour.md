@@ -11,7 +11,7 @@ The harness takes the open issues one by one, oldest first, and for each one:
 3. An implementer agent does the work and the harness commits it.
 4. A reviewer agent judges the diff. A fixer agent deals with the findings, and the review runs again.
 5. The harness merges the base branch into the change, squashes it into one commit, runs your checks and pushes the commit to the base branch, with no pull request. When an agent changes the code during this step, such as to resolve a conflict or fix a failed check, format command or git hook, the reviewer reviews the change again before the push. This counts towards `maxReviewRounds`.
-6. It waits for the checks of that commit. It reruns failed jobs once, then gives the failure to the fixer. A commit with no checks passes.
+6. It waits for the checks of that commit. It reruns failed jobs once, then gives the failure to the fixer. A commit with no checks passes. A job in `ignoredChecks` that waits for a deployment approval does not hold up the landing.
 7. When the checks pass, it closes the issue and sets `status:done`.
 
 When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. The run ends instead when the checks on the base branch fail for a reason the change did not cause. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
