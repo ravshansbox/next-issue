@@ -71,6 +71,7 @@ export async function openJob(
     reply,
     started,
     mainBroken: false,
+    checksFailed: false,
     repairing: false,
     handedOver,
     resumed: !start,

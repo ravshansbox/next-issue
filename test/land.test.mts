@@ -40,7 +40,7 @@ test('a user whose push to the base branch lands but reports a failure gets the 
   expect(target.closed).toStrictEqual([7]);
 });
 
-test('a user whose push to the base branch lands but reports a failure and whose checks then fail gets the change reverted and the run halted', async (t) => {
+test('a user whose push to the base branch lands but reports a failure and whose checks then fail gets the change reverted and the run goes on', async (t) => {
   const target = await harness(t, {
     pushLandsAndFails: true,
     config: { maxCiFixes: 0 },
@@ -49,7 +49,7 @@ test('a user whose push to the base branch lands but reports a failure and whose
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
@@ -86,7 +86,7 @@ test('a user who stops the run after the revert of main reaches the base and the
     sha === saved?.reverting;
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.baseWaits).toStrictEqual([]);
   expect(target.reverts).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(
@@ -97,7 +97,7 @@ test('a user who stops the run after the revert of main reaches the base and the
   expect(state?.reverting).toBe(undefined);
 });
 
-test('a user who stops the run before the revert of main reaches the base and then resumes gets the change reverted again and the run halted', async (t) => {
+test('a user who stops the run before the revert of main reaches the base and then resumes gets the change reverted again and the run goes on', async (t) => {
   const first = await harness(t, {
     config: { maxCiFixes: 0 },
     baseChecks: ['fail'],
@@ -117,7 +117,7 @@ test('a user who stops the run before the revert of main reaches the base and th
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   const state = await target.state();
   expect(state?.landed).toBe(undefined);
@@ -414,7 +414,7 @@ test('a user whose fix for main conflicts with the base after the check budget i
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('merge conflict');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   expect(target.head()).toBe('5');
   const handOvers = target.comments.filter((comment) => /needs help/.test(comment));
@@ -528,12 +528,12 @@ async function fixLandingFails(t: Parameters<typeof harness>[0], options = {}) {
   return target;
 }
 
-test('a user whose landing of the fix for main fails with an error gets the change reverted, the issue handed over and the run halted', async (t) => {
+test('a user whose landing of the fix for main fails with an error gets the change reverted, the issue handed over and the run goes on', async (t) => {
   const target = await fixLandingFails(t);
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('fix landing error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe landing of the fix for the checks on main failed: git: merge failed\. The harness reverted the change on main\./,
@@ -586,12 +586,12 @@ test('a user whose landing of the fix for main fails with an error and whose rev
   expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
-test('a user whose fixer for the failed checks on main fails with an error gets the change reverted, the issue handed over and the run halted', async (t) => {
+test('a user whose fixer for the failed checks on main fails with an error gets the change reverted, the issue handed over and the run goes on', async (t) => {
   const target = await harness(t, { baseChecks: ['fail'], fixerThrows: true });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('fixer error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe fixer for the failed checks on main failed: the fixer timed out\. The harness reverted the change on main\./,
@@ -600,7 +600,7 @@ test('a user whose fixer for the failed checks on main fails with an error gets 
   expect(target.closed).toStrictEqual([]);
 });
 
-test('a user whose fixer fails with an error in a later round on main gets every landed commit reverted and the run halted', async (t) => {
+test('a user whose fixer fails with an error in a later round on main gets every landed commit reverted and the run goes on', async (t) => {
   const target = await harness(t, {
     baseChecks: ['fail', 'fail'],
     fixerText: 'Done.\ncommit: fix: repair main',
@@ -616,7 +616,7 @@ test('a user whose fixer fails with an error in a later round on main gets every
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('fixer error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2', '4']]);
   expect(target.comments.at(-1)!).toMatch(
     /failed: The fixer agent did not finish in 5 ms\. The harness reverted the change on main\./,
@@ -629,7 +629,7 @@ test('a user whose checks on main fail with no check fix left gets the change re
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
@@ -652,7 +652,7 @@ test('a user whose revert cannot be pushed gets the issue handed over with the l
   expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
-test('a user whose checks on main fail and whose read of the failed runs then fails gets the change reverted, the issue handed over and the run halted', async (t) => {
+test('a user whose checks on main fail and whose read of the failed runs then fails gets the change reverted, the issue handed over and the run goes on', async (t) => {
   const target = await harness(t, { baseChecks: ['fail'] });
   target.context.ports.failedCiLogs = async () => {
     throw new Error('gh: API rate limit exceeded');
@@ -660,7 +660,7 @@ test('a user whose checks on main fail and whose read of the failed runs then fa
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('logs error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe read of the failed checks on main failed: gh: API rate limit exceeded\. The harness reverted the change on main\./,
@@ -753,13 +753,13 @@ test('a user whose checks on main do not finish in time and whose hand-over fail
   expect(report.halt).toBe(true);
 });
 
-test('a user whose checks on main fail with no check fix left and whose hand-over fails gets the run halted with both reasons', async (t) => {
+test('a user whose checks on main fail with no check fix left and whose hand-over fails gets the issue ended in error with both reasons and the run goes on', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 0 }, baseChecks: ['fail'] });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason).toBe('check budget; the hand-over failed: gh: could not resolve host');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 

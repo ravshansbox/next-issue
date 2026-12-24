@@ -24,7 +24,7 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
   try {
     checks = await rerunOnce(job, sha, await waitForChecks(job, sha));
   } catch (error) {
-    if (job.mainBroken) {
+    if (job.checksFailed) {
       return unreadFixChecks(job, error);
     }
     return unreadChecks(job, error);
@@ -36,8 +36,8 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
     }
     return GATE_PASSED;
   }
-  job.mainBroken = true;
   if (checks !== 'fail') {
+    job.mainBroken = true;
     job.state.halted = true;
   }
   if (checks === 'cancelled') {
@@ -75,6 +75,7 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
       'main checks timeout',
     );
   }
+  job.checksFailed = true;
   job.state.halted = true;
   await writeState(job.context.repo, job.state);
   return failedChecksFix(job, sha);
@@ -206,6 +207,7 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
   }
   if (!fix.committed) {
     const reverted = await revertOrReport(job);
+    job.mainBroken = fix.unrelated !== undefined;
     return escalateCheckFix(job, fix.unrelated, `checks on ${base}`, reverted);
   }
   job.repairing = true;
@@ -258,6 +260,7 @@ async function unreadFixChecks(job: Run, error: unknown): Promise<Finished> {
     throw error;
   }
   const { context, state } = job;
+  job.mainBroken = true;
   state.halted = true;
   await writeState(context.repo, state);
   const reverted = await revertOrReport(job);

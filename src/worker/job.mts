@@ -42,6 +42,7 @@ export type Run = {
   reply: string[];
   started: number;
   mainBroken: boolean;
+  checksFailed: boolean;
   repairing: boolean;
   handedOver: boolean;
   resumed: boolean;

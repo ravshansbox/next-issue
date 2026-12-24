@@ -34,7 +34,7 @@ test('a user whose issue branch conflicts with the reapply of a revert gets the 
   const report = await first.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(first.reverts.length).toBe(1);
   const comment = first.comments.at(-1)!;
   expect(comment).toMatch(
@@ -88,7 +88,7 @@ test('a user whose run stops after the revert reached the base and whose branch 
   const report = await resumed.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('reapply conflict');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(resumed.comments.at(-1)!).toMatch(
     /The harness reverted the change on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\./,
   );

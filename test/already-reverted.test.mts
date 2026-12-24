@@ -29,6 +29,7 @@ test('a user who reverts a landed change on the base by hand before its checks f
   };
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
+  expect(report.halt).toBe(undefined);
   expect(await remoteMain(other)).toBe(revertedByHand);
   const comment = target.comments.at(-1) ?? '';
   expect(comment).toMatch(
@@ -47,6 +48,7 @@ test('a user whose landed change is already reverted on the base and whose branc
   };
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
+  expect(report.halt).toBe(undefined);
   const comment = target.comments.at(-1) ?? '';
   expect(comment).toMatch(
     /The change is already reverted on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\. The unlanded work stays on branch 7 for a person to recover\./,

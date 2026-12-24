@@ -87,7 +87,7 @@ test('a user who resumes a run that died after the fix of main was committed get
   expect(target.landed).toStrictEqual(['1']);
 });
 
-test('a user who resumes a run that died after the fix of main was committed gets the change reverted and the run halted when the fix cannot be pushed', async (t) => {
+test('a user who resumes a run that died after the fix of main was committed gets the change reverted and the run goes on when the fix cannot be pushed', async (t) => {
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: { ...SAVED, ciFixes: 1, landed: ['-1'] },
@@ -95,7 +95,7 @@ test('a user who resumes a run that died after the fix of main was committed get
   });
   const report = await target.run();
   expect(report.reason).toBe('push failed');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['-1']]);
   expect(target.comments.at(-1)!).toMatch(
     /failed 3 times\. The last error of git:\n\n```\n.+\n```\n The harness reverted the change on main\./,

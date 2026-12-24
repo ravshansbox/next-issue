@@ -91,11 +91,12 @@ test('a user whose issue is handed over after the review gets the verdict and th
   expect(target.issueNotes[2]!.body).toMatch(/needs help\n\n/);
 });
 
-test('a fixer that changes nothing hands the issue to a person', async (t) => {
+test('a fixer that changes nothing hands the issue to a person and lets the run go on', async (t) => {
   const target = await harness(t, { baseChecks: ['fail'], commits: [true, false] });
   const report = await target.run();
   expect(report.reason).toBe('no fix commit');
   expect(target.reverts.length).toBe(1);
+  expect(report.halt).toBe(undefined);
 });
 
 const QUESTIONS = [

@@ -28,7 +28,7 @@ export function resumeLanding(job: Run, sha: string): Promise<Round> {
       (await beforeBaseSettled(state, context.base, () => holdsUnlandedFix(job, sha)))
     ) {
       return unblocked(job, () => {
-        job.mainBroken = true;
+        job.checksFailed = true;
         job.repairing = true;
         return landLoop(job);
       });

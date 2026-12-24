@@ -16,11 +16,11 @@ export async function enterReview(job: Run): Promise<Round> {
     return settleRevert(job);
   });
   if (settled instanceof BranchConflict) {
-    job.mainBroken = true;
+    job.checksFailed = true;
     return escalateAndFinish(job, reapplyFailedNote(job, settled), 'reapply conflict');
   }
   if (settled) {
-    job.mainBroken = true;
+    job.checksFailed = true;
     const { base } = context;
     return escalateAndFinish(
       job,

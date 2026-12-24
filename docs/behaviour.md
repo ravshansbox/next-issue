@@ -14,7 +14,7 @@ The harness takes the open issues one by one, oldest first, and for each one:
 6. It waits for the checks of that commit. It reruns failed jobs once, then gives the failure to the fixer. A commit with no checks passes.
 7. When the checks pass, it closes the issue and sets `status:done`.
 
-When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
+When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. The run ends instead when the checks on the base branch fail for a reason the change did not cause. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
 
 When the harness cannot post the comment of a review or of a disputed or settled finding, it logs `comment.fail`, does not post it again and carries on.
 

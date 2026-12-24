@@ -37,7 +37,7 @@ export async function escalateAndFinish(
       preserveWorktree,
     );
   } catch (error) {
-    if ((!preserveWorktree && !job.mainBroken) || runStopped()) {
+    if ((!preserveWorktree && !job.mainBroken && !job.checksFailed) || runStopped()) {
       throw error;
     }
     const failure = message(error);
@@ -111,6 +111,7 @@ export async function finishClosing(
     reply: [],
     started,
     mainBroken: false,
+    checksFailed: false,
     repairing: false,
     handedOver: false,
     resumed: false,
@@ -250,7 +251,8 @@ export async function finish(
     await deleteBranches(context, log, job.state);
     await dropState(repo, issue.number);
   }
-  const halt = job.mainBroken && outcome !== 'done';
+  const unsettled = job.checksFailed && job.state.halted === true;
+  const halt = (job.mainBroken || unsettled) && outcome !== 'done';
   if (halt) {
     context.halted = true;
   }
