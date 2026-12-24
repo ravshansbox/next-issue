@@ -18,6 +18,7 @@ export type CheckState =
 const READ_TRIES = 3;
 const RATE_LIMIT = /rate limit|HTTP 429/i;
 const RATE_LIMIT_WAIT_MS = 60_000;
+const SLEEP_OVERRUN_MS = 1000;
 
 export type ChecksProbe = {
   list: (remainingMs: () => number) => Promise<'none' | 'some'>;
@@ -41,8 +42,19 @@ export async function pollChecks(
   options: PollOptions,
   clock: Clock = REAL_CLOCK,
 ): Promise<CheckState> {
-  const deadline = clock.now() + options.timeoutMs;
+  let deadline = clock.now() + options.timeoutMs;
   const rest = (): number => Math.max(0, deadline - clock.now());
+  const awake: Clock = {
+    now: clock.now,
+    sleep: async (ms) => {
+      const paused = clock.now();
+      await clock.sleep(ms);
+      const took = clock.now() - paused;
+      if (took - ms > SLEEP_OVERRUN_MS) {
+        deadline += took;
+      }
+    },
+  };
   let shown: number | undefined;
   let failures = 0;
   let last: CheckState | Error | undefined;
@@ -64,7 +76,7 @@ export async function pollChecks(
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
       failures = 0;
-      await clock.sleep(Math.min(RATE_LIMIT_WAIT_MS, rest()));
+      await awake.sleep(Math.min(RATE_LIMIT_WAIT_MS, rest()));
       continue;
     }
     if (state instanceof Error) {
@@ -79,7 +91,7 @@ export async function pollChecks(
         return outcome;
       }
     }
-    await pause(clock, options, rest());
+    await pause(awake, options, rest());
   }
 }
 
