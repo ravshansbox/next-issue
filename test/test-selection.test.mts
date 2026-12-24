@@ -70,7 +70,15 @@ async function runTestChanged(
     execFile(
       'pnpm',
       ['run', 'test:changed', ...args],
-      { cwd: current.root, env: { ...process.env, TEST_RUN_LOG: current.log, ...env } },
+      {
+        cwd: current.root,
+        env: {
+          ...process.env,
+          pnpm_config_verify_deps_before_run: 'false',
+          TEST_RUN_LOG: current.log,
+          ...env,
+        },
+      },
       (error, stdout, stderr) => {
         resolve({
           stdout: String(stdout),
