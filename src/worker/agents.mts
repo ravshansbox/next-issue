@@ -133,6 +133,12 @@ export class AccountError extends Error {
   }
 }
 
+export class MissingCliError extends Error {
+  constructor(role: string, command: string) {
+    super(`The ${role} agent could not start: ${command} was not found on PATH.`);
+  }
+}
+
 export function passesWithTime(failure: unknown): failure is AccountError {
   return failure instanceof AccountError && PASSING_ERRORS.has(failure.error);
 }
@@ -342,11 +348,7 @@ async function runAgentInScope(
         throw error;
       }
       const code = await exited.catch((error: unknown) => {
-        throw hasCode(error, 'ENOENT')
-          ? new Error(
-              `The ${request.name} agent could not start: ${engine.command} was not found on PATH.`,
-            )
-          : error;
+        throw hasCode(error, 'ENOENT') ? new MissingCliError(request.name, engine.command) : error;
       });
       if (code !== 0) {
         const tail = stderr.trim();

@@ -1,4 +1,10 @@
-import { AccountError, type AgentResult, failsBriefly, passesWithTime } from './agents.mts';
+import {
+  AccountError,
+  type AgentResult,
+  failsBriefly,
+  MissingCliError,
+  passesWithTime,
+} from './agents.mts';
 import { evenWhenStopped, failIssue, refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { type Cli, type Config, type HuntSeverity, managedLabels } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
@@ -228,7 +234,7 @@ export async function runRole(
     context.availableAgentCalls += 1;
     return result;
   } catch (error) {
-    if (error instanceof AccountError) {
+    if (error instanceof AccountError || error instanceof MissingCliError) {
       failIssue(error);
     }
     if (!passesWithTime(error)) {

@@ -125,6 +125,8 @@ When npm has a newer version, the worker moves the run to it between issues.
 
 When the agent CLI cannot run because of the account, such as a login, billing or usage limit problem, the run ends and hands no issue over for it. A watching run waits out a rate limit or an overloaded service. With pi and Codex, the harness recognises only these two, and treats other account problems as a failed issue.
 
+When the CLI of an agent that works on an issue is not on `PATH`, the run ends as failed, also when it watches, and its error names the CLI. It hands no issue over and claims no further issue. The next run resumes the claimed issue.
+
 ### Watch for new issues
 
 Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`.
