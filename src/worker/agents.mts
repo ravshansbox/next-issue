@@ -454,8 +454,17 @@ function selectModel(
   const model = prefix === undefined ? setting : setting.slice(firstColon + 1);
   return {
     cli,
-    ...splitModel(model, cli, ENGINES[cli].thinkingLevels, cli === 'pi' && prefix === undefined),
+    ...splitModel(
+      model,
+      cli,
+      ENGINES[cli].thinkingLevels,
+      (cli === 'pi' && prefix === undefined) || (cli === 'claude' && isBedrockModel(model)),
+    ),
   };
+}
+
+function isBedrockModel(model: string): boolean {
+  return model.startsWith('arn:') || /^([a-z-]+\.)?anthropic\./.test(model);
 }
 
 function splitModel(
@@ -481,7 +490,7 @@ function splitModel(
 }
 
 function checkModel(model: string | undefined): void {
-  if (model?.includes('/') === true) {
+  if (model?.includes('/') === true && !isBedrockModel(model)) {
     throw new AgentSetupError(
       `The model ${model} is not a Claude model ID. Use an ID such as opus.`,
     );
