@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
 import { CLIS, type Cli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
@@ -328,7 +328,7 @@ async function runAgentInScope(
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(request.prompt);
       try {
-        for await (const line of createInterface({ input: child.stdout! })) {
+        for await (const line of readLines(child.stdout!)) {
           if (line.trim() !== '') {
             engine.observe(log, session, JSON.parse(line), request.cwd);
           }
@@ -374,6 +374,24 @@ async function runAgentInScope(
     timer.clear();
     release();
   }
+}
+
+async function* readLines(stream: Readable): AsyncGenerator<string> {
+  stream.setEncoding('utf8');
+  let pending = '';
+  try {
+    for await (const chunk of stream) {
+      const lines = (chunk as string).split('\n');
+      lines[0] = pending + lines[0];
+      pending = lines.pop()!;
+      yield* lines;
+    }
+  } catch (error) {
+    if (!hasCode(error, 'ERR_STREAM_PREMATURE_CLOSE')) {
+      throw error;
+    }
+  }
+  yield pending;
 }
 
 function claudeArguments(request: AgentRequest, thinking?: string): string[] {
