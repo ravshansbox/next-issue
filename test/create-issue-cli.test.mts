@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type TestContext, test } from 'vitest';
+import { expect, type TestContext, test, vi } from 'vitest';
 import { must } from '../src/shared/exec.mts';
 import { packageVersion } from '../src/shared/version.mts';
 import { startWorker } from '../src/worker/serve.mts';
@@ -30,6 +30,7 @@ type Control = {
   permissionFail?: boolean;
   statusFail?: boolean;
   failLabelIssue?: number | null;
+  holdThenFailLabelIssue?: number;
   failCreateBeforeTitles?: string[];
   failCreateAfterTitles?: string[];
 };
@@ -136,6 +137,12 @@ if (args[0] === 'issue' && args[1] === 'edit') {
   const issue = state.issues.find((item) => item.number === number);
   if (!issue) fail('Could not resolve to an Issue');
   if (control.failLabelIssue === number) fail(network);
+  if (control.holdThenFailLabelIssue === number) {
+    fs.writeFileSync(statePath + '.held', '');
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    while (!fs.existsSync(statePath + '.release')) Atomics.wait(pause, 0, 0, 20);
+    fail(network);
+  }
   const add = value('--add-label');
   if (add) {
     for (const label of add.split(',')) {
@@ -263,7 +270,9 @@ async function fakeGh(t: TestContext) {
   process.env.FAKE_GH_CALLS = callsPath;
   const originalPath = process.env.PATH;
   process.env.PATH = `${dir}:${originalPath}`;
-  t.onTestFinished(() => {
+  const releaseLabel = async () => writeFile(`${statePath}.release`, '');
+  t.onTestFinished(async () => {
+    await releaseLabel();
     process.env.PATH = originalPath;
     delete process.env.FAKE_GH_STATE;
     delete process.env.FAKE_GH_CONTROL;
@@ -272,6 +281,9 @@ async function fakeGh(t: TestContext) {
   return {
     readState: async () => JSON.parse(await readFile(statePath, 'utf8')) as FakeState,
     setControl: async (control: Control) => writeFile(controlPath, JSON.stringify(control)),
+    labelHeld: async () =>
+      vi.waitFor(async () => readFile(`${statePath}.held`), { timeout: 30_000, interval: 20 }),
+    releaseLabel,
     calls: async () =>
       (await readFile(callsPath, 'utf8'))
         .split('\n')
@@ -460,6 +472,76 @@ test('a user whose ready label fails resumes the split with the same plan, label
   const calls = await gh.calls();
   expect(calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(2);
   expect(worker.calls).toHaveLength(1);
+});
+
+const PLAN_A = { issues: [{ title: 'Issue of plan A', body: 'Body of plan A' }] };
+const PLAN_B = { issues: [{ title: 'Issue of plan B', body: 'Body of plan B' }] };
+
+function createdUrls(stdout: string): string[] {
+  return (JSON.parse(stdout) as { issues: { url: string }[] }).issues.map((issue) => issue.url);
+}
+
+test('a user who completes plan B after plan A failed resumes plan A on its first issue without a duplicate, and a later run of plan A files a new issue', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t);
+  await fakeWorker(t, root);
+  await gh.setControl({ failLabelIssue: 1 });
+  const failed = await createIssueCommand(root, PLAN_A);
+  expect(failed.code, failed.stderr).toBe(1);
+  await gh.setControl({});
+  const other = await createIssueCommand(root, PLAN_B);
+  expect(other.code, other.stderr).toBe(0);
+  const resumed = await createIssueCommand(root, PLAN_A);
+  expect(resumed.code, resumed.stderr).toBe(0);
+  expect(createdUrls(resumed.stdout)).toStrictEqual(['https://github.com/acme/tool/issues/1']);
+  expect((await gh.readState()).issues.map((issue) => issue.title)).toStrictEqual([
+    'Issue of plan A',
+    'Issue of plan B',
+  ]);
+  const again = await createIssueCommand(root, PLAN_A);
+  expect(again.code, again.stderr).toBe(0);
+  expect(createdUrls(again.stdout)).toStrictEqual(['https://github.com/acme/tool/issues/3']);
+});
+
+test('a user who completes plan B while plan A is still running resumes the failed plan A on its first issue without a duplicate', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t);
+  await fakeWorker(t, root);
+  await gh.setControl({ holdThenFailLabelIssue: 1 });
+  const running = createIssueCommand(root, PLAN_A);
+  await gh.labelHeld();
+  const other = await createIssueCommand(root, PLAN_B);
+  expect(other.code, other.stderr).toBe(0);
+  await gh.releaseLabel();
+  const failed = await running;
+  expect(failed.code, failed.stderr).toBe(1);
+  await gh.setControl({});
+  const resumed = await createIssueCommand(root, PLAN_A);
+  expect(resumed.code, resumed.stderr).toBe(0);
+  expect(createdUrls(resumed.stdout)).toStrictEqual(['https://github.com/acme/tool/issues/1']);
+  expect((await gh.readState()).issues.map((issue) => issue.title)).toStrictEqual([
+    'Issue of plan A',
+    'Issue of plan B',
+  ]);
+});
+
+test('a user whose plan failed under an earlier version resumes it on its first issue without a duplicate, and a later run files a new issue', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t);
+  await fakeWorker(t, root);
+  await gh.setControl({ failLabelIssue: 1 });
+  const failed = await createIssueCommand(root, PLAN_A);
+  expect(failed.code, failed.stderr).toBe(1);
+  const directory = join(root, '.next-issue');
+  const saved = (await readdir(directory)).find((name) => name.startsWith('create-issue'))!;
+  await rename(join(directory, saved), join(directory, 'create-issue.json'));
+  await gh.setControl({});
+  const resumed = await createIssueCommand(root, PLAN_A);
+  expect(resumed.code, resumed.stderr).toBe(0);
+  expect(createdUrls(resumed.stdout)).toStrictEqual(['https://github.com/acme/tool/issues/1']);
+  const again = await createIssueCommand(root, PLAN_A);
+  expect(again.code, again.stderr).toBe(0);
+  expect(createdUrls(again.stdout)).toStrictEqual(['https://github.com/acme/tool/issues/2']);
 });
 
 test('a user whose issue create loses its response resumes without a duplicate, reconciles the uncertain write and starts once', async (t) => {

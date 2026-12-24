@@ -1,5 +1,6 @@
-import { mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { loadContextConfig } from '../shared/config.mts';
 import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, readTextIfPresent, replaceJson, sortKeys } from '../shared/files.mts';
@@ -113,8 +114,9 @@ function samePlan(state: State, plan: Plan): boolean {
   );
 }
 
-function statePath(root: string): string {
-  return join(stateDir(root), 'create-issue.json');
+function statePath(root: string, plan: Plan): string {
+  const digest = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+  return join(stateDir(root), `create-issue-${digest}.json`);
 }
 
 function parseState(raw: string, path: string): State {
@@ -126,14 +128,26 @@ function parseState(raw: string, path: string): State {
   return value as State;
 }
 
+async function adoptSharedState(root: string, plan: Plan): Promise<State | undefined> {
+  const shared = join(stateDir(root), 'create-issue.json');
+  const raw = await readTextIfPresent(shared);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const saved = parseState(raw, shared);
+  if (!samePlan(saved, plan)) {
+    return undefined;
+  }
+  await rename(shared, statePath(root, plan));
+  return saved;
+}
+
 async function readState(root: string, plan: Plan): Promise<State> {
-  const path = statePath(root);
+  const path = statePath(root, plan);
   const raw = await readTextIfPresent(path);
-  if (raw !== undefined) {
-    const saved = parseState(raw, path);
-    if (samePlan(saved, plan)) {
-      return saved;
-    }
+  const saved = raw === undefined ? await adoptSharedState(root, plan) : parseState(raw, path);
+  if (saved !== undefined) {
+    return saved;
   }
   return {
     issues: plan.issues.map((issue) => ({
@@ -144,9 +158,9 @@ async function readState(root: string, plan: Plan): Promise<State> {
   };
 }
 
-async function saveState(root: string, state: State): Promise<void> {
-  await mkdir(stateDir(root), { recursive: true });
-  await replaceJson(statePath(root), state);
+async function saveState(path: string, state: State): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await replaceJson(path, state);
 }
 
 async function checkBlockerSupport(root: string): Promise<void> {
@@ -238,6 +252,7 @@ export async function createIssueText(root: string): Promise<string> {
   if (plan.issues.some((issue) => issue.blockedBy.length > 0 || issue.dependsOn.length > 0)) {
     await checkBlockerSupport(repo.root);
   }
+  const path = statePath(root, plan);
   const state = await readState(root, plan);
   try {
     for (let index = 0; index < state.issues.length; index += 1) {
@@ -254,19 +269,19 @@ export async function createIssueText(root: string): Promise<string> {
           item.url = found.url;
           item.created = true;
           item.pendingCreate = false;
-          await saveState(root, state);
+          await saveState(path, state);
         }
       }
       if (item.number === undefined) {
         const blockers = blockersOf(state, index);
         item.pendingCreate = true;
-        await saveState(root, state);
+        await saveState(path, state);
         const created = await createOnGitHub(repo, item.title, item.body, blockers);
         item.number = created.number;
         item.url = created.url;
         item.created = true;
         item.pendingCreate = false;
-        await saveState(root, state);
+        await saveState(path, state);
       }
       if (item.status !== 'Todo') {
         try {
@@ -275,7 +290,7 @@ export async function createIssueText(root: string): Promise<string> {
         } catch {
           item.status = 'failed';
         }
-        await saveState(root, state);
+        await saveState(path, state);
       }
       if (item.noFailingTest && item.noFailingTestLabeled !== true) {
         await ensureLabel(repo, NO_FAILING_TEST_LABEL);
@@ -287,18 +302,18 @@ export async function createIssueText(root: string): Promise<string> {
           NO_FAILING_TEST_LABEL,
         ]);
         item.noFailingTestLabeled = true;
-        await saveState(root, state);
+        await saveState(path, state);
       }
       if (ready === '') {
         if (item.labeled !== true) {
           item.labeled = true;
-          await saveState(root, state);
+          await saveState(path, state);
         }
       } else if (item.labeled !== true) {
         await ensureLabel(repo, ready);
         await gh(repo, ['issue', 'edit', String(item.number), '--add-label', ready]);
         item.labeled = true;
-        await saveState(root, state);
+        await saveState(path, state);
       }
     }
   } catch (error) {
@@ -307,7 +322,7 @@ export async function createIssueText(root: string): Promise<string> {
   let start: string;
   try {
     start = await startInWorker(root, []);
-    await rm(statePath(root), { force: true });
+    await rm(path, { force: true });
   } catch (error) {
     start = message(error);
   }

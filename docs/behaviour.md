@@ -199,7 +199,7 @@ Some failures leave a commit on the base branch whose checks nobody has seen pas
 
 `init` and `start` install two skills in the main worktree, for this project only:
 
-- `create-issue` writes an issue that the harness can claim, then starts a run. Once you decide on a change, your agent files an issue and does not edit files, unless you ask it to implement the change in that session.
+- `create-issue` writes an issue that the harness can claim, then starts a run. Once you decide on a change, your agent files an issue and does not edit files, unless you ask it to implement the change in that session. When it fails part way, run it again with the same plan: it keeps the issues it created, even if you created issues from another plan in between.
 - `answer-hand-over` helps you answer a hand-over.
 
 Use them from the main worktree. A linked worktree may not load them; with Claude Code, use `claude --add-dir <main-worktree>`.
