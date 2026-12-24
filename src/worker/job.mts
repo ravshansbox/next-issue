@@ -1,8 +1,8 @@
 import {
   AccountError,
+  AgentSetupError,
   type AgentResult,
   failsBriefly,
-  MissingCliError,
   passesWithTime,
 } from './agents.mts';
 import { evenWhenStopped, failIssue, refuseWhenStopped, runStopped } from '../shared/children.mts';
@@ -234,7 +234,7 @@ export async function runRole(
     context.availableAgentCalls += 1;
     return result;
   } catch (error) {
-    if (error instanceof AccountError || error instanceof MissingCliError) {
+    if (error instanceof AccountError || error instanceof AgentSetupError) {
       failIssue(error);
     }
     if (!passesWithTime(error)) {

@@ -133,11 +133,7 @@ export class AccountError extends Error {
   }
 }
 
-export class MissingCliError extends Error {
-  constructor(role: string, command: string) {
-    super(`The ${role} agent could not start: ${command} was not found on PATH.`);
-  }
-}
+export class AgentSetupError extends Error {}
 
 export function passesWithTime(failure: unknown): failure is AccountError {
   return failure instanceof AccountError && PASSING_ERRORS.has(failure.error);
@@ -348,7 +344,11 @@ async function runAgentInScope(
         throw error;
       }
       const code = await exited.catch((error: unknown) => {
-        throw hasCode(error, 'ENOENT') ? new MissingCliError(request.name, engine.command) : error;
+        throw hasCode(error, 'ENOENT')
+          ? new AgentSetupError(
+              `The ${request.name} agent could not start: ${engine.command} was not found on PATH.`,
+            )
+          : error;
       });
       if (code !== 0) {
         const tail = stderr.trim();
@@ -472,7 +472,7 @@ function splitModel(
     if (allowModelColon) {
       return { model: setting };
     }
-    throw new Error(
+    throw new AgentSetupError(
       `The thinking level ${thinking} of the model ${setting} is not supported by ${cli}. Use one of: ${levels.join(', ')}.`,
     );
   }
@@ -481,7 +481,9 @@ function splitModel(
 
 function checkModel(model: string | undefined): void {
   if (model?.includes('/') === true) {
-    throw new Error(`The model ${model} is not a Claude model ID. Use an ID such as opus.`);
+    throw new AgentSetupError(
+      `The model ${model} is not a Claude model ID. Use an ID such as opus.`,
+    );
   }
 }
 
