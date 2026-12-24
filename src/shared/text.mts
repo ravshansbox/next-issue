@@ -80,8 +80,15 @@ const EMPTIED_BRACKETS = /\(\s*(?:\uE000[\s,;]*)+\)|\[\s*(?:\uE000[\s,;]*)+\]|\u
 
 const BARE_TYPE = /^\w+(?:\([^)]*\))?!?$/;
 
+const SKIP_INSTRUCTION = /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/gi;
+
+function withoutSkipInstructions(subject: string): string {
+  const cleaned = subject.replace(SKIP_INSTRUCTION, '$1');
+  return cleaned === subject ? subject : withoutSkipInstructions(cleaned);
+}
+
 export function withoutClosingReferences(subject: string, fallback: string): string {
-  const cleaned = subject
+  const stripped = subject
     .replace(
       CLOSING_REFERENCE,
       (_match, _lead: string, keyword: string, separator: string, offset: number) =>
@@ -92,6 +99,7 @@ export function withoutClosingReferences(subject: string, fallback: string): str
     .replace(/[\s,;:]+$/, '')
     .replace(/^(?:[\s,;:\u2013\u2014]|-(?!\d))+/, '')
     .trim();
+  const cleaned = withoutSkipInstructions(stripped);
   const closes = subject.search(CLOSING_REFERENCE) !== -1;
   const unusable = closes && (BARE_TYPE.test(cleaned) || /^[^\p{L}\p{N}-]/u.test(cleaned));
   return cleaned && !unusable ? cleaned : fallback;
