@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { vi, type TestContext } from 'vitest';
 import type { AgentRequest, AgentResult } from '../src/worker/agents.mts';
@@ -220,7 +221,14 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   const qaTexts = Array.isArray(plan.qaText) ? [...plan.qaText] : [];
   const implementerTexts = [...(plan.implementerText ?? [])];
   const agentFailures = [...(plan.agentFailures ?? [])];
-  let head = plan.head ?? Number(plan.saved?.branchHead ?? 0);
+  const worktree = join(root, 'worktree');
+  const worktreeOf = (number: number): string =>
+    number === issue.number ? worktree : `${worktree}-${number}`;
+  const heads = new Map([[worktree, plan.head ?? Number(plan.saved?.branchHead ?? 0)]]);
+  const headOf = (cwd: string): number =>
+    heads.get(cwd) ?? Number(cwd.slice(worktree.length + 1)) * 1000;
+  const moveHead = (cwd: string, to: number): void => void heads.set(cwd, to);
+  const advance = (cwd: string, by = 1): void => moveHead(cwd, headOf(cwd) + by);
   let remoteBase: string | undefined;
   let pressed = false;
   let removed = false;
@@ -274,7 +282,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     threads: [],
     events: [],
     hunts: [],
-    head: () => String(head),
+    head: () => String(headOf(worktree)),
     stopNow: () => stopRunChildren(children),
     hung,
     failHung,
@@ -290,11 +298,14 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       }
       return login === MAINTAINER || (plan.writers ?? []).includes(login);
     },
-    addWorktree: async (_repo, _issue, branch, _base, _remote, start) => {
+    addWorktree: async (_repo, number, branch, _base, _remote, start) => {
       state.branches.push(branch);
       state.starts.push(start);
+      if (number !== issue.number) {
+        await mkdir(worktreeOf(number), { recursive: true });
+      }
       return {
-        path: join(root, 'worktree'),
+        path: worktreeOf(number),
         baseUpdated: plan.baseUpdated ?? true,
         remoteHead: plan.remoteHead ?? '',
         baseHead: plan.baseCommit ?? 'base',
@@ -320,13 +331,13 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.issueNotes.push({ number, body });
       state.comments.push(body);
     },
-    commitAll: async (_worktree, commitMessage, options) => {
+    commitAll: async (cwd, commitMessage, options) => {
       if (options?.hooks === false && options.format === undefined) {
         if (plan.fixerWrites !== true) {
           return false;
         }
         state.saves += 1;
-        head += state.saves;
+        advance(cwd, state.saves);
         return true;
       }
       await options?.format?.();
@@ -339,7 +350,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         throw committed;
       }
       if (committed) {
-        head += 1;
+        advance(cwd);
       }
       return committed;
     },
@@ -361,15 +372,15 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     saveEdits: async () => undefined,
     worktreeTree: async () => String(state.prompts.length),
     restoreEdits: async () => undefined,
-    discardChanges: async (_worktree, target) => {
+    discardChanges: async (cwd, target) => {
       state.discards += 1;
-      const moved = String(head) !== target;
-      head = Number(target);
+      const moved = String(headOf(cwd)) !== target;
+      moveHead(cwd, Number(target));
       return moved || plan.reviewerWrites === true;
     },
     disputeBranches: async () => plan.disputes ?? [],
     issueBranches: async () => [],
-    linkedWorktree: async () => (removed ? undefined : join(root, 'worktree')),
+    linkedWorktree: async (_repo, number) => (removed ? undefined : worktreeOf(number)),
     newerBaseHead: async () => undefined,
     isRevertedOnBase: async () => false,
     remoteBranchHead: async () => '',
@@ -380,7 +391,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       return plan.baseLogs ?? 'the failed main logs';
     },
     changedFiles: async () => plan.changedFiles ?? [],
-    findWorktree: async () => (removed ? undefined : join(root, 'worktree')),
+    findWorktree: async (_repo, number) => (removed ? undefined : worktreeOf(number)),
     huntWorktree: async (_repo, base) => {
       state.hunts.push(base);
       return { path: join(root, 'hunt'), commit: plan.baseCommit ?? 'base' };
@@ -395,13 +406,13 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.baseMerges += 1;
       return { target: `${remote}/${base}`, files: merges.shift(), unmarked: [] };
     },
-    squashOnto: async (_worktree, _target, commitMessage, format) => {
+    squashOnto: async (cwd, _target, commitMessage, format) => {
       await format?.();
       state.messages.push(commitMessage);
-      head += 1;
+      advance(cwd);
       return true;
     },
-    pushToBase: async () => {
+    pushToBase: async (cwd) => {
       if (plan.pushRefused !== undefined) {
         return { pushed: false, error: plan.pushRefused };
       }
@@ -409,8 +420,8 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         rejects -= 1;
         return { pushed: false, error: PUSH_REJECTED };
       }
-      state.landed.push(String(head));
-      remoteBase = String(head);
+      state.landed.push(String(headOf(cwd)));
+      remoteBase = String(headOf(cwd));
       if (plan.pushLandsAndStops === true) {
         stopRunChildren(children);
         return { pushed: false, error: PUSH_REJECTED };
@@ -419,11 +430,11 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         ? { pushed: false, error: PUSH_REJECTED }
         : { pushed: true };
     },
-    pushBranch: async (_worktree, _remote, branch, expected) => {
+    pushBranch: async (cwd, _remote, branch, expected) => {
       if (plan.branchPushFails !== undefined) {
         return { pushed: false, error: plan.branchPushFails };
       }
-      state.pushed.push({ branch, head: String(head), expected });
+      state.pushed.push({ branch, head: String(headOf(cwd)), expected });
       return { pushed: true };
     },
     baseMoved: async () => plan.pushRefused === undefined,
@@ -435,13 +446,13 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       return state.landed.includes(sha) || plan.baseMoved === true;
     },
     reapplyRevert: async () => false,
-    revertOnBase: async (_worktree, revert) => {
+    revertOnBase: async (cwd, revert) => {
       state.reverts.push({ shas: revert.shas, message: revert.message });
       state.reapplies.push(revert.reapply);
       if (plan.revertFails === true) {
         return 'failed';
       }
-      const reverted = String(head + 1);
+      const reverted = String(headOf(cwd) + 1);
       await revert.pushing(reverted);
       if (plan.revertLandsAndStops === true) {
         state.landed.push(reverted);
@@ -449,7 +460,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         refuseWhenStopped();
       }
       remoteBase = reverted;
-      head += 1;
+      advance(cwd);
       await revert.confirmed(reverted);
       if (plan.reapplyConflicts === true) {
         throw new BranchConflict(['a.txt']);
@@ -458,10 +469,10 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         stopRunChildren(children);
         refuseWhenStopped();
       }
-      head += 1;
+      advance(cwd);
       return 'pushed';
     },
-    commitMerge: async (_worktree, merge, commitMessage) => {
+    commitMerge: async (cwd, merge, commitMessage) => {
       state.messages.push(commitMessage);
       if (merge.files.length > 0 && plan.mergeHook !== undefined && state.messages.length === 2) {
         throw new HookError(plan.mergeHook, 'commit-msg');
@@ -469,15 +480,15 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       if (plan.mergeResolved === false) {
         return false;
       }
-      head += 1;
+      advance(cwd);
       return true;
     },
-    abortMerge: async (worktree, target) => {
+    abortMerge: async (cwd, target) => {
       if (removed) {
-        throw new Error(`spawn git ENOENT: ${worktree}`);
+        throw new Error(`spawn git ENOENT: ${cwd}`);
       }
       state.mergeAborts.push(target);
-      head = Number(target);
+      moveHead(cwd, Number(target));
     },
     removeWorktree: async () => {
       removed = true;
@@ -497,7 +508,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       rerun = true;
       return ['41'];
     },
-    revision: async () => String(head),
+    revision: async (cwd) => String(headOf(cwd)),
     isLanded: async () => plan.baseMoved === true,
     runAgent: async (_recorder, request: AgentRequest) => {
       state.prompts.push({ role: request.name, prompt: request.prompt });
@@ -513,7 +524,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       }
       if (request.name === 'reviewer') {
         if (plan.reviewerCommits === true) {
-          head += 1;
+          advance(request.cwd);
         }
         const verdict = plan.verdicts === undefined ? APPROVE : verdicts.shift();
         return result(
@@ -526,7 +537,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
         return result(plan.hunterText ?? 'Nothing found.\nissue: none');
       }
       if (plan.selfCommit === request.name) {
-        head += 1;
+        advance(request.cwd);
       }
       if (request.name === 'fixer' && plan.fixerThrows === true) {
         throw new Error('the fixer timed out');
@@ -552,8 +563,8 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       }
       return { code: plan.setupCode ?? 0, stderr: '', timedOut: plan.setupTimedOut };
     },
-    runCheck: async (command) => {
-      state.checks.push({ command, head: String(head) });
+    runCheck: async (command, cwd) => {
+      state.checks.push({ command, head: String(headOf(cwd)) });
       if (plan.stopNowDuringCheck === true) {
         stopRunChildren(children);
         return { code: 143, output: '', timedOut: false };
@@ -578,9 +589,9 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     },
     saveSetupOutput: async () => {},
     uncommit: async () => {},
-    setAside: async (_worktree, target, aside) => {
+    setAside: async (cwd, target, aside) => {
       state.asides.push({ target, aside });
-      head = Number(target);
+      moveHead(cwd, Number(target));
     },
     setLabel: async (_repo, number, label, remove) => {
       refuseWhenStopped();
