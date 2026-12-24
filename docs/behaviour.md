@@ -39,7 +39,7 @@ The harness adds a `machine:<hostname>` label to each issue it claims. The hostn
 
 To close a parent issue once its sub-issues are done, mark it as blocked by each of them and give it `status:todo`.
 
-`concurrency` sets how many issues agents work on at the same time. Changes land one at a time.
+`concurrency` sets how many issues agents work on at the same time. Changes land one at a time. An issue frees its slot while it lands, and the harness then lists the open issues again, so an issue filed during a run can start before the landing ends.
 
 ## Issue format
 

@@ -180,7 +180,7 @@ test('a user with concurrency 1 whose second issue is blocked by the first gets 
   ]);
 });
 
-test('a user with concurrency 1 whose only issue needs the fixer after failed checks gets the open issues listed only at the start and once the issue ends', async (t) => {
+test('a user with concurrency 1 whose only issue needs the fixer after failed checks gets the open issues listed at the start, each time a slot frees and once the issue ends', async (t) => {
   const target = await watched(t, { open: [A], verdicts: [APPROVE], baseChecks: ['fail'] });
   const { ports } = target.context;
   const openIssues = ports.openIssues;
@@ -192,5 +192,5 @@ test('a user with concurrency 1 whose only issue needs the fixer after failed ch
   const reports = await runLoop(target);
   expect(reports.map((report) => report.outcome)).toStrictEqual(['done']);
   expect(target.order.includes('fixer #7'), target.order.join(', ')).toBeTruthy();
-  expect(lists).toBe(4);
+  expect(lists).toBe(8);
 });

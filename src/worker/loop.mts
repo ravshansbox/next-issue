@@ -59,6 +59,7 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
     }
     const settled = await Promise.race([...running.values(), slots.freed()]);
     if (settled === undefined) {
+      unclaimed = true;
       continue;
     }
     const { issue, slot, report, failure } = settled;
