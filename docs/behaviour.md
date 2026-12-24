@@ -133,7 +133,7 @@ Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`. While
 
 `npx -y next-issue@latest stop` lets the run finish the issues it holds, then ends it.
 
-To stop at once, send `SIGTERM` to the worker. Its process id is in `.next-issue/worker.log`. The next run resumes the stopped issues, but an agent's uncommitted edits can be lost.
+To stop at once, send `SIGTERM` to the worker. Its process id is in `.next-issue/worker.log`. The next run resumes the stopped issues, but an agent's uncommitted edits can be lost. When the stop or a usage limit interrupts the fixer during a merge of the base branch and the issue branch is already pushed, the next run drops that unfinished merge before the `setup` command and merges again.
 
 ## Safety
 

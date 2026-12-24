@@ -85,19 +85,23 @@ export async function addWorktree(
     await checkoutIssueBranch(path, ['-B', branch, target]);
   }
   if (pushed) {
-    try {
-      await git(path, [
-        'merge',
-        '--ff-only',
-        '--no-autostash',
-        '--no-overwrite-ignore',
-        remoteHead,
-      ]);
-    } catch (error) {
-      throw new BranchFastForwardError(error);
-    }
+    await bringToRemoteHead(path, remoteHead);
   }
   return { path, baseUpdated, remoteHead, baseHead };
+}
+
+async function bringToRemoteHead(path: string, remoteHead: string): Promise<void> {
+  if (await isAncestor(path, remoteHead, 'HEAD')) {
+    if (await succeeds(path, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) {
+      await resetHard(path, 'HEAD');
+    }
+    return;
+  }
+  try {
+    await git(path, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteHead]);
+  } catch (error) {
+    throw new BranchFastForwardError(error);
+  }
 }
 
 async function checkoutIssueBranch(path: string, args: string[]): Promise<void> {
