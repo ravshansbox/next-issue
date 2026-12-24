@@ -138,12 +138,15 @@ export async function hunt(
 }
 
 export function hunter(context: Context): Hunter & { busy: () => boolean } {
-  const { repo, config, recorder, ports } = context;
+  const { repo, recorder, ports } = context;
   let hunting = false;
   const memory: HuntMemory = {};
   return {
-    cap: config.huntCap,
+    get cap() {
+      return context.config.huntCap;
+    },
     ready: async (running, failed) => {
+      const { config } = context;
       const budget = Math.max(config.issueLimit, config.huntCap);
       const open = new Map<number, Issue>();
       const blockers = new Map<number, number[]>();

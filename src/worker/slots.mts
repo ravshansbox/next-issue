@@ -4,17 +4,17 @@ export type Slot = {
 };
 
 export class Slots {
-  private readonly size: number;
+  private readonly size: () => number;
   private used = 0;
   private readonly waiting: Array<() => void> = [];
   private changed: { promise: Promise<void>; resolve: () => void } | undefined;
 
-  constructor(size: number) {
+  constructor(size: () => number) {
     this.size = size;
   }
 
   open(): boolean {
-    return this.used < this.size && this.waiting.length === 0;
+    return this.used < this.size() && this.waiting.length === 0;
   }
 
   claim(): Slot {
@@ -58,12 +58,16 @@ export class Slots {
   }
 
   private release(): void {
-    const next = this.waiting.shift();
-    if (next !== undefined) {
-      next();
+    this.used -= 1;
+    let handedOn = false;
+    while (this.waiting.length > 0 && this.used < this.size()) {
+      this.used += 1;
+      handedOn = true;
+      this.waiting.shift()!();
+    }
+    if (handedOn) {
       return;
     }
-    this.used -= 1;
     this.changed?.resolve();
     this.changed = undefined;
   }

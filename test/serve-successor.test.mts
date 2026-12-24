@@ -284,6 +284,41 @@ test('a person who switches the hunt severity of a running run to low sees the r
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
+test('a person whose run read a new CLI and hunt severity from the config sees it come back on a newer worker without either given, so the newer worker reads them from the config', async (t) => {
+  const { root, fake, started, socketPath } = await oldWorker(t);
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  fake.controls().onEvent!({
+    kind: 'run.start',
+    log: join(root, 'run.jsonl'),
+    runId: 'run-1',
+    cli: 'pi',
+    huntSeverity: 'low',
+  });
+  fake.controls().onEvent!({ kind: 'config.reload', cli: 'claude', huntSeverity: 'high' });
+  const reread = await client.next((value) => runOf(root, value)?.cli === 'claude');
+  expect(runOf(root, reread)?.huntSeverity).toBe('high');
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  await client.close();
+  fake.finish();
+  await started.closed;
+  const fresh = await connect(t, socketPath);
+  const resumed = runOf(
+    root,
+    await fresh.next((value) => runOf(root, value)?.status === 'running'),
+  );
+  expect(resumed?.cli).toBe(undefined);
+  expect(resumed?.huntSeverity).toBe(undefined);
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(root, value)?.status === 'stopped');
+});
+
 test('a person who switches a run on pi to claude while an issue runs sees the run stop for a newer client and come back on the newer worker with the CLI claude', async (t) => {
   const { root, fake, started, socketPath } = await oldWorker(t);
   const client = await connect(t, socketPath);

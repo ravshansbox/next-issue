@@ -1,4 +1,5 @@
-import type { Cli, HuntSeverity } from '../shared/config.mts';
+import { type Cli, CLIS, HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
+import type { Fields } from '../shared/render.mts';
 import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
 import { type Toggle, onOff } from './switch.mts';
@@ -27,8 +28,11 @@ export type Run = {
   watching: Toggle;
   hunting: Toggle;
   oldCliWork?: OldCliWork;
+  given: Given;
   log?: { file: string; runId: string };
 };
+
+type Given = { cli?: Cli; huntSeverity?: HuntSeverity };
 
 type OldCliWork = { cli: Cli; issue?: number }[];
 
@@ -39,6 +43,7 @@ export function newRun(progress: Progress): Run {
     lookNow: new AbortController(),
     watching: onOff(progress.watching === true),
     hunting: onOff(progress.hunting),
+    given: { cli: progress.cli, huntSeverity: progress.huntSeverity },
   };
 }
 
@@ -95,6 +100,7 @@ export function joinRun(
     return 'the run has not read its CLI yet, try again soon';
   }
   if (given.cli !== undefined) {
+    run.given.cli = given.cli;
     switchCli(run, given.cli);
   }
   if (given.watch !== undefined) {
@@ -215,6 +221,7 @@ export function setHunting(run: Run, on: boolean, severity?: HuntSeverity): void
     watching: run.watching.on(),
     ...(severity === undefined ? {} : { huntSeverity: severity }),
   };
+  run.given.huntSeverity = severity ?? run.given.huntSeverity;
   run.hunting.set(on, on && severityChanged);
 }
 
@@ -241,17 +248,31 @@ function runInterrupts(run: Run): Interrupts {
   };
 }
 
+function applyConfig(run: Run, record: Fields): void {
+  const cli = CLIS.find((cli) => cli === record['cli']);
+  if (run.given.cli === undefined && cli !== undefined && run.progress.cli !== undefined) {
+    switchCli(run, cli);
+  }
+  const huntSeverity = HUNT_SEVERITIES.find((severity) => severity === record['huntSeverity']);
+  if (run.given.huntSeverity === undefined && huntSeverity !== undefined) {
+    run.progress = { ...run.progress, huntSeverity };
+  }
+}
+
 export function runControls(run: Run, update: (next: Progress) => void): RunControls {
   return {
     interrupts: runInterrupts(run),
     hunting: run.hunting,
     watching: run.watching,
     lookNow: () => run.lookNow.signal,
-    claimCli: () => run.progress.nextCli ?? run.progress.cli,
-    huntSeverity: () => run.progress.huntSeverity,
+    claimCli: () => run.given.cli,
+    huntSeverity: () => run.given.huntSeverity,
     onEvent: (record) => {
       if (record['kind'] === 'run.start') {
         run.log = { file: String(record['log']), runId: String(record['runId']) };
+      }
+      if (record['kind'] === 'config.reload') {
+        applyConfig(run, record);
       }
       update(withSettledCli(run, applyEvent(run.progress, record)));
     },

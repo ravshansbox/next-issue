@@ -564,16 +564,14 @@ function upgradedRun(run: Run): boolean {
 }
 
 function resumeArgs(run: Run): string[] {
-  const cli = run.progress.nextCli ?? run.progress.cli;
+  const { cli, huntSeverity } = run.given;
   return [
     '--watch',
     run.progress.watching === true ? 'on' : 'off',
     '--hunt',
     run.progress.hunting ? 'on' : 'off',
     ...(cli === undefined ? [] : ['--cli', cli]),
-    ...(run.progress.huntSeverity === undefined
-      ? []
-      : ['--hunt-severity', run.progress.huntSeverity]),
+    ...(huntSeverity === undefined ? [] : ['--hunt-severity', huntSeverity]),
   ];
 }
 

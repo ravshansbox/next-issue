@@ -11,7 +11,7 @@ export type Loop = {
   process: (issue: Issue, slot?: Slot) => Promise<IssueResult>;
   stop: () => boolean;
   beforeClaim?: () => Promise<void>;
-  concurrency?: number;
+  concurrency?: number | (() => number);
 };
 
 export type LoopResult = {
@@ -26,7 +26,8 @@ type Settled = { issue: number; slot: Slot; report?: IssueResult; failure?: unkn
 type Tried = { ended: Set<number>; labels: Map<number, string | undefined>; blocked: Set<number> };
 
 export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<LoopResult> {
-  const slots = new Slots(loop.concurrency ?? 1);
+  const { concurrency = 1 } = loop;
+  const slots = new Slots(typeof concurrency === 'function' ? concurrency : () => concurrency);
   const reports: IssueReport[] = [];
   const running = new Map<number, Promise<Settled>>();
   let stoppedAt: number | undefined;

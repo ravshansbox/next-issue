@@ -14,6 +14,7 @@ import type { Interrupts } from './interrupt.mts';
 import type { Fields } from '../shared/render.mts';
 import { type Switch, onOff } from './switch.mts';
 import type { Context } from './job.mts';
+import { type LiveConfig, liveConfig, liveHunter } from './live-config.mts';
 import { exitCode, type Loop, type LoopResult } from './loop.mts';
 import { Recorder } from './observe.mts';
 import { pendingIssueBatch } from './pending.mts';
@@ -42,15 +43,18 @@ export type RunControls = {
 };
 
 export async function runRepo(root: string, args: Args, controls: RunControls): Promise<number> {
-  const loaded = await loadConfig(root, { sortFile: true });
-  const config = {
+  const config = withFlags(args, await loadConfig(root, { sortFile: true }));
+  return withDefaultTimeout(minutesToMs(config.commandTimeoutMinutes), () =>
+    runWithConfig(root, args, controls, config),
+  );
+}
+
+function withFlags(args: Args, loaded: Config): Config {
+  return {
     ...loaded,
     cli: args.cli ?? loaded.cli,
     huntSeverity: args.huntSeverity ?? loaded.huntSeverity,
   };
-  return withDefaultTimeout(minutesToMs(config.commandTimeoutMinutes), () =>
-    runWithConfig(root, args, controls, config),
-  );
 }
 
 async function runWithConfig(
@@ -67,7 +71,8 @@ async function runWithConfig(
     if (pruned > 0) {
       recorder.record('runs.pruned', { files: pruned, keepDays: config.keepRunDays });
     }
-    return await recordCommands(recorder, () => handle(args, config, repo, recorder, controls));
+    const live = liveConfig(config, async () => withFlags(args, await loadConfig(root)), recorder);
+    return await recordCommands(recorder, () => handle(args, live, repo, recorder, controls));
   } catch (error) {
     recorder.record('run.fail', { error: message(error) });
     throw error;
@@ -78,23 +83,36 @@ async function runWithConfig(
 
 async function handle(
   args: Args,
-  config: Config,
+  live: LiveConfig,
   repo: Repo,
   recorder: Recorder,
   controls: RunControls,
 ): Promise<number> {
   const { interrupts } = controls;
-  const context = await startRun(config, repo, recorder, controls);
+  const context = await startRun(live, repo, recorder, controls);
 
   const loop: Loop = {
-    issues: (running) => pendingIssueBatch(context, running),
-    process: (issue, slot) => processIssue(context, issue, slot),
+    issues: async (running) => {
+      await live.reread();
+      return live.hold(() => pendingIssueBatch(context, running));
+    },
+    process: (issue, slot) => live.hold(() => processIssue(context, issue, slot)),
     stop: interrupts.afterIssue,
-    beforeClaim: controls.beforeClaim,
-    concurrency: config.concurrency,
+    beforeClaim: async () => {
+      await controls.beforeClaim?.();
+      await live.reread();
+    },
+    concurrency: () => live.latest().concurrency,
   };
   const print = controls.print ?? (async () => undefined);
-  const { reports, stoppedAt, error, crash } = await watchRun(args, loop, context, controls, print);
+  const { reports, stoppedAt, error, crash } = await watchRun(
+    args,
+    loop,
+    context,
+    controls,
+    print,
+    live,
+  );
   recordLoopEnd(recorder, stoppedAt, interrupts.afterIssue(), error);
 
   const summary = await endRun(recorder, reports);
@@ -111,6 +129,7 @@ export function watchRun(
   context: Context,
   controls: RunControls,
   print: (summary: RunSummary) => Promise<void>,
+  live?: LiveConfig,
 ): Promise<LoopResult> {
   const { recorder } = context;
   const { interrupts } = controls;
@@ -132,7 +151,7 @@ export function watchRun(
     unavailable: (issue, failure) =>
       recorder.event('agent.unavailable', { issue, role: failure.role, error: failure.error }),
     agentCalls: () => context.availableAgentCalls,
-    hunter: hunt,
+    hunter: live === undefined ? hunt : liveHunter(hunt, live),
     hunting: controls.hunting ?? onOff(args.hunt),
     watching: controls.watching,
     lookNow: controls.lookNow,
@@ -158,13 +177,14 @@ function recordLoopEnd(
 }
 
 async function startRun(
-  config: Config,
+  live: LiveConfig,
   repo: Repo,
   recorder: Recorder,
   controls: RunControls,
 ): Promise<Context> {
-  const claimCli = (): Cli => controls.claimCli?.() ?? config.cli;
-  const huntSeverity = (): HuntSeverity => controls.huntSeverity?.() ?? config.huntSeverity;
+  const config = live.current();
+  const claimCli = (): Cli => controls.claimCli?.() ?? live.current().cli;
+  const huntSeverity = (): HuntSeverity => controls.huntSeverity?.() ?? live.current().huntSeverity;
   const base = await defaultBranch(repo);
   recorder.event('run.start', {
     version: await packageVersion(),
@@ -181,7 +201,9 @@ async function startRun(
   }
   return {
     repo,
-    config,
+    get config() {
+      return live.current();
+    },
     claimCli,
     huntSeverity,
     base,

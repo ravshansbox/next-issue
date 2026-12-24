@@ -496,11 +496,11 @@ test('a user who runs get or set without .next-issue/config.json sees an error t
   expect(await exists(join(root, '.next-issue/config.json'))).toBe(false);
 });
 
-test('a user who runs set while a run is going sees the file changed and that the change applies from the next run', async (t) => {
+test('a user who runs set while a run is going sees the file changed, that the change applies during the run and that remote applies from the next run', async (t) => {
   const root = await repository();
   await watchingRun(t, root);
   const { stdout } = await configCommand(root, ['set', 'concurrency', '2']);
-  expect(stdout).toBe('a run is going: the change applies from the next run\n');
+  expect(stdout).toMatch(/^a run is going: .*remote.*next run.*\n$/);
   expect(((await configText(root)) as { concurrency: number }).concurrency).toBe(2);
 });
 

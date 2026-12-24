@@ -97,7 +97,10 @@ async function main(): Promise<number> {
   if (args.command === 'set') {
     await setConfigValue(root, args.key!, args.change!);
     if (await runGoing(root)) {
-      await write(process.stdout, 'a run is going: the change applies from the next run\n');
+      await write(
+        process.stdout,
+        'a run is going: the change applies during the run, except remote and keepRunDays, which apply from the next run\n',
+      );
     }
     return 0;
   }
