@@ -16,7 +16,7 @@ flowchart TD
     implement --> review{Reviewer finds an open finding?}
     review -- yes --> fixReview[Fixer deals with the findings]
     fixReview --> review
-    review -- no --> land[Rebase onto the base branch and push there]
+    review -- no --> land[Merge the base branch in, squash and push to it]
     land --> checks{Checks on the base branch pass?}
     checks -- no --> fixCi[Fixer repairs the build]
     fixCi --> land
@@ -78,7 +78,7 @@ It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `te
 | `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                                 |
 | `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                                 |
 | `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                               |
-| `models`                | `null` per role | The model ID per agent role, for the CLI that runs                                                   |
+| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level                                    |
 | `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                              |
 | `remote`                | `origin`        | The git remote for the repository and the branches                                                   |
 | `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                                      |
@@ -100,6 +100,8 @@ It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `te
 | `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |
 | `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
 | `context`                                     | Print the repository, host, remote, main worktree root and effective labels as JSON            |
+| `create-issue`                                | Create issues from a JSON plan on standard input, then start a run; for the skill              |
+| `hand-over`                                   | List, read and answer hand-overs from JSON on standard input; for the skill                    |
 | `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
 | `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
 | `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win |

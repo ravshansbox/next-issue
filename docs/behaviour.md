@@ -16,7 +16,7 @@ The harness takes the open issues one by one, oldest first, and for each one:
 
 When a budget runs out or the work cannot go on, the harness pushes a revert of any change it landed on the base branch, the issue goes to a person, and the harness takes the next one. The run ends instead when the checks on the base branch fail for a reason the change did not cause. It does not revert when it cannot tell whether a change is on the base branch or whether its checks pass. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
 
-When the harness cannot post the comment of a review or of a disputed or settled finding, it logs `comment.fail`, does not post it again and carries on.
+When the harness cannot post the comment of a commit, a review or a disputed or settled finding, it logs `comment.fail`, does not post it again and carries on.
 
 When an agent commits or otherwise moves HEAD, the harness pushes nothing, keeps the worktree as it is and hands the issue over. It does the same when the agent then fails, and the hand-over also gives that failure. An account error still ends or pauses the run instead.
 
@@ -134,11 +134,11 @@ The run also ends this way when the CLI of an agent that works on an issue exits
 
 ### Watch for new issues
 
-Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`.
+Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`. `watch off` also turns hunting off.
 
 ### Hunt for bugs
 
-Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`. While fewer than `huntCap` issues are ready, a hunter agent looks for bugs and files them as ready issues with the `source:hunt` label. A run claims them with no check by a person.
+Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which also turns watching on. While fewer than `huntCap` issues are ready, a hunter agent looks for bugs and files them as ready issues with the `source:hunt` label. A run claims them with no check by a person.
 
 `huntSeverity` or `--hunt-severity` sets the lowest severity that it files. To give the hunter your own instructions, write `.next-issue/hunt.md`.
 
@@ -186,7 +186,7 @@ Some failures leave a commit on the base branch whose checks nobody has seen pas
 
 ## Clean up
 
-`npx -y next-issue@latest clean` lists what closed issues left behind, such as worktrees, branches and labels, and asks before it deletes them. This can delete commits that never landed. It keeps a worktree or branch that changed after it was listed.
+`npx -y next-issue@latest clean` lists what closed issues left behind, such as worktrees, branches and labels, and asks before it deletes them. This can delete commits that never landed. It keeps a worktree with uncommitted changes, and a worktree or branch that changed after it was listed.
 
 `npx -y next-issue@latest uninstall` removes the repository setup once no run is going. It asks before it deletes the config, and keeps run history, worktrees and edited skills.
 

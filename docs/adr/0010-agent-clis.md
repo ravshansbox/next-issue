@@ -22,7 +22,7 @@ Claude Code only was the first design. Users want to run the agents with the age
 
 ## Decision
 
-Option B. The worker runs its agents with the installed CLI chosen by `cli` in the config (`pi` by default) or for one run by `start`, in its headless JSON mode. One `models` block applies to whichever CLI runs. Every agent runs with the same tools and sandbox for every CLI; the reviewer relies on its prompt to change nothing and on the harness discard after the review. [Behaviour](../behaviour.md#requirements) lists the supported CLIs.
+Option B. The worker runs its agents with the installed CLI chosen by `cli` in the config (`pi` by default) or for one run by `start`, in its headless JSON mode. A setting in the `models` block can name another CLI for its agent role. Every agent runs with the same tools and sandbox for every CLI; the reviewer relies on its prompt to change nothing and on the harness discard after the review. [Behaviour](../behaviour.md#requirements) lists the supported CLIs.
 
 ## Consequences
 
