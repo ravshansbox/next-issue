@@ -5,6 +5,7 @@ import { message } from './errors.mts';
 import {
   excludePath,
   git,
+  indexedSubmodules,
   revision,
   succeeds,
   untrackedNestedRepositoryExclusions,
@@ -67,7 +68,7 @@ export async function commitEverything(
   await format?.();
   const excluded = await untrackedNestedRepositoryExclusions(cwd);
   if (staging === 'parentFiles') {
-    excluded.push(...(await indexedSubmoduleExclusions(cwd)));
+    excluded.push(...(await indexedSubmodules(cwd)).map(excludePath));
   }
   await git(cwd, ['add', '-A', '--', ...excluded]);
   if (staging === 'all') {
@@ -86,7 +87,7 @@ export async function commitEverything(
 export async function stageParentFiles(cwd: string): Promise<void> {
   const excluded = [
     ...(await untrackedNestedRepositoryExclusions(cwd)),
-    ...(await indexedSubmoduleExclusions(cwd)),
+    ...(await indexedSubmodules(cwd)).map(excludePath),
   ];
   await git(cwd, ['add', '-A', '--', ...excluded]);
 }
@@ -128,17 +129,6 @@ async function stageSubmoduleUpdates(cwd: string): Promise<void> {
       ...unstagedPaths.map((path) => `:(literal,top)${path}`),
     ]);
   }
-}
-
-async function indexedSubmoduleExclusions(cwd: string): Promise<string[]> {
-  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
-  return entries.split('\0').flatMap((entry) => {
-    const separator = entry.indexOf('\t');
-    if (separator === -1 || !/^160000 [0-9a-f]+ 0$/.test(entry.slice(0, separator))) {
-      return [];
-    }
-    return [excludePath(entry.slice(separator + 1))];
-  });
 }
 
 export async function commitStaged(

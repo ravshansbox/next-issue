@@ -2,13 +2,18 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { PORTS } from '../src/worker/ports.mts';
-import { clones, commit, git } from './clones.mts';
+import { clones, commit, commitNestedRepository, git } from './clones.mts';
 import { harness } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
 import { writeFile as writeText } from 'node:fs/promises';
 
-async function repositoryWithSubmodule() {
+const BASES = [
+  { base: 'a submodule', strayGitlink: false },
+  { base: 'a submodule and a nested repository without a .gitmodules entry', strayGitlink: true },
+];
+
+async function repositoryWithSubmodule({ strayGitlink = false } = {}) {
   const dependency = await tempDir();
   await git(dependency, 'init', '-q', '-b', 'main');
   await commit(dependency, 'source.txt');
@@ -25,6 +30,9 @@ async function repositoryWithSubmodule() {
     'vendor',
   );
   await git(repo.root, 'commit', '-qm', 'Add dependency');
+  if (strayGitlink) {
+    await commitNestedRepository(repo.root);
+  }
   await git(repo.root, 'push', '-q', 'origin', 'main');
   return { repo, other };
 }
@@ -114,91 +122,97 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
   expect(!names.includes('implementer.txt')).toBeTruthy();
 });
 
-test('a worker discards tracked submodule edits between local checks and hands over when the next check fails', async (t) => {
-  const { repo, other } = await repositoryWithSubmodule();
-  const marker = join(await tempDir(), 'after-merge');
-  const target = await harness(t, {
-    root: repo.root,
-    config: {
-      maxCiFixes: 0,
-      commands: {
-        setup: 'git -c protocol.file.allow=always submodule update --init',
-        format: 'true',
-        typecheck: 'echo updated > vendor/source.txt',
-        lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
-        test: 'true',
+test.for(BASES)(
+  'a worker whose base holds $base discards tracked submodule edits between local checks and hands over when the next check fails',
+  async ({ strayGitlink }, t) => {
+    const { repo, other } = await repositoryWithSubmodule({ strayGitlink });
+    const marker = join(await tempDir(), 'after-merge');
+    const target = await harness(t, {
+      root: repo.root,
+      config: {
+        maxCiFixes: 0,
+        commands: {
+          setup: 'git -c protocol.file.allow=always submodule update --init vendor',
+          format: 'true',
+          typecheck: 'echo updated > vendor/source.txt',
+          lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+          test: 'true',
+        },
       },
-    },
-  });
-  useGit(target, async () => undefined);
-  let setups = 0;
-  Object.assign(target.context.ports, {
-    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
-      const result = await PORTS.runSetup(command, cwd, timeoutMs);
-      setups += 1;
-      if (setups > 1) {
-        await writeText(marker, '');
-      }
-      return result;
-    },
-    runCheck: PORTS.runCheck,
-  });
-
-  const report = await target.run();
-  expect(
-    !(await landedNames(other)).includes('implementer.txt'),
-    `Worker incorrectly pushed the change and reported ${report.outcome}`,
-  ).toBeTruthy();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason ?? '').toMatch(
-    /^local checks failed: .*grep -qx updated vendor\/source\.txt$/,
-  );
-});
-
-test('a worker discards the reviewer’s tracked submodule edits and hands over when the local check fails', async (t) => {
-  const { repo, other } = await repositoryWithSubmodule();
-  const marker = join(await tempDir(), 'after-merge');
-  const target = await harness(t, {
-    root: repo.root,
-    config: {
-      maxCiFixes: 0,
-      commands: {
-        setup: 'git -c protocol.file.allow=always submodule update --init',
-        format: 'true',
-        typecheck: 'true',
-        lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
-        test: 'true',
+    });
+    useGit(target, async () => undefined);
+    let setups = 0;
+    Object.assign(target.context.ports, {
+      runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+        const result = await PORTS.runSetup(command, cwd, timeoutMs);
+        setups += 1;
+        if (setups > 1) {
+          await writeText(marker, '');
+        }
+        return result;
       },
-    },
-  });
-  useGit(target, async () => undefined);
-  const { ports } = target.context;
-  const runAgent = ports.runAgent;
-  let setups = 0;
-  Object.assign(ports, {
-    runSetup: async (command: string, cwd: string, timeoutMs: number) => {
-      const result = await PORTS.runSetup(command, cwd, timeoutMs);
-      setups += 1;
-      if (setups > 1) {
-        await writeText(marker, '');
-      }
-      return result;
-    },
-    runCheck: PORTS.runCheck,
-    runAgent: async (...args: Parameters<typeof runAgent>) => {
-      const [, request] = args;
-      if (request.name === 'reviewer') {
-        await writeFile(join(request.cwd, 'vendor', 'source.txt'), 'updated\n');
-      }
-      return runAgent(...args);
-    },
-  });
+      runCheck: PORTS.runCheck,
+    });
 
-  const report = await target.run();
-  expect(
-    !(await landedNames(other)).includes('implementer.txt'),
-    `Worker incorrectly pushed the change and reported ${report.outcome}`,
-  ).toBeTruthy();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason ?? '').toMatch(/^local checks failed:/);
-});
+    const report = await target.run();
+    expect(
+      !(await landedNames(other)).includes('implementer.txt'),
+      `Worker incorrectly pushed the change and reported ${report.outcome}`,
+    ).toBeTruthy();
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason ?? '').toMatch(
+      /^local checks failed: .*grep -qx updated vendor\/source\.txt$/,
+    );
+  },
+);
+
+test.for(BASES)(
+  'a worker whose base holds $base discards the reviewer’s tracked submodule edits and hands over when the local check fails',
+  async ({ strayGitlink }, t) => {
+    const { repo, other } = await repositoryWithSubmodule({ strayGitlink });
+    const marker = join(await tempDir(), 'after-merge');
+    const target = await harness(t, {
+      root: repo.root,
+      config: {
+        maxCiFixes: 0,
+        commands: {
+          setup: 'git -c protocol.file.allow=always submodule update --init vendor',
+          format: 'true',
+          typecheck: 'true',
+          lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
+          test: 'true',
+        },
+      },
+    });
+    useGit(target, async () => undefined);
+    const { ports } = target.context;
+    const runAgent = ports.runAgent;
+    let setups = 0;
+    Object.assign(ports, {
+      runSetup: async (command: string, cwd: string, timeoutMs: number) => {
+        const result = await PORTS.runSetup(command, cwd, timeoutMs);
+        setups += 1;
+        if (setups > 1) {
+          await writeText(marker, '');
+        }
+        return result;
+      },
+      runCheck: PORTS.runCheck,
+      runAgent: async (...args: Parameters<typeof runAgent>) => {
+        const [, request] = args;
+        if (request.name === 'reviewer') {
+          await writeFile(join(request.cwd, 'vendor', 'source.txt'), 'updated\n');
+        }
+        return runAgent(...args);
+      },
+    });
+
+    const report = await target.run();
+    expect(
+      !(await landedNames(other)).includes('implementer.txt'),
+      `Worker incorrectly pushed the change and reported ${report.outcome}`,
+    ).toBeTruthy();
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason ?? '').toMatch(/^local checks failed:/);
+  },
+);

@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { must } from '../src/shared/exec.mts';
 import type { Repo } from '../src/shared/git.mts';
@@ -13,6 +13,15 @@ export async function commit(cwd: string, name: string): Promise<string> {
   await git(cwd, 'add', name);
   await git(cwd, 'commit', '-q', '-m', name);
   return git(cwd, 'rev-parse', 'HEAD');
+}
+
+export async function commitNestedRepository(cwd: string): Promise<void> {
+  const nested = join(cwd, 'nested');
+  await mkdir(nested);
+  await git(nested, 'init', '-q');
+  await git(nested, 'commit', '-q', '--allow-empty', '-m', 'nested');
+  await git(cwd, 'add', 'nested');
+  await git(cwd, 'commit', '-qm', 'add nested repository');
 }
 
 export async function clones(): Promise<{ repo: Repo; other: string }> {

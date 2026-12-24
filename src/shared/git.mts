@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { cp, lstat, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,15 +155,30 @@ export async function discardChanges(
     await resetHard(cwd, target);
   }
   if (options?.discardSubmoduleEdits) {
-    await git(cwd, [
-      'submodule',
-      'foreach',
-      '--quiet',
-      '--recursive',
-      'git reset --hard --no-recurse-submodules HEAD',
-    ]);
+    await resetCheckedOutSubmodules(cwd);
   }
   return reset;
+}
+
+export async function indexedSubmodules(cwd: string): Promise<string[]> {
+  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
+  return entries.split('\0').flatMap((entry) => {
+    const separator = entry.indexOf('\t');
+    if (separator === -1 || !/^160000 [0-9a-f]+ 0$/.test(entry.slice(0, separator))) {
+      return [];
+    }
+    return [entry.slice(separator + 1)];
+  });
+}
+
+async function resetCheckedOutSubmodules(cwd: string): Promise<void> {
+  for (const path of await indexedSubmodules(cwd)) {
+    const submodule = join(cwd, path);
+    if (existsSync(join(submodule, '.git'))) {
+      await git(submodule, ['reset', '--hard', '--no-recurse-submodules', 'HEAD']);
+      await resetCheckedOutSubmodules(submodule);
+    }
+  }
 }
 
 export function excludePath(path: string): string {
