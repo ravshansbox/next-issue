@@ -14,7 +14,14 @@ import {
 } from './git.mts';
 import { outputBlock } from './text.mts';
 
-export class HookError extends Error {}
+export class HookError extends Error {
+  readonly hook: string | undefined;
+
+  constructor(failure: string, hook?: string) {
+    super(failure);
+    this.hook = hook;
+  }
+}
 
 export class FormatError extends HookError {
   readonly failure: string;
@@ -164,6 +171,6 @@ async function runHook(cwd: string, name: string, ...args: string[]): Promise<vo
   try {
     await git(cwd, ['hook', 'run', '--ignore-missing', name, '--', ...args]);
   } catch (error) {
-    throw new HookError(message(error));
+    throw new HookError(message(error), name);
   }
 }

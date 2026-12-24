@@ -1,5 +1,6 @@
 import { expect, test, vi, type TestContext } from 'vitest';
 import { stopChildren } from '../src/shared/children.mts';
+import { HookError } from '../src/shared/git-commit.mts';
 import type { IssueState } from '../src/shared/state.mts';
 import { APPROVE, changes, type Harness, harness, ISSUE, roles } from './harness.mts';
 
@@ -18,7 +19,10 @@ test('a fixer repairing the implementer’s commit gets the hook output and comm
 
 test('a fixer repairing a prepare-commit-msg failure gets the hook output and supplies the new subject', async (t) => {
   const target = await harness(t, {
-    commits: ['prepare-commit-msg: add a scope to the subject', true],
+    commits: [
+      new HookError('prepare-commit-msg: add a scope to the subject', 'prepare-commit-msg'),
+      true,
+    ],
     implementerText: ['commit: Bad subject'],
     fixerText: 'commit: fix: count the issues',
   });
@@ -31,7 +35,7 @@ test('a fixer repairing a prepare-commit-msg failure gets the hook output and su
 
 test('a fixer repairing a rejected commit subject supplies the subject for the next commit', async (t) => {
   const target = await harness(t, {
-    commits: ['commitlint: subject may not be empty', true],
+    commits: [new HookError('commitlint: subject may not be empty', 'commit-msg'), true],
     implementerText: ['commit: Bad subject'],
     fixerText: 'commit: fix: count the issues',
   });
@@ -56,7 +60,7 @@ test('a fixer who names no subject in a hook fix sees the next commit keep the e
 test('a fixer whose subject a commit-msg hook rejects commits again with the subject from the fix', async (t) => {
   const target = await harness(t, {
     verdicts: [changes('Rename it.'), APPROVE],
-    commits: [true, 'commitlint: subject may not be empty', true],
+    commits: [true, new HookError('commitlint: subject may not be empty', 'commit-msg'), true],
     fixerText: ['commit: Bad subject', 'commit: fix: rename the counter'],
   });
   const report = await target.run();

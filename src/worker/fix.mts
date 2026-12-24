@@ -49,6 +49,8 @@ type CommitOptions = {
 
 const SUMMARY_CHARS = 300;
 
+const MESSAGE_HOOKS = new Set(['prepare-commit-msg', 'commit-msg']);
+
 const FIX_OUTCOMES: Record<FixKind, string> = {
   review: 'fixed review',
   checks: 'fixed checks',
@@ -309,7 +311,7 @@ async function hookFix(
     ),
   );
   return {
-    subject: parseCommitSubject(fix.text, subject),
+    subject: MESSAGE_HOOKS.has(error.hook ?? '') ? parseCommitSubject(fix.text, subject) : subject,
     reply: fix.text,
     outcome: error instanceof FormatError ? 'fixed format' : 'fixed commit hook',
     changed: (await context.ports.worktreeTree(job.worktree)) !== before,
