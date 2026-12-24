@@ -21,9 +21,12 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     return undefined;
   }
   if (state.qaReply !== undefined) {
-    return parseNoTests(state.qaReply) === undefined && state.qaRed !== true
-      ? requireRed(job)
-      : undefined;
+    if (parseNoTests(state.qaReply) !== undefined || state.qaRed === true) {
+      return undefined;
+    }
+    if (reply.length === 0 || context.config.commands.testChanged === undefined) {
+      return requireRed(job);
+    }
   }
   const before = await ports.revision(worktree);
   const result = await log.step('qa', {}, () =>

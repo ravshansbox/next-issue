@@ -157,6 +157,8 @@ To retry it, do one of these:
 
 The next run carries on from where the issue stopped, with fresh budgets. Only the machine that claimed the issue can retry it.
 
+With `testChanged` set, a comment that answers a hand-over made before the harness saw the QA tests fail, such as when they passed or timed out, runs the QA agent again with that answer. Taking the label off without a comment only runs the tests again.
+
 To give an issue up, add `status:blocked` or close it.
 
 > **Warning:** closing an issue deletes unpushed commits and uncommitted edits in the worker's worktree and branches.
