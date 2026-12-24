@@ -459,3 +459,16 @@ test('a user whose conflict fixer fails briefly gets it run again on the same un
     'left-over.txt',
   );
 });
+
+test('a user whose conflict fixer moves code into a new file gets the new file landed on the base branch', async (t) => {
+  const { target, base } = await realMerge(t, async (worktree) => {
+    await writeFile(join(worktree, 'a.txt'), 'see shared.txt\n');
+    await writeFile(join(worktree, 'shared.txt'), 'branch and base\n');
+  });
+  const report = await target.run();
+  expect(report.reason).toBe(undefined);
+  expect(report.outcome).toBe('done');
+  const landed = await remoteMain(base);
+  expect(await git(base, 'show', `${landed}:a.txt`)).toBe('see shared.txt');
+  expect(await git(base, 'show', `${landed}:shared.txt`)).toBe('branch and base');
+});

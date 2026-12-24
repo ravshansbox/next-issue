@@ -83,8 +83,12 @@ export async function commitEverything(
   return true;
 }
 
-export async function stageTrackedFiles(cwd: string): Promise<void> {
-  await git(cwd, ['add', '-u', '--', ...(await indexedSubmoduleExclusions(cwd))]);
+export async function stageParentFiles(cwd: string): Promise<void> {
+  const excluded = [
+    ...(await untrackedNestedRepositoryExclusions(cwd)),
+    ...(await indexedSubmoduleExclusions(cwd)),
+  ];
+  await git(cwd, ['add', '-A', '--', ...excluded]);
 }
 
 async function stageSubmoduleUpdates(cwd: string): Promise<void> {

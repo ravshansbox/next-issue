@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { failedWith, run, succeeded } from '../shared/exec.mts';
 import { readTextOrEmpty } from '../shared/files.mts';
-import { commitStaged, stageTrackedFiles } from '../shared/git-commit.mts';
+import { commitStaged, stageParentFiles } from '../shared/git-commit.mts';
 import {
   currentBranch,
   fetchBase,
@@ -168,7 +168,7 @@ export async function commitMerge(cwd: string, merge: Merge, message: string): P
     return false;
   }
   if (merge.files.length > 0) {
-    await stageTrackedFiles(cwd);
+    await stageParentFiles(cwd);
   }
   await commitStaged(cwd, message, { hooks: false });
   return true;
