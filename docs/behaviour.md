@@ -161,6 +161,10 @@ To retry it, do one of these:
 
 The next run carries on from where the issue stopped, with fresh budgets. Only the machine that claimed the issue can retry it.
 
+Uncommitted changes in the kept worktree, yours included, carry on with the issue while no commit of the issue is, or may be, on the base branch. Once the implementer has finished, the harness commits them to the issue branch without git hooks before the `setup` command, and the reviewer judges them as part of the change. Edits left by an interrupted reviewer or landing are discarded.
+
+> **Warning:** when a commit of the issue is, or may be, on the base branch, a retry deletes the uncommitted changes in the kept worktree. Copy them elsewhere first.
+
 With `testChanged` set, a comment that answers a hand-over made before the harness saw the QA tests fail, such as when they passed or timed out, runs the QA agent again with that answer. Taking the label off without a comment only runs the tests again.
 
 To give an issue up, add `status:blocked` or close it.

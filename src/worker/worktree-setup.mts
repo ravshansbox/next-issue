@@ -9,6 +9,7 @@ import { keepTail } from '../shared/text.mts';
 import { heldOnBase, unsettledNote } from './unsettled.mts';
 
 export async function setUp(job: Run): Promise<Round> {
+  await commitKeptEdits(job);
   const current = await job.context.ports.revision(job.worktree);
   const saved = setupStart(job, current);
   const edits =
@@ -23,6 +24,14 @@ export async function setUp(job: Run): Promise<Round> {
   }
   countFailedSetup(job);
   return failSetup(job, setup, saved, unsettledBase(job), '', edits);
+}
+
+async function commitKeptEdits(job: Run): Promise<void> {
+  const { context, state, worktree } = job;
+  if (!job.handedOver || state.phase === 'claimed' || heldOnBase(state, context.base) !== '') {
+    return;
+  }
+  await context.ports.commitAll(worktree, 'chore: edits left in the worktree', { hooks: false });
 }
 
 function countFailedSetup(job: Run): void {
