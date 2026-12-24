@@ -55,6 +55,56 @@ test('a user who hunts with no .next-issue/hunt.md sees the hunter told to file 
   expect(prompt).toMatch(/propose to remove or simplify that code instead of adding another guard/);
 });
 
+function assertToldToAssessSeverity(prompt: string): void {
+  expect(prompt).toMatch(
+    /Before you apply the threshold, assess the likely exposure, the user impact and the available workarounds\./,
+  );
+  expect(prompt).toMatch(
+    /A rare configuration or a cosmetic wrong result alone does not make a finding high\./,
+  );
+  expect(prompt).toMatch(/Losing work in normal use is high\./);
+  expect(prompt).toMatch(
+    /Skip a finding below the threshold\. Do not raise its severity to file it\./,
+  );
+}
+
+test('a user who hunts with no .next-issue/hunt.md sees the hunter told to back each finding with a supported workflow and a violated expectation, and to check related paths before filing separate reports', async (t) => {
+  const target = await harness(t);
+  await hunt(target.context, 1);
+  const prompt = target.prompts[0]!.prompt;
+  expect(prompt).toMatch(
+    /Explain why a supported workflow would encounter the failure and what established expectation it violates\./,
+  );
+  expect(prompt).toMatch(/Skip a proposed enhancement that has no such evidence\./);
+  expect(prompt).toMatch(
+    /Before you file separate reports for symptoms, check related paths for the same cause\./,
+  );
+  assertToldToReproduce(prompt);
+  expect(prompt).toMatch(
+    /Before you file an issue, search the open and closed issues for a duplicate/,
+  );
+});
+
+test('a user who hunts with no .next-issue/hunt.md sees the hunter told to assess exposure, impact and workarounds and to skip findings below the threshold', async (t) => {
+  const target = await harness(t);
+  await hunt(target.context, 1);
+  assertToldToAssessSeverity(target.prompts[0]!.prompt);
+});
+
+test('a user who hunts with .next-issue/hunt.md sees the hunter still told to assess exposure, impact and workarounds and to skip findings below the threshold', async (t) => {
+  const target = await harness(t);
+  await mkdir(join(target.context.repo.root, '.next-issue'), { recursive: true });
+  await writeFile(
+    join(target.context.repo.root, '.next-issue', 'hunt.md'),
+    'Look only at the parser.\n',
+  );
+  await hunt(target.context, 1);
+  const prompt = target.prompts[0]!.prompt;
+  expect(prompt).toMatch(/## Instructions\nLook only at the parser\./);
+  assertToldToAssessSeverity(prompt);
+  expect(prompt).toMatch(/File only high and medium findings, not low ones\./);
+});
+
 test('a user who hunts with no huntSeverity sees the hunter told to start each issue with a Severity line and file medium and high findings, not low ones', async (t) => {
   const target = await harness(t);
   await hunt(target.context, 1);
