@@ -1,4 +1,5 @@
 import { parseCommitSubject, parseDone, parseQuestions } from './agent-reply.mts';
+import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { commitWork } from './fix.mts';
 import { escalateAndFinish, finishDone } from './handover.mts';
@@ -6,6 +7,7 @@ import { numbered, withOpenQuestions } from './issue-format.mts';
 import {
   fallbackTitle,
   type Finished,
+  holdFiles,
   ROUND_CONTINUE,
   type Round,
   type Run,
@@ -22,6 +24,7 @@ import { blockingFindings, formatFindings, parseVerdict } from './verdict.mts';
 export async function implement(job: Run): Promise<Round> {
   const { context, issue, log, state, worktree, comments, reply } = job;
   const before = await context.ports.revision(worktree);
+  const undoAgent = await holdFiles(job, before);
   const result = await log.step('implement', {}, () =>
     runRole(
       job,
@@ -41,7 +44,7 @@ export async function implement(job: Run): Promise<Round> {
   delete state.unpostedQuestions;
   const questions = parseQuestions(result.text);
   if (questions.length > 0) {
-    return askQuestions(job, before, questions);
+    return askQuestions(job, undoAgent, questions);
   }
   const subject = parseCommitSubject(result.text, fallbackTitle(issue));
   const note = { agent: 'Implementer', outcome: 'committed', reply: result.text };
@@ -56,9 +59,14 @@ export async function implement(job: Run): Promise<Round> {
   return ROUND_CONTINUE;
 }
 
-async function askQuestions(job: Run, before: string, questions: string[]): Promise<Round> {
-  const { context, log, state, worktree, branch } = job;
-  await context.ports.discardChanges(worktree, before, branch);
+async function askQuestions(
+  job: Run,
+  undoAgent: () => Promise<void>,
+  questions: string[],
+): Promise<Round> {
+  const { log, state } = job;
+  await evenWhenStopped(undoAgent);
+  refuseWhenStopped();
   try {
     await addQuestions(job, questions);
   } catch (error) {

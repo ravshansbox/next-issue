@@ -92,7 +92,7 @@ export class AgentChangedHead extends Error {
 
 const AGENT_RETRY_WAIT_MS = 5_000;
 
-async function holdFiles(job: Run, head: string): Promise<() => Promise<void>> {
+export async function holdFiles(job: Run, head: string): Promise<() => Promise<void>> {
   const { context, worktree, branch } = job;
   const { ports } = context;
   const restoreMerge = await ports.holdMerge(worktree);

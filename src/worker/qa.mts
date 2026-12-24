@@ -6,7 +6,7 @@ import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
 import { commitWork, escalateCheckFix, fixRound } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
-import { type Finished, type Run, runRole, titleSubject } from './job.mts';
+import { type Finished, holdFiles, type Run, runRole, titleSubject } from './job.mts';
 import { qaPrompt } from './prompts.mts';
 import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { outputBlock } from '../shared/text.mts';
@@ -15,7 +15,7 @@ import { writeState } from '../shared/state.mts';
 type TestRun = CheckResult & { command: string };
 
 export async function prepareQa(job: Run): Promise<Finished | undefined> {
-  const { context, issue, log, state, worktree, branch, comments, reply } = job;
+  const { context, issue, log, state, worktree, comments, reply } = job;
   const { repo, ports } = context;
   if (hasLabel(issue.labels, NO_FAILING_TEST_LABEL)) {
     return undefined;
@@ -29,11 +29,13 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     }
   }
   const before = await ports.revision(worktree);
+  const undoAgent = await holdFiles(job, before);
   const result = await log.step('qa', {}, () =>
     runRole(job, 'qa', qaPrompt(issue, comments, reply, context.config.commands.testChanged)),
   );
   if (parseNoTests(result.text) !== undefined) {
-    await ports.discardChanges(worktree, before, branch);
+    await evenWhenStopped(undoAgent);
+    refuseWhenStopped();
     state.qaReply = result.text;
     await writeState(repo, state);
     return undefined;
