@@ -208,6 +208,7 @@ const CODEX_TOOL_FAILURES: ReadonlySet<string> = new Set(['failed', 'declined'])
 
 type Engine = {
   command: string;
+  env?: Record<string, string>;
   arguments: (request: AgentRequest, thinking?: string) => string[];
   thinkingLevels: string[];
   observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
@@ -216,6 +217,7 @@ type Engine = {
 const ENGINES: Record<Cli, Engine> = {
   claude: {
     command: 'claude',
+    env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
     arguments: claudeArguments,
     thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
     observe: (log, session, message, cwd) => observe(log, session, message as StreamMessage, cwd),
@@ -295,7 +297,7 @@ async function runAgentInScope(
       child = spawn(engine.command, engine.arguments(request, thinking), {
         cwd: request.cwd,
         env: worktreeEnv(
-          { ...process.env, ...request.runtime?.env, GIT_OPTIONAL_LOCKS: '0' },
+          { ...process.env, ...request.runtime?.env, ...engine.env, GIT_OPTIONAL_LOCKS: '0' },
           request.cwd,
         ),
         detached: true,

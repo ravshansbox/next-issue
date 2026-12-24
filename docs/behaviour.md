@@ -95,6 +95,7 @@ Format your base branch once before you start, or the first issue may change unr
 ### Agents
 
 - The `cli` field, or `start --cli`, picks the agent CLI.
+- Claude Code agents run without background tasks, so a command cannot outlast the final reply through the `run_in_background` option of the Bash tool.
 - `models` sets a model per role: `default`, `qa`, `implementer`, `reviewer`, `fixer` and `hunter`. A role with no setting uses `default`.
 - A setting is `<model>`, `<model>:<thinking>` or `<cli>:<model>:<thinking>`.
 - Amazon Bedrock model IDs and ARNs work with `claude`, with or without `:<thinking>`. When `cli` is not `claude`, add the `claude:` prefix; an ID with no `:` of its own then also needs `:<thinking>`. A model counts as one when it starts with `arn:`, `anthropic.` or a region part and `anthropic.`, such as `us.anthropic.`.
