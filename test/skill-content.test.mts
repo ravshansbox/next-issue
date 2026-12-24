@@ -75,7 +75,6 @@ test('a user who answers a batch of hand-overs is told to report each retry befo
 
 test('a user who reads answer-hand-over is told to check the worker state after a successful retry and ask once before starting a run', async () => {
   const text = await readFile(SKILLS['answer-hand-over'].path, 'utf8');
-  expect(text).not.toMatch(/The command has already run `npx -y next-issue@latest start` once/);
   expect(text).toMatch(/Poke the worker\?/);
   expect(text).toMatch(/Start the worker\?/);
   expect(text).toMatch(

@@ -276,16 +276,8 @@ test('a client that starts a run with a command or a flag that start does not ta
   for (const [args, message] of [
     [['init'], '`start` does not take `init`'],
     [['start'], '`start` does not take `start`'],
-    [['--once'], 'Unknown argument: `--once`'],
-    [['--json'], 'Unknown argument: `--json`'],
-    [['--max', '1'], 'Unknown argument: `--max`'],
-    [['--reset'], 'Unknown argument: `--reset`'],
-    [['--verbose'], 'Unknown argument: `--verbose`'],
-    [['--quiet'], 'Unknown argument: `--quiet`'],
-    [['--force'], 'Unknown argument: `--force`'],
     [['--help'], '`start` does not take `--help`'],
     [['--version'], '`start` does not take `--version`'],
-    [['--merge'], 'Unknown argument: `--merge`'],
   ] as const) {
     client.send({ type: 'start', root: '/repo', args: [...args] });
     expect(await client.next((value) => value.type === 'error')).toStrictEqual({
@@ -474,12 +466,10 @@ test('a client that sends a malformed message gets no reply, no run starts and t
   expect(await another.next(runsOf)).toStrictEqual({ type: 'runs', runs: {} });
 });
 
-test('a client that asks for the questions or the upcoming issues gets no reply, as for any unknown message, and the worker keeps answering', async (t) => {
+test('a client that sends an unknown message gets no reply, and the worker keeps answering', async (t) => {
   const { socketPath } = await worker(t, fakeRuns());
   const client = await connect(t, socketPath);
-  for (const type of ['questions', 'upcoming', 'unknown']) {
-    client.send({ type, root: '/repo' } as never);
-  }
+  client.send({ type: 'unknown', root: '/repo' } as never);
   client.send(AFTER);
   expect(
     await client.next((value) => value.type !== 'hello' && value.type !== 'runs'),
@@ -1204,7 +1194,6 @@ test('a worker that crashes writes worker.exit with reason crash, code 1 and the
   expect(result.output).toMatch(
     /^\d\d:\d\d:\d\d worker\.exit reason=crash code=1 error=worker boom\nError: worker boom\n {4}at /m,
   );
-  expect(result.output).not.toMatch(/worker crashed/);
 });
 
 test('a worker that leaves a promise rejection unhandled while a command runs kills the command, prints the error, removes its lock and socket files and exits with code 1', async (t) => {

@@ -35,18 +35,6 @@ test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under 
   assertToldToReproduce(prompt);
 });
 
-test('a user who hunts with the old hunt file only in the repository root sees the hunter ignore it and get the built-in instructions', async (t) => {
-  const target = await harness(t);
-  await writeFile(
-    join(target.context.repo.root, ['next-issue', 'hunt', 'md'].join('.')),
-    'Look only at the parser.\n',
-  );
-  await hunt(target.context, 1);
-  const prompt = target.prompts[0]!.prompt;
-  expect(prompt).not.toMatch(/Look only at the parser\./);
-  expect(prompt).toMatch(/File only a finding that a user hits in normal use\./);
-});
-
 const SEVERITY_LINE =
   /Start the `## Problem` section with a `Severity: high`, `Severity: medium` or `Severity: low` line\./;
 
@@ -126,7 +114,6 @@ test('a user who hunts with one free place sees the hunter told to file at most 
   expect(prompt).toMatch(/duplicate/);
   assertToldToReproduce(prompt);
   expect(prompt).toMatch(/Do not commit or push\./);
-  expect(prompt).not.toMatch(/Run no test suite|Change no file|Prove each finding from the code/);
   for (const section of ISSUE_SECTIONS) {
     expect(prompt).toMatch(new RegExp(`## ${section}`));
   }

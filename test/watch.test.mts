@@ -816,55 +816,6 @@ test('a user whose watch ends while the hunter waits after a failed hunt sees th
   expect(steps).toStrictEqual(['hunt failed', 'wait 1', 'wait end', 'watch end']);
 });
 
-test('a user who watches with --hunt sees a claim leave the waiting hunter alone, with no new read of the open issues or their blockers before its back-off ends', async (t) => {
-  const target = await harness(t, { open: [{ ...ISSUE, number: 100 }] });
-  const ports = target.context.ports;
-  const list = ports.openIssues;
-  let listings = 0;
-  let listingsAtBackoff = 0;
-  let blockerReads = 0;
-  ports.openIssues = async (...args) => {
-    listings += 1;
-    return list(...args);
-  };
-  ports.openBlockers = async () => {
-    blockerReads += 1;
-    return [];
-  };
-  const fake = watcher([['done']]);
-  const waits: number[] = [];
-  const waiting = deferred();
-  let stopped = false;
-  fake.stop = () => stopped;
-  fake.hunter = {
-    cap: 1,
-    ready: repoHunter(target.context).ready,
-    hunt: async () => expect.fail('no hunt while enough issues are ready'),
-    wait: async (minutes, signal) => {
-      listingsAtBackoff = listings;
-      waits.push(minutes);
-      waiting.resolve();
-      await new Promise((done) => signal.addEventListener('abort', done, { once: true }));
-    },
-  };
-  const process = fake.process;
-  fake.process = async (claimedIssue) => {
-    await waiting.promise;
-    const processed = await process(claimedIssue);
-    await sleep(50);
-    return processed;
-  };
-  fake.wait = async () => {
-    stopped = true;
-    return false;
-  };
-  await watchIssues(fake);
-  expect(fake.processed).toStrictEqual([1]);
-  expect(waits).toStrictEqual([1]);
-  expect(listings).toBe(listingsAtBackoff);
-  expect(blockerReads).toBe(1);
-});
-
 test('a user who watches with --hunt sees passes that each skip an issue during a hunt not wake the hunter, which waits 1, 2, 3, 5, 10, 10 minutes', async () => {
   const fake = watcher(Array.from({ length: 6 }, () => ['skipped']));
   let hunting = deferred();

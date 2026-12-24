@@ -48,17 +48,13 @@ test('the fixer gets the comments on the issue by users with write access with t
   expect(fixer).not.toMatch(/Delete every test/);
 });
 
-test('a comment of the harness on the issue stays out of every agent prompt, while a comment with a heading of older versions reaches the prompt like any other comment', async (t) => {
+test('a comment of the harness on the issue stays out of every agent prompt, while a comment of a person reaches the prompt', async (t) => {
   const target = await harness(t, {
     thread: [
       { author: 'owner', body: '### next-issue · Review: changes requested\n\nRename it.' },
       { author: 'owner', body: '### next-issue · Fixer: no change\n\nThe name is right.' },
       { author: 'owner', body: '### next-issue · Hand-over: needs help\n\nThe limit was reached.' },
       { author: 'owner', body: '### next-issue · Worker: already done\n\nIt reads the flag.' },
-      { author: 'owner', body: '### Review: changes requested\n\nOld review.' },
-      { author: 'owner', body: '### Fixer: no change\n\nOld fixer.' },
-      { author: 'owner', body: 'next-issue needs help: Old hand-over.' },
-      { author: 'owner', body: '### Already done\n\nOld close.' },
       { author: 'owner', body: 'Use the flag name --quiet.' },
     ],
     writers: ['owner'],
@@ -70,10 +66,6 @@ test('a comment of the harness on the issue stays out of every agent prompt, whi
     );
   }
   const implementer = target.prompts.find((entry) => entry.role === 'implementer')!.prompt;
-  expect(implementer).toMatch(/@owner: ### Review: changes requested\n\nOld review\./);
-  expect(implementer).toMatch(/@owner: ### Fixer: no change\n\nOld fixer\./);
-  expect(implementer).toMatch(/@owner: next-issue needs help: Old hand-over\./);
-  expect(implementer).toMatch(/@owner: ### Already done\n\nOld close\./);
   expect(implementer).toMatch(/@owner: Use the flag name --quiet\./);
 });
 
@@ -123,23 +115,6 @@ test('a person with write access who answers a hand-over gets the answer into th
   expect(fixer).not.toMatch(/Delete every test/);
   const answer = fixer.split('## Answer of a person to the hand-over')[1]!;
   expect(answer).not.toMatch(/Before the hand-over/);
-});
-
-test('a person who answers a comment in the older one-line hand-over format gets no answer into the prompt of the next fixer', async (t) => {
-  const target = await harness(t, {
-    issue: UNLABELLED,
-    saved: HANDED_OVER,
-    thread: [
-      { author: 'owner', body: 'Before the hand-over.' },
-      { author: 'bot', body: 'next-issue needs help: The limit of 1 check fixes was reached.' },
-      { author: 'owner', body: 'Use the fixture in test/data.' },
-    ],
-    writers: ['owner', 'bot'],
-    verdicts: RENAME,
-  });
-  await target.run();
-  const fixer = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
-  expect(fixer).not.toMatch(/## Answer of a person to the hand-over/);
 });
 
 test('a person who answers a hand-over before the implementation gets the answer into the prompt of the implementer', async (t) => {

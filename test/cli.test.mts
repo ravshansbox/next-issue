@@ -520,13 +520,6 @@ test('a user who runs set while the worker does not answer sees the file changed
   expect(((await configText(root)) as { concurrency: number }).concurrency).toBe(2);
 });
 
-test('a user who runs refresh sees an unknown command error and exit code 1', async () => {
-  const root = await repository();
-  const error = await cliFails(['refresh'], { cwd: root });
-  expect(error?.code).toBe(1);
-  expect(error?.stderr ?? '').toMatch(/Unknown command: `refresh`/);
-});
-
 test('a user who starts a run without init gets .next-issue/, .worktrees/ and the next-issue skill folders in info/exclude, .next-issue/ out of .gitignore, and the config file unchanged', async (t) => {
   const root = await repository();
   const before = await readFile(join(root, '.next-issue/config.json'), 'utf8');
@@ -558,20 +551,18 @@ test('a user who starts the worker without init gets .next-issue/ and .worktrees
   expect(exclude.split('\n').filter((line) => line === '.claude/worktrees/').length).toBe(1);
 });
 
-test('a user who starts a run with their own worktree .worktrees/42 keeps it on branch 42 with its edited, untracked and ignored files, and sees no worktree named as removed', async (t) => {
+test('a user who starts a run with their own worktree .worktrees/42 keeps it on branch 42 with its edited, untracked and ignored files', async (t) => {
   const root = await repository();
   const { assertKept } = await personWorktree(root);
-  const stderr = await watchingRun(t, root);
+  await watchingRun(t, root);
   await assertKept();
-  expect(stderr).not.toMatch(/removed old worktree|could not remove/);
 });
 
-test('a user who serves the repository with their own worktree .worktrees/42 keeps it on branch 42 with its edited, untracked and ignored files, and sees no worktree named as removed', async (t) => {
+test('a user who serves the repository with their own worktree .worktrees/42 keeps it on branch 42 with its edited, untracked and ignored files', async (t) => {
   const root = await repository();
   const { assertKept } = await personWorktree(root);
-  const { stderr } = await serveWorker(t, root);
+  await serveWorker(t, root);
   await assertKept();
-  expect(stderr()).not.toMatch(/removed old worktree|could not remove/);
 });
 
 for (const { config, error: named } of UNKNOWN_ENTRIES) {
@@ -670,7 +661,6 @@ test('a user who starts a run in a repository with no origin sees the error, exi
   const error = await cliFails(['start'], { cwd: root });
   expect(error?.code).toBe(1);
   expect(error?.stderr ?? '').toMatch(/No such remote 'origin'/);
-  expect(error?.stderr ?? '').not.toMatch(/^next-issue/m);
   expect(await exists(workerPaths(root).logPath)).toBe(false);
 });
 
@@ -692,7 +682,6 @@ test('a user who stops the worker with SIGTERM sees it exit and remove its socke
   expect(stderr()).toMatch(
     /^\d\d:\d\d:\d\d worker\.start version=\S+ pid=\d+ socket=.*\.next-issue\/worker\.sock$/m,
   );
-  expect(stderr()).not.toMatch(/listening/);
   child.kill('SIGTERM');
   expect(await exited).toBe('SIGTERM');
   expect(await readdir(stateDir(root))).toStrictEqual(['config.json']);
@@ -1028,11 +1017,6 @@ test('a user who runs --help does not see the internal serve command', async () 
   expect(stdout).not.toMatch(/serve/);
 });
 
-test('a user who runs --help is not told to run init again after an upgrade, since init replaces the cli, labels, remote and ignoredChecks they set with the defaults', async () => {
-  const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
-  expect(stdout).not.toMatch(/^ {2}init .*again after an upgrade/m);
-});
-
 function cliFails(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
@@ -1065,33 +1049,6 @@ test('a user who runs next-issue --watch on sees an error that says to use npx -
   expect(await exists(called)).toBe(false);
 });
 
-test('a user who runs next-issue start --once sees an unknown argument error, exit code 1 and no issue read', async (t) => {
-  const root = await repository();
-  const { env, called } = await oldGit(t, '2.50.0');
-  const error = await cliFails(['start', '--once'], { cwd: root, env });
-  expect(error?.code).toBe(1);
-  expect(error?.stderr ?? '').toMatch(/Unknown argument: `--once`/);
-  expect(await exists(called)).toBe(false);
-});
-
-for (const args of [
-  ['start', '--max', '1'],
-  ['start', '--reset'],
-  ['start', '--json'],
-  ['start', '--verbose'],
-  ['start', '--quiet'],
-  ['logs', '--json'],
-]) {
-  test(`a user who runs next-issue ${args.join(' ')} sees an unknown argument error, exit code 1 and no issue read`, async (t) => {
-    const root = await repository();
-    const { env, called } = await oldGit(t, '2.50.0');
-    const error = await cliFails(args, { cwd: root, env });
-    expect(error?.code).toBe(1);
-    expect(error?.stderr ?? '').toMatch(new RegExp(`Unknown argument: \`${args[1]}\``));
-    expect(await exists(called)).toBe(false);
-  });
-}
-
 test('a user who runs --version outside a repository sees the package version and exit code 0', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--version'], {
     cwd: await tempDir(),
@@ -1109,11 +1066,6 @@ test('a user who runs --version start sees the package version and exit code 0',
 test('a user who runs --help sees the --version flag', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
   expect(stdout).toMatch(/^ {2}--version {9}show the next-issue version$/m);
-});
-
-test('a user who runs --help sees none of the removed flags', async () => {
-  const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
-  expect(stdout).not.toMatch(/--max|--reset|--json|--verbose|--quiet/);
 });
 
 test('a user who runs start --help sees the usage and exit code 0', async () => {

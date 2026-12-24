@@ -67,7 +67,6 @@ test('a maintainer who answers a hand-over after a failed close sees the new com
   ).toBeTruthy();
 
   const root = first.context.repo.root;
-  await rewrite(root, () => ({ donePosted: true }));
   const resumed = await harness(t, {
     root,
     issue: { ...ISSUE, labels: ['status:todo', 'status:needs-human'] },

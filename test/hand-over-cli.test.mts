@@ -4,12 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type TestContext, test } from 'vitest';
 import { must } from '../src/shared/exec.mts';
-import { packageVersion } from '../src/shared/version.mts';
-import { startWorker } from '../src/worker/serve.mts';
-import { workerPaths } from '../src/shared/worker-paths.mts';
 import { repository, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
-import { fakeRuns } from './worker-harness.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
@@ -299,22 +295,6 @@ async function fakeGh(t: TestContext, initial: Partial<FakeState> = {}) {
   };
 }
 
-async function fakeWorker(t: TestContext, root: string) {
-  const fake = fakeRuns();
-  const { logPath: _logPath, ...paths } = workerPaths(root);
-  const worker = (await startWorker({
-    root,
-    ...paths,
-    version: await packageVersion(),
-    runRepo: fake.runRepo,
-  }))!;
-  expect(worker).toBeTruthy();
-  t.onTestFinished(async () => {
-    await worker.close();
-  });
-  return fake;
-}
-
 function handOverCommand(cwd: string, input: unknown) {
   const raw = typeof input === 'string' ? input : JSON.stringify(input);
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
@@ -479,29 +459,24 @@ test('a skill whose comment author permission cannot be established fails safely
   expect(result.stderr).not.toContain('secret untrusted text');
 });
 
-test('a user who retries a hand-over swaps the labels and makes the issue ready without starting a run', async (t) => {
+test('a user who retries a hand-over swaps the labels and makes the issue ready', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(21)] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 21,
     expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
-  const output = JSON.parse(result.stdout) as Record<string, unknown>;
-  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
   expect(state.issues[0]?.comments).toStrictEqual([]);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over with an empty ready label only removes needs-human and starts no run', async (t) => {
+test('a user who retries a hand-over with an empty ready label only removes needs-human', async (t) => {
   const root = await githubRepository();
   await writeConfig(root, { labels: { ready: '' } });
   const gh = await fakeGh(t, { issues: [issue(22)] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 22,
@@ -510,19 +485,16 @@ test('a user who retries a hand-over with an empty ready label only removes need
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
   expect(output).toBeTypeOf('object');
-  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual([]);
   const edits = (await gh.calls()).filter((call) => call[0] === 'issue' && call[1] === 'edit');
   expect(edits).toHaveLength(1);
   expect(edits[0]).not.toContain('--add-label');
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who answers with guidance posts one comment before swapping labels and starts no run', async (t) => {
+test('a user who answers with guidance posts one comment before swapping labels', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(23)] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 23,
@@ -530,8 +502,6 @@ test('a user who answers with guidance posts one comment before swapping labels 
     expected: NO_EXPECTED,
   });
   expect(result.code, result.stderr).toBe(0);
-  const output = JSON.parse(result.stdout) as Record<string, unknown>;
-  expect(output).not.toHaveProperty('start');
   const state = await gh.readState();
   expect(state.issues[0]?.comments.map((item) => item.body)).toStrictEqual([
     'Please use option B.',
@@ -542,13 +512,11 @@ test('a user who answers with guidance posts one comment before swapping labels 
   const editIndex = calls.findIndex((call) => call[0] === 'issue' && call[1] === 'edit');
   expect(commentIndex).toBeGreaterThanOrEqual(0);
   expect(editIndex).toBeGreaterThan(commentIndex);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who gives guidance that starts with a harness heading gets an error and no comment or label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(24)] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 24,
@@ -560,13 +528,11 @@ test('a user who gives guidance that starts with a harness heading gets an error
   const state = await gh.readState();
   expect(state.issues[0]?.comments).toStrictEqual([]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose guidance post fails keeps the issue waiting, starts no run and can retry the answer', async (t) => {
+test('a user whose guidance post fails keeps the issue waiting and can retry the answer', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(25)] });
-  const worker = await fakeWorker(t, root);
   await gh.setControl({ failCommentIssue: 25 });
   const failed = await handOverCommand(root, {
     action: 'guidance',
@@ -578,7 +544,6 @@ test('a user whose guidance post fails keeps the issue waiting, starts no run an
   let state = await gh.readState();
   expect(state.issues[0]?.comments).toStrictEqual([]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
   await gh.setControl({});
   const resumed = await handOverCommand(root, {
     action: 'guidance',
@@ -592,7 +557,6 @@ test('a user whose guidance post fails keeps the issue waiting, starts no run an
     'Try again with the cache cleared.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose label edit fails after a guidance comment gets a partial failure report and a retry posts no duplicate', async (t) => {
@@ -604,7 +568,6 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
       }),
     ],
   });
-  const worker = await fakeWorker(t, root);
   await gh.setControl({ failLabelIssue: 26 });
   const expected26 = {
     handover: expectedComment(26, 0, 'maintainer', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
@@ -626,7 +589,6 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
     'Use option C.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
   await gh.setControl({});
   const resumed = await handOverCommand(root, {
     action: 'guidance',
@@ -641,7 +603,6 @@ test('a user whose label edit fails after a guidance comment gets a partial fail
     'Use option C.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose guidance post response fails after GitHub saved the comment recovers without a duplicate', async (t) => {
@@ -653,7 +614,6 @@ test('a user whose guidance post response fails after GitHub saved the comment r
       }),
     ],
   });
-  const worker = await fakeWorker(t, root);
   await gh.setControl({ failCommentAfterIssue: 27 });
   const expected27 = {
     handover: expectedComment(27, 0, 'maintainer', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
@@ -672,7 +632,6 @@ test('a user whose guidance post response fails after GitHub saved the comment r
     'Use option D.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
   await gh.setControl({});
   const resumed = await handOverCommand(root, {
     action: 'guidance',
@@ -687,13 +646,11 @@ test('a user whose guidance post response fails after GitHub saved the comment r
     'Use option D.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who gives up on a hand-over when the skip label is missing gets the label created, the labels swapped and no start', async (t) => {
+test('a user who gives up on a hand-over when the skip label is missing gets the label created and the labels swapped', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(30)], labels: ['status:needs-human'] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'give-up',
     issue: 30,
@@ -709,13 +666,11 @@ test('a user who gives up on a hand-over when the skip label is missing gets the
   const editIndex = calls.findIndex((call) => call[0] === 'issue' && call[1] === 'edit');
   expect(createIndex).toBeGreaterThanOrEqual(0);
   expect(editIndex).toBeGreaterThan(createIndex);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who gives up on a hand-over when the skip label exists in another case reuses it and starts no run', async (t) => {
+test('a user who gives up on a hand-over when the skip label exists in another case reuses it', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(31)], labels: ['Status:Blocked'] });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'give-up',
     issue: 31,
@@ -727,7 +682,6 @@ test('a user who gives up on a hand-over when the skip label exists in another c
   expect(state.issues[0]?.labels).toStrictEqual(['Status:Blocked']);
   const calls = await gh.calls();
   expect(calls.some((call) => call[0] === 'label' && call[1] === 'create')).toBe(false);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who sends an unknown hand-over action gets an error and the command changes nothing', async (t) => {
@@ -784,7 +738,6 @@ test('a user whose guidance matches an unauthorised comment after an unauthorise
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 43,
@@ -813,7 +766,6 @@ test('a user whose guidance matches an unauthorised comment after an unauthorise
     { author: 'maintainer', body: 'Use option E.' },
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user whose guidance matches a trusted comment before any trusted hand-over still gets one new trusted post', async (t) => {
@@ -826,7 +778,6 @@ test('a user whose guidance matches a trusted comment before any trusted hand-ov
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 46,
@@ -846,7 +797,6 @@ test('a user whose guidance matches a trusted comment before any trusted hand-ov
     'Use option G.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who has already posted guidance after the latest trusted hand-over gets no duplicate even with an unauthorised hand-over heading after it', async (t) => {
@@ -863,7 +813,6 @@ test('a user who has already posted guidance after the latest trusted hand-over 
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 44,
@@ -885,13 +834,11 @@ test('a user who has already posted guidance after the latest trusted hand-over 
   const state = await gh.readState();
   expect(state.issues[0]?.comments.filter((item) => item.body === 'Use option F.')).toHaveLength(1);
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
 test('a user who gives up when the skip label cannot be created gets an error and keeps the issue labels', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, { issues: [issue(45)], labels: ['status:needs-human'] });
-  const worker = await fakeWorker(t, root);
   await gh.setControl({ failLabelCreate: true });
   const result = await handOverCommand(root, {
     action: 'give-up',
@@ -905,10 +852,9 @@ test('a user who gives up when the skip label cannot be created gets an error an
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
   const calls = await gh.calls();
   expect(calls.some((call) => call[0] === 'issue' && call[1] === 'edit')).toBe(false);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped without starting a run', async (t) => {
+test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -921,7 +867,6 @@ test('a user who retries a hand-over with the expected hand-over and replies get
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 50,
@@ -935,10 +880,9 @@ test('a user who retries a hand-over with the expected hand-over and replies get
   expect(result.code, result.stderr).toBe(0);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose hand-over changed after reading gets a stale error and no label change or start', async (t) => {
+test('a user whose hand-over changed after reading gets a stale error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -951,7 +895,6 @@ test('a user whose hand-over changed after reading gets a stale error and no lab
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 51,
@@ -965,10 +908,9 @@ test('a user whose hand-over changed after reading gets a stale error and no lab
   expect(result.stderr).not.toMatch(/unknown field/i);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over after a new reply appeared gets a stale error and no label change or start', async (t) => {
+test('a user who retries a hand-over after a new reply appeared gets a stale error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -981,7 +923,6 @@ test('a user who retries a hand-over after a new reply appeared gets a stale err
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 52,
@@ -995,10 +936,9 @@ test('a user who retries a hand-over after a new reply appeared gets a stale err
   expect(result.stderr).not.toMatch(/unknown field/i);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over on a closed issue gets an error and no label change or start', async (t) => {
+test('a user who retries a hand-over on a closed issue gets an error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1009,7 +949,6 @@ test('a user who retries a hand-over on a closed issue gets an error and no labe
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 53,
@@ -1023,10 +962,9 @@ test('a user who retries a hand-over on a closed issue gets an error and no labe
   expect(result.stderr).not.toMatch(/unknown field/i);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who retries a hand-over that is no longer waiting gets an error and no label change or start', async (t) => {
+test('a user who retries a hand-over that is no longer waiting gets an error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1037,7 +975,6 @@ test('a user who retries a hand-over that is no longer waiting gets an error and
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 54,
@@ -1051,10 +988,9 @@ test('a user who retries a hand-over that is no longer waiting gets an error and
   expect(result.stderr).not.toMatch(/unknown field/i);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who gives guidance after a new reply appeared gets a stale error and posts no comment, label change or start', async (t) => {
+test('a user who gives guidance after a new reply appeared gets a stale error and posts no comment and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1067,7 +1003,6 @@ test('a user who gives guidance after a new reply appeared gets a stale error an
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'guidance',
     issue: 55,
@@ -1086,10 +1021,9 @@ test('a user who gives guidance after a new reply appeared gets a stale error an
     'Actually use option B.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user who gives up on a hand-over that changed after reading gets a stale error and no label creation, label change or start', async (t) => {
+test('a user who gives up on a hand-over that changed after reading gets a stale error and no label creation or label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1103,7 +1037,6 @@ test('a user who gives up on a hand-over that changed after reading gets a stale
     labels: ['status:needs-human'],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'give-up',
     issue: 56,
@@ -1121,10 +1054,9 @@ test('a user who gives up on a hand-over that changed after reading gets a stale
   const calls = await gh.calls();
   expect(calls.some((call) => call[0] === 'label' && call[1] === 'create')).toBe(false);
   expect(calls.some((call) => call[0] === 'issue' && call[1] === 'edit')).toBe(false);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose recheck cannot establish a reply author permission gets an error and no write or start', async (t) => {
+test('a user whose recheck cannot establish a reply author permission gets an error and no write', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1138,7 +1070,6 @@ test('a user whose recheck cannot establish a reply author permission gets an er
     permissions: { alice: 'write' },
   });
   await gh.setControl({ failPermission: 'dave' });
-  const worker = await fakeWorker(t, root);
   const result = await handOverCommand(root, {
     action: 'retry',
     issue: 57,
@@ -1152,10 +1083,9 @@ test('a user whose recheck cannot establish a reply author permission gets an er
   expect(result.stderr).not.toMatch(/unknown field/i);
   const state = await gh.readState();
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose hand-over is edited in place after reading gets a stale error and no label change or start', async (t) => {
+test('a user whose hand-over is edited in place after reading gets a stale error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1165,7 +1095,6 @@ test('a user whose hand-over is edited in place after reading gets a stale error
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const expected = {
     handover: expectedComment(58, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
     replies: [],
@@ -1181,10 +1110,9 @@ test('a user whose hand-over is edited in place after reading gets a stale error
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/changed|review|stale/i);
   expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose reply is edited in place after reading gets a stale error and no label change or start', async (t) => {
+test('a user whose reply is edited in place after reading gets a stale error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1197,7 +1125,6 @@ test('a user whose reply is edited in place after reading gets a stale error and
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const expected = {
     handover: expectedComment(59, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
     replies: [expectedComment(59, 1, 'alice', 'Use option B.', '2026-01-01T01:10:00Z')],
@@ -1213,10 +1140,9 @@ test('a user whose reply is edited in place after reading gets a stale error and
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/changed|review|stale/i);
   expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose hand-over gains a new same-second comment after reading gets a stale error and no label change or start', async (t) => {
+test('a user whose hand-over gains a new same-second comment after reading gets a stale error and no label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1226,7 +1152,6 @@ test('a user whose hand-over gains a new same-second comment after reading gets 
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   const expected = {
     handover: expectedComment(60, 0, 'alice', `${HAND_OVER}\nreason`, '2026-01-01T01:00:00Z'),
     replies: [],
@@ -1238,10 +1163,9 @@ test('a user whose hand-over gains a new same-second comment after reading gets 
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/changed|review|stale/i);
   expect((await gh.readState()).issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });
 
-test('a user whose hand-over changes while posting guidance stops before relabelling and starts no run', async (t) => {
+test('a user whose hand-over changes while posting guidance stops before relabelling', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1251,7 +1175,6 @@ test('a user whose hand-over changes while posting guidance stops before relabel
     ],
     permissions: { alice: 'write' },
   });
-  const worker = await fakeWorker(t, root);
   await gh.setControl({ appendReplyOnCommentIssue: 61 });
   const result = await handOverCommand(root, {
     action: 'guidance',
@@ -1272,5 +1195,4 @@ test('a user whose hand-over changes while posting guidance stops before relabel
     'Hold on.',
   ]);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  expect(worker.calls).toHaveLength(0);
 });

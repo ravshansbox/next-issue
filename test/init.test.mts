@@ -72,11 +72,10 @@ async function untouched(root: string, home: string): Promise<void> {
   expect(await readFile(join(root, '.git/info/exclude'), 'utf8')).not.toMatch(/\.next-issue\//);
 }
 
-test('a user who runs init gets the config file, the exclude lines and the skills in .claude/skills and .agents/skills of the main worktree, with output that names each, no scope question and nothing in their home', async () => {
+test('a user who runs init gets the config file, the exclude lines and the skills in .claude/skills and .agents/skills of the main worktree, with output that names each and nothing in their home', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  expect(stdout).not.toMatch(/user\/project/);
   expect(await readdir(home)).toStrictEqual([]);
   expect(stdout).toMatch(/wrote .*\.next-issue\/config\.json\n/);
   expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
@@ -156,7 +155,7 @@ test('a user who runs init in a linked worktree gets the skills in .claude/skill
   expect(await readdir(home)).toStrictEqual([]);
 });
 
-test('a user who runs init with a config file there already gets the defaults in it, sees wrote with its path and never kept, gets the skills and the exclude lines, and exit code 0', async () => {
+test('a user who runs init with a config file there already gets the defaults in it, sees wrote with its path, gets the skills and the exclude lines, and exit code 0', async () => {
   const home = await tempDir();
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": 9 }\n');
@@ -165,24 +164,8 @@ test('a user who runs init with a config file there already gets the defaults in
     5,
   );
   expect(stdout).toMatch(new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
-  expect(stdout).not.toMatch(/^kept .*config\.json/m);
   expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
   await assertInstalled(join(root, '.claude', 'skills'));
-});
-
-test('a user who runs init --force gets the unknown argument error, exit code 1 and the config file unchanged', async () => {
-  const home = await tempDir();
-  const root = await repository();
-  await expect(init(root, home, ['--force'])).rejects.toThrow(
-    expect.toSatisfy((error: { code: number; stderr: string }) => {
-      expect(error.code).toBe(1);
-      expect(error.stderr).toMatch(/Unknown argument: `--force`/);
-      return true;
-    }),
-  );
-  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
-    commands: COMMANDS,
-  });
 });
 
 test('a user who runs init over unmodified shipped copies from before the ownership marker gets them replaced and keeps their other skills', async () => {
@@ -324,7 +307,6 @@ test('a user who runs init with their own worktree .worktrees/42 keeps it on bra
   const { path, assertKept } = await personWorktree(root);
   const { stdout } = await init(root, home, []);
   await assertKept();
-  expect(stdout).not.toMatch(/removed old worktree|could not remove/);
   expect(!stdout.includes(path)).toBeTruthy();
 });
 

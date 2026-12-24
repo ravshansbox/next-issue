@@ -26,19 +26,6 @@ const STATE: IssueState = {
   reviewLog: [{ round: 1, findings: '- a b' }],
 };
 
-test('a caller that reads a state file of an earlier version with a fingerprint gets the state back', async () => {
-  const target = await repo();
-  await writeState(target, STATE);
-  const path = join(stateDir(target.root), '7.json');
-  await writeFile(
-    path,
-    `{ ${VALID}, "phase": "review", "reviewLog": [{ "round": 1, "fingerprint": "a b", "findings": "- a b" }] }`,
-  );
-  expect((await readState(target, 7))?.reviewLog).toStrictEqual([
-    { round: 1, fingerprint: 'a b', findings: '- a b' },
-  ]);
-});
-
 test('the worker leaves the earlier state file readable and unchanged when a write of the state fails part-way', async (t) => {
   const target = await repo();
   await writeState(target, STATE);

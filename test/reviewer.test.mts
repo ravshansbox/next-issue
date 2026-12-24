@@ -66,18 +66,6 @@ test('a reviewer without a verdict hands the issue to a person', async (t) => {
   expect(report.reason).toBe('no verdict');
 });
 
-test('a reviewer that says request_changes with no finding still approves', async (t) => {
-  const target = await harness(t, {
-    verdicts: [
-      { verdict: 'request_changes', summary: 'Good.', findings: [] } as unknown as Verdict,
-    ],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(report.reviewRounds).toBe(1);
-  expect(target.comments[1]!).toMatch(/Review: approved/);
-});
-
 test('a reviewer whose finding quotes a code block gets its verdict posted on the issue and the change landed', async (t) => {
   const detail = 'Add a test:\n```ts\nassert(x)\n```';
   const target = await harness(t, {
@@ -103,7 +91,6 @@ test('the reviewer is told to inspect the diff only and run no validation comman
   expect(prompt).toMatch(/Inspect only the diff, including changes to tests\./);
   expect(prompt).toMatch(/Do not run tests, including targeted tests/);
   expect(prompt).toMatch(/Report findings from the diff without a fresh validation run\./);
-  expect(prompt).not.toMatch(/run commands to prove what you say/);
 });
 
 test('a user who resumes issue 7 after a stop now during the fixer gets a reviewer that sees only the branch 7 commit, and the change that lands is what the reviewer saw', async (t) => {

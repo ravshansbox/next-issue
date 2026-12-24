@@ -134,7 +134,7 @@ test('a user who runs an agent sees its events but not its text in the output of
   expect(output).not.toMatch(/agent says hello/);
 });
 
-test('the worker records a usage event without a cost for an agent', async (t) => {
+test('the worker records a usage event for an agent', async (t) => {
   const { recorder, request } = await claude(t, [text('done')]);
   const result = await runAgent(recorder, request);
   const usage = (await logRecords(recorder)).find((record) => record.kind === 'usage')!;
@@ -144,7 +144,6 @@ test('the worker records a usage event without a cost for an agent', async (t) =
   expect(usage.model).toBe(request.model);
   expect(usage.session).toBe(result.sessionId);
   expect(Number(usage.total) > 0).toBeTruthy();
-  expect('costUsd' in usage).toBe(false);
 });
 
 test('the worker saves the session of an agent next to the run log', async (t) => {

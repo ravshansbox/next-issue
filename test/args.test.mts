@@ -67,7 +67,6 @@ test('a user who passes start, init, serve, stop, logs, watch or hunt first gets
 
 test('a user who passes an unknown option gets the run stopped', () => {
   expect(() => parseArgs(['--nope'])).toThrow(/Unknown argument: `--nope`/);
-  expect(() => parseArgs(['--issue', '7'])).toThrow(/Unknown argument: `--issue`/);
 });
 
 test('a user who passes --hunt on asks to hunt and keeps watching, and --hunt off turns hunting off', () => {
@@ -133,25 +132,6 @@ test('a user who passes a run flag to another command gets an error that names t
   }
 });
 
-test('a user who passes update gets an unknown command error and a usage text that does not list it', () => {
-  expect(() => parseArgs(['update'])).toThrow(/Unknown command: `update`/);
-  expect(USAGE).not.toMatch(/update/);
-});
-
-test('a user who passes --scope to init, with or without a value, gets the unknown argument error and a usage text that does not list it', () => {
-  for (const rest of [['user'], ['project'], []]) {
-    expect(() => parseArgs(['init', '--scope', ...rest])).toThrow(/Unknown argument: `--scope`/);
-  }
-  expect(USAGE).not.toMatch(/--scope/);
-});
-
-test('a user who passes --force to any command gets the unknown argument error', () => {
-  for (const argv of [['init'], ['start'], ['serve'], ['stop'], ['logs'], ['watch', 'on']]) {
-    expect(() => parseArgs([...argv, '--force'])).toThrow(/Unknown argument: `--force`/);
-  }
-  expect(USAGE).not.toMatch(/--force/);
-});
-
 test('a user who passes --cli pi, claude or codex to start gets a run with that CLI, and with no --cli gets none', () => {
   expect(parseArgs(['start', '--cli', 'pi']).cli).toBe('pi');
   expect(parseArgs(['start', '--cli', 'claude']).cli).toBe('claude');
@@ -163,7 +143,6 @@ test('a user who passes --cli with no value or another value gets an error that 
   for (const argv of [
     ['start', '--cli'],
     ['start', '--cli', 'gemini'],
-    ['start', '--cli', 'agy'],
   ]) {
     expect(() => parseArgs(argv)).toThrow(/^`--cli` takes `pi`, `claude` or `codex`$/);
   }

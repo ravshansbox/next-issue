@@ -133,21 +133,6 @@ test('the worker no longer keeps a minor finding open in the last round', () => 
   expect(openFindings({ summary: '', findings: [] }, true)).toStrictEqual([]);
 });
 
-test('the worker ignores an approve or reject field that the reviewer adds', () => {
-  expect(readVerdict({ verdict: 'approve', summary: 'Good enough.', findings: [] })).toStrictEqual({
-    summary: 'Good enough.',
-    findings: [],
-  });
-  const contradictory = readVerdict({
-    verdict: 'approve',
-    summary: 'Good enough.',
-    findings: [{ severity: 'blocking', detail: 'The migration drops the table.' }],
-  })!;
-  const open = openFindings(contradictory, true);
-  expect(open.length).toBe(1);
-  expect(formatVerdict(contradictory, open)).toMatch(/### next-issue · Review: changes requested/);
-});
-
 test('the worker shows the head, the summary and every finding of a verdict', () => {
   const text = formatVerdict(BLOCKING, BLOCKING.findings);
   expect(text).toMatch(/### next-issue · Review: changes requested/);

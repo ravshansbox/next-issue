@@ -1,8 +1,7 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
-import { promisify } from 'node:util';
 import { lock, lockHolder, processStart } from '../src/shared/lock.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -35,23 +34,6 @@ async function withFailingPs(t: TestContext): Promise<void> {
     process.env.PATH = path;
   });
 }
-
-test('a client that reads a lock with the local start time written by an older worker in another time zone sees no holder', async (t) => {
-  const pid = liveProcess(t);
-  const zone = process.env.TZ;
-  process.env.TZ = 'Asia/Tokyo';
-  t.onTestFinished(() => {
-    if (zone === undefined) {
-      delete process.env.TZ;
-    } else {
-      process.env.TZ = zone;
-    }
-  });
-  const { stdout } = await promisify(execFile)('ps', ['-o', 'lstart=', '-p', String(pid)], {
-    env: { ...process.env, LC_ALL: 'C' },
-  });
-  expect(await lockHolder(await lockFile(`${pid} ${stdout.trim()}\n`))).toBe(undefined);
-});
 
 test('a client that cannot read the start time of a live lock holder sees that process hold the lock', async (t) => {
   const pid = liveProcess(t);

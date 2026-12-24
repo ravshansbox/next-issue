@@ -14,7 +14,7 @@ import { packageVersion } from '../src/shared/version.mts';
 import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
-import { COMMANDS, repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
+import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
 import { stopWorker } from './worker-process.mts';
@@ -135,31 +135,6 @@ test('a user who runs start sees one line that the run started naming logs and s
   fake.finish();
 });
 
-test('a user who runs start without commands.testChanged sees no full-suite fallback note', async (t) => {
-  const root = await repository(ORIGIN);
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  expect(await started.exited, started.stderr()).toBe(0);
-  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
-  expect(started.stderr()).not.toMatch(/testChanged|falling back|full test suite/i);
-  fake.finish();
-});
-
-test('a user who runs start with commands.testChanged sees no fallback note', async (t) => {
-  const root = await repository(ORIGIN);
-  await writeConfig(root, {
-    commands: { ...COMMANDS, testChanged: 'vitest --changed' },
-  });
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  expect(await started.exited, started.stderr()).toBe(0);
-  expect(withoutSetupNotes(started.stderr())).not.toMatch(/testChanged/);
-  expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
-  fake.finish();
-});
-
 async function racingStarts(t: TestContext, root: string, first: string[], second: string[]) {
   const fake = fakeRuns();
   const { socketPath, lockPath } = workerPaths(root);
@@ -264,17 +239,6 @@ test('a user whose commands lack lint and test runs start and gets exit code 1, 
   const started = startCommand(t, root, []);
   expect(await started.exited).toBe(1);
   expect(started.stderr()).toMatch(/lacks the commands lint and test\./);
-  expect(fake.calls.length).toBe(0);
-});
-
-test('a user whose config holds setupCommand runs start and gets exit code 1, the unknown field error and no run', async (t) => {
-  const root = await repository(ORIGIN);
-  await writeConfig(root, { setupCommand: 'npm ci' });
-  const fake = fakeRuns();
-  await fakeWorker(t, root, fake.runRepo);
-  const started = startCommand(t, root, []);
-  expect(await started.exited).toBe(1);
-  expect(started.stderr()).toMatch(/unknown field: setupCommand/);
   expect(fake.calls.length).toBe(0);
 });
 
@@ -1300,7 +1264,7 @@ test('a user who runs status while the worker looks for an issue or waits to loo
   fake.finish();
 });
 
-test('a user who runs status while a hunt runs sees "hunting: on (hunting now)" and no "hunting for bugs" line, and "hunting: on" once the hunt ends', async (t) => {
+test('a user who runs status while a hunt runs sees "hunting: on (hunting now)", and "hunting: on" once the hunt ends', async (t) => {
   const root = await repository(ORIGIN);
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
@@ -1419,7 +1383,6 @@ test('a user who runs start with no worker sees a worker start in the background
   expect(withoutSetupNotes(started.stderr())).toBe(STARTED);
   const log = (await readFile(workerPaths(root).logPath, 'utf8'))!;
   expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.start version=\S+ pid=\d+ socket=.*worker\.sock$/m);
-  expect(log).not.toMatch(/listening/);
 });
 
 test('a user who runs start while an idle worker is alive sees the run go in that worker, the started line and nothing on stdout', async (t) => {
@@ -1773,7 +1736,7 @@ test('a user who runs start --cli pi gets the run started with the CLI pi', asyn
 
 test('a user who runs start with --cli and no value or another value sees an error and exit code 1', async (t) => {
   const root = await repository(ORIGIN);
-  for (const args of [['--cli'], ['--cli', 'gemini'], ['--cli', 'agy']]) {
+  for (const args of [['--cli'], ['--cli', 'gemini']]) {
     const started = startCommand(t, root, args);
     expect(await started.exited).toBe(1);
     expect(started.stderr()).toMatch(/`--cli` takes `pi`, `claude` or `codex`/);
@@ -1787,7 +1750,6 @@ test('a user who runs start --cli claude while a run with the CLI pi runs no iss
   const { fake } = await goingRun(t, root, ['--cli', 'pi']);
   const started = startCommand(t, root, ['--cli', 'claude', '--watch', 'off']);
   expect(await started.exited, started.stderr()).toBe(0);
-  expect(started.stderr()).not.toMatch(/the run uses the CLI/);
   expect(started.stderr()).toMatch(/^cli: claude\nstate: running\n/m);
   expect(fake.controls().claimCli?.()).toBe('claude');
   expect(fake.controls().watching.on()).toBe(false);

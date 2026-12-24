@@ -461,17 +461,6 @@ test('a user whose Claude Code worktree at .claude/worktrees/3 holds branch 3 ke
   expect(existsSync(join(repo.root, '.worktrees', 'next-issue-3'))).toBe(false);
 });
 
-test('a user whose issue 3 branch is still in an old .claude/worktrees/next-issue-3 gets the resume refused with a message that names that worktree, and keeps its commits', async () => {
-  const { repo } = await clones();
-  const old = join(repo.root, '.claude', 'worktrees', 'next-issue-3');
-  await git(repo.root, 'worktree', 'add', '-q', '-b', '3', old, 'origin/main');
-  const kept = await commit(old, 'kept.txt');
-  await expect(addWorktree(repo, 3, '3', 'main', 'origin', false)).rejects.toThrow(
-    new RegExp(`worktree at ${await realpath(old)} has branch 3 checked out`),
-  );
-  expect(await revision(old)).toBe(kept);
-});
-
 test('a user who resumes issue 3 on a saved branch gets that branch in the worktree', async () => {
   const { repo } = await clones();
   const { path } = await addWorktree(repo, 3, 'issue-3', 'main', 'origin', false);

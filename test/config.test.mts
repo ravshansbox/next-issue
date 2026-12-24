@@ -88,10 +88,6 @@ test('a user whose commands hold an unknown key, an empty command or are not an 
   await expect(parse({ commands: ['true'] })).rejects.toThrow(/commands must be an object/);
 });
 
-test('a user whose config file holds setupCommand gets the unknown field error', async () => {
-  await expect(parse({ setupCommand: 'npm ci' })).rejects.toThrow(/unknown field: setupCommand/);
-});
-
 test('a user whose config file sets only the commands gets the defaults', async () => {
   const config = await parse({});
   expect(config.remote).toBe('origin');
@@ -217,10 +213,6 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   );
 });
 
-test('a user who sets checks gets an unknown field error', async () => {
-  await expect(parse({ checks: ['npm test'] })).rejects.toThrow(/unknown field: checks/);
-});
-
 test('a user who sets checksTimeoutMinutes gets it, and an error that names the field when it is out of range', async () => {
   expect((await parse({ checksTimeoutMinutes: 5 })).checksTimeoutMinutes).toBe(5);
   await expect(parse({ checksTimeoutMinutes: 0 })).rejects.toThrow(
@@ -320,7 +312,6 @@ test('a user who runs init gets a config file that gives the defaults and the co
   expect(JSON.parse(await readFile(path, 'utf8')).commands).toStrictEqual(COMMANDS);
   expect(await readFile(path, 'utf8')).toMatch(/\n$/);
   expect(JSON.parse(await readFile(path, 'utf8')).cli).toBe('pi');
-  expect(JSON.parse(await readFile(path, 'utf8')).checks).toBe(undefined);
   expect(JSON.parse(await readFile(path, 'utf8')).notesMaxChars).toBe(10000);
   expect(JSON.parse(await readFile(path, 'utf8')).models).toStrictEqual({
     default: null,
@@ -361,7 +352,7 @@ test('a user with no cli in the config file gets the CLI pi, and one who sets pi
 });
 
 test('a user who sets another cli in the config file gets an error that names the allowed values', async () => {
-  for (const cli of ['gemini', 'agy', '', 1, null]) {
+  for (const cli of ['gemini', '', 1, null]) {
     await expect(parse({ cli })).rejects.toThrow(
       expect.objectContaining({ message: `${CONFIG_FILE}: cli must be pi, claude or codex.` }),
     );

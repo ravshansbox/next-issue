@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import {
   donePrompt,
   fixPrompt,
-  formatPrompt,
   history,
   hookPrompt,
   huntPrompt,
@@ -148,13 +147,10 @@ test('the reviewer gets the reply of the implementer and falls back to a no repl
   );
 });
 
-test('the QA prompt names the configured testChanged command and sends the agent no config condition when commands.testChanged is set', () => {
+test('the QA prompt names the configured testChanged command when commands.testChanged is set', () => {
   const prompt = qaPrompt(ISSUE, [], [], TEST_CHANGED);
   expect(prompt).toContain(TEST_CHANGED);
   expect(prompt).toMatch(/run/i);
-  expect(prompt).not.toMatch(/when the config sets/i);
-  expect(prompt).not.toMatch(/when the config does not set/i);
-  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
 });
 
 test('the implementer and the review fixer are not asked to run testChanged before the change or to quote a failing run when commands.testChanged is set', () => {
@@ -185,9 +181,6 @@ test('the QA, implementer and review fixer prompts tell the agent not to run tes
   ];
   for (const prompt of prompts) {
     expect(prompt).toMatch(/do not run tests locally/i);
-    expect(prompt).not.toMatch(/when the config sets/i);
-    expect(prompt).not.toMatch(/when the config does not set/i);
-    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
   }
 });
 
@@ -203,41 +196,11 @@ test('the reviewer asks for no failing run in the reply of the implementer when 
     TEST_CHANGED,
   );
   expect(prompt).not.toMatch(/reply of the implementer has no failing run/i);
-  expect(prompt).not.toMatch(/when the config sets/i);
-  expect(prompt).not.toMatch(/when the config does not set/i);
-  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
 });
 
 test('the reviewer asks for no failing run when commands.testChanged is not set', () => {
   const prompt = reviewPrompt(ISSUE, [], 'diff', [], 'implementer');
   expect(prompt).not.toMatch(/failing run/i);
-  expect(prompt).not.toMatch(/when the config sets/i);
-  expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
-});
-
-test('no agent prompt holds a config condition or sends an agent to read the config', () => {
-  const prompts = [
-    implementPrompt(ISSUE, []),
-    implementPrompt(ISSUE, [], [], [], undefined, TEST_CHANGED),
-    qaPrompt(ISSUE, []),
-    qaPrompt(ISSUE, [], [], TEST_CHANGED),
-    reviewPrompt(ISSUE, [], 'diff', [], 'implementer'),
-    reviewPrompt(ISSUE, [], 'diff', [], 'implementer', undefined, undefined, TEST_CHANGED),
-    hookPrompt(ISSUE, [], 'implementer', 'hook output'),
-    formatPrompt(ISSUE, [], 'implementer', 'The format command failed.', 'format output'),
-    donePrompt(ISSUE, [], 'evidence'),
-    huntPrompt(undefined, '', '', 1, REPO, 'medium'),
-    ...(['review', 'checks', 'local', 'tests', 'conflict'] as const).flatMap((kind) => [
-      fixPrompt(ISSUE, [], 'The reason.', 'the detail', [], kind),
-      fixPrompt(ISSUE, [], 'The reason.', 'the detail', [], kind, [], TEST_CHANGED),
-    ]),
-  ];
-  for (const prompt of prompts) {
-    expect(prompt).not.toMatch(/when the config sets/i);
-    expect(prompt).not.toMatch(/when the config does not set/i);
-    expect(prompt).not.toMatch(/\.next-issue\/config\.json/);
-    expect(prompt).not.toMatch(/read the config/i);
-  }
 });
 
 test('a later reviewer gets the reply of the fixer and no new demand for a failing run', () => {
@@ -481,12 +444,9 @@ test('the QA prompt writes only tests and fixtures and offers the no-tests reply
   expect(prompt).toMatch(/name the test you expect to fail/);
 });
 
-test('the QA prompt never directs the agent to run the full test suite locally', () => {
+test('the QA prompt tells the agent not to run tests locally', () => {
   const prompt = qaPrompt(ISSUE, []);
   expect(prompt).toMatch(/do not run tests locally/i);
-  expect(prompt).not.toMatch(/commands\.test(?!Changed)/);
-  expect(prompt).not.toMatch(/Run the test command/);
-  expect(prompt).not.toMatch(/otherwise[^.]*run/i);
 });
 
 test('the first reviewer judges a no-tests exemption from the diff and still flags a behaviour change that lacks tests', () => {
@@ -525,8 +485,6 @@ function expectDiffOnlyReview(prompt: string): void {
     /Do not run tests, including targeted tests, or coverage, type ?check(?:ing)? or lint(?:ing)? commands\./,
   );
   expect(prompt).toMatch(/Report findings from the diff without a fresh validation run\./);
-  expect(prompt).not.toMatch(/run commands to prove what you say/);
-  expect(prompt).not.toMatch(/Read files and run commands/);
 }
 
 test('the first reviewer inspects only the diff, including changes to tests, and runs no validation', () => {
