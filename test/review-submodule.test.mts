@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { commitAll, saveSetupOutput } from '../src/shared/git-commit.mts';
@@ -7,7 +7,7 @@ import { squashOnto } from '../src/worker/git-land.mts';
 import { clones, commit, git } from './clones.mts';
 import { tempDir } from './temp-dir.mts';
 
-async function submodule(ignore = 'all') {
+async function submodule(ignore: string | null = 'all') {
   const dependency = await tempDir();
   await git(dependency, 'init', '-q', '-b', 'main');
   const before = await commit(dependency, 'old.txt');
@@ -17,8 +17,10 @@ async function submodule(ignore = 'all') {
   await git(root, 'config', 'user.email', 't@t');
   const vendor = join(root, 'vendor');
   await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', dependency, 'vendor');
-  await git(root, 'config', '-f', '.gitmodules', 'submodule.vendor.ignore', ignore);
-  await git(root, 'add', '.gitmodules');
+  if (ignore !== null) {
+    await git(root, 'config', '-f', '.gitmodules', 'submodule.vendor.ignore', ignore);
+    await git(root, 'add', '.gitmodules');
+  }
   await git(root, 'commit', '-qm', 'Add dependency');
   return { dependency, before, root, vendor };
 }
@@ -35,17 +37,73 @@ test('the worker commits a dependency bump when the implementer checks out a new
   expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
 });
 
-test('the worker commits the revision the implementer staged despite a stale submodule checkout', async () => {
-  const { dependency, before, root, vendor } = await submodule();
+test.each([
+  { setting: 'unset', ignore: null },
+  { setting: 'none', ignore: 'none' },
+  { setting: 'all', ignore: 'all' },
+])(
+  'the worker commits the staged revision and other parent edits when the implementer leaves the submodule checkout stale with ignore $setting',
+  async ({ ignore }) => {
+    const { dependency, before, root, vendor } = await submodule(ignore);
+    await commit(root, 'changed.txt');
+    const updated = await commit(dependency, 'new.txt');
+    await git(vendor, 'fetch', '-q', 'origin', 'main');
+    await git(root, 'update-index', '--cacheinfo', `160000,${updated},vendor`);
+    await writeFile(join(root, 'changed.txt'), 'Changed by the implementer\n');
+    await writeFile(join(root, 'untracked.txt'), 'Added by the implementer\n');
+    expect(await git(vendor, 'rev-parse', 'HEAD')).toBe(before);
+
+    expect(await commitAll(root, 'fix: update dependency', { format: async () => undefined })).toBe(
+      true,
+    );
+    expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
+    expect(await git(root, 'show', 'HEAD:changed.txt')).toBe('Changed by the implementer');
+    expect(await git(root, 'show', 'HEAD:untracked.txt')).toBe('Added by the implementer');
+
+    await writeFile(join(root, 'fixed.txt'), 'Added by the fixer\n');
+    expect(await commitAll(root, 'fix: address review')).toBe(true);
+    expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
+  },
+);
+
+test('the worker keeps a newer submodule checkout when the implementer staged an older revision', async () => {
+  const { dependency, root, vendor } = await submodule();
   const updated = await commit(dependency, 'new.txt');
   await git(vendor, 'fetch', '-q', 'origin', 'main');
+  await git(vendor, 'checkout', '-q', '--detach', updated);
   await git(root, 'update-index', '--cacheinfo', `160000,${updated},vendor`);
-  expect(await git(vendor, 'rev-parse', 'HEAD')).toBe(before);
+  await git(vendor, 'config', 'user.name', 't');
+  await git(vendor, 'config', 'user.email', 't@t');
+  const newer = await commit(vendor, 'newer.txt');
 
-  expect(await commitAll(root, 'fix: update dependency', { format: async () => undefined })).toBe(
-    true,
-  );
+  expect(await commitAll(root, 'fix: update dependency')).toBe(true);
   expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
+  expect(await git(vendor, 'rev-parse', 'HEAD')).toBe(newer);
+});
+
+test('the worker commits and keeps the staged revision when the implementer leaves a submodule edit that blocks its checkout', async () => {
+  const { dependency, root, vendor } = await submodule();
+  await writeFile(join(dependency, 'old.txt'), 'Updated upstream\n');
+  await git(dependency, 'commit', '-qam', 'Update old.txt');
+  const updated = await git(dependency, 'rev-parse', 'HEAD');
+  await git(vendor, 'fetch', '-q', 'origin', 'main');
+  await git(root, 'update-index', '--cacheinfo', `160000,${updated},vendor`);
+  await writeFile(join(vendor, 'old.txt'), 'Uncommitted dependency edit\n');
+
+  expect(await commitAll(root, 'fix: update dependency')).toBe(true);
+  await writeFile(join(root, 'fixed.txt'), 'Added by the fixer\n');
+  expect(await commitAll(root, 'fix: address review')).toBe(true);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(updated);
+  expect(await readFile(join(vendor, 'old.txt'), 'utf8')).toBe('Uncommitted dependency edit\n');
+});
+
+test('the worker commits the staged revision when the implementer stages a submodule revision that cannot be fetched', async () => {
+  const { root } = await submodule();
+  const missing = '1'.repeat(40);
+  await git(root, 'update-index', '--cacheinfo', `160000,${missing},vendor`);
+
+  expect(await commitAll(root, 'fix: update dependency')).toBe(true);
+  expect(await git(root, 'rev-parse', 'HEAD:vendor')).toBe(missing);
 });
 
 test('the worker snapshots setup output without replacing the candidate dependency revision', async () => {

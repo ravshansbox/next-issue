@@ -76,9 +76,9 @@ export async function commitEverything(
 ): Promise<boolean> {
   await format?.();
   const excluded = await untrackedNestedRepositoryExclusions(cwd);
-  if (staging === 'parentFiles') {
-    excluded.push(...(await indexedSubmodules(cwd)).map(excludePath));
-  }
+  const staged = staging === 'all' ? await stagedSubmodules(cwd) : [];
+  const kept = staging === 'all' ? staged : await indexedSubmodules(cwd);
+  excluded.push(...kept.map(excludePath));
   await stageAll(cwd, excluded);
   if (staging === 'all') {
     await stageSubmoduleUpdates(cwd);
@@ -89,7 +89,9 @@ export async function commitEverything(
   ) {
     return false;
   }
+  const unmoved = await unmovedCheckouts(cwd, staged);
   await commitStaged(cwd, commitMessage, { hooks });
+  await checkOutSubmodules(cwd, unmoved);
   return true;
 }
 
@@ -101,7 +103,24 @@ export async function stageParentFiles(cwd: string): Promise<void> {
   await stageAll(cwd, excluded);
 }
 
-async function stageSubmoduleUpdates(cwd: string): Promise<void> {
+async function stagedPaths(cwd: string): Promise<Set<string>> {
+  const output = await git(cwd, [
+    'diff',
+    '--cached',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    '--ignore-submodules=none',
+  ]);
+  return new Set(output.split('\0'));
+}
+
+async function stagedSubmodules(cwd: string): Promise<string[]> {
+  const staged = await stagedPaths(cwd);
+  return (await indexedSubmodules(cwd)).filter((path) => staged.has(path));
+}
+
+async function changedSubmodules(cwd: string): Promise<string[]> {
   const changes = await git(cwd, [
     'diff',
     '--raw',
@@ -117,19 +136,52 @@ async function stageSubmoduleUpdates(cwd: string): Promise<void> {
       paths.push(path);
     }
   }
+  return paths;
+}
+
+async function unmovedCheckouts(cwd: string, staged: string[]): Promise<string[]> {
+  const unmoved: string[] = [];
+  for (const path of staged) {
+    const previous = await git(cwd, ['rev-parse', `HEAD:${path}`]).catch(() => undefined);
+    const checkout = await revision(join(cwd, path)).catch(() => undefined);
+    if (previous !== undefined && checkout === previous) {
+      unmoved.push(path);
+    }
+  }
+  return unmoved;
+}
+
+async function checkOutSubmodules(cwd: string, unmoved: string[]): Promise<void> {
+  if (unmoved.length === 0) {
+    return;
+  }
+  const changed = await changedSubmodules(cwd);
+  for (const path of unmoved.filter((path) => changed.includes(path))) {
+    try {
+      await git(cwd, [
+        'submodule',
+        'update',
+        '--checkout',
+        '--recursive',
+        '--',
+        `:(literal,top)${path}`,
+      ]);
+    } catch {
+      const committed = await git(cwd, ['rev-parse', `HEAD:${path}`]);
+      await git(join(cwd, path), ['update-ref', '--no-deref', 'HEAD', committed]).catch(
+        () => undefined,
+      );
+    }
+  }
+}
+
+async function stageSubmoduleUpdates(cwd: string): Promise<void> {
+  const paths = await changedSubmodules(cwd);
   if (paths.length === 0) {
     return;
   }
-  const staged = await git(cwd, [
-    'diff',
-    '--cached',
-    '--name-only',
-    '-z',
-    '--no-renames',
-    '--ignore-submodules=none',
-  ]);
-  const stagedPaths = new Set(staged.split('\0'));
-  const unstagedPaths = paths.filter((path) => !stagedPaths.has(path));
+  const staged = await stagedPaths(cwd);
+  const unstagedPaths = paths.filter((path) => !staged.has(path));
   if (unstagedPaths.length > 0) {
     await git(cwd, [
       'add',
