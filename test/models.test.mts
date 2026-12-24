@@ -12,6 +12,7 @@ test('a user who sets role CLIs sees those CLIs run with their model and thinkin
     config: {
       cli: 'codex',
       models: {
+        qa: 'pi:claude-opus-5-5:medium',
         implementer: 'pi:claude-opus-5-5:medium',
         reviewer: 'codex:gpt-5:xhigh',
         fixer: 'claude:opus:high',
@@ -116,4 +117,19 @@ test('a user who sets models.default with a thinking level sees each agent witho
     reviewer: 'fable',
     hunter: 'opus:high',
   });
+});
+
+test('a user who sets models.qa sees the QA agent run with that model', async (t) => {
+  const used = await modelsOf(t, { qa: 'a/qa', default: 'a/all', implementer: 'a/build' });
+  expect(used.qa).toBe('a/qa');
+});
+
+test('a user who leaves models.qa unset sees the QA agent run with models.default while models.implementer is set', async (t) => {
+  const used = await modelsOf(t, { default: 'a/all', implementer: 'a/build' });
+  expect(used.qa).toBe('a/all');
+});
+
+test('a user who sets neither models.qa nor models.default sees the QA agent run with no chosen model while models.implementer is set', async (t) => {
+  const used = await modelsOf(t, { implementer: 'a/build' });
+  expect(used).toHaveProperty('qa', undefined);
 });

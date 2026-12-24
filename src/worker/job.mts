@@ -188,8 +188,7 @@ export async function runRole(
   const { context } = job;
   const { config, ports } = context;
   const writable = role === 'implementer' || role === 'fixer' || role === 'qa';
-  const model =
-    (role === 'qa' ? config.models.implementer : config.models[role]) ?? config.models.default;
+  const model = config.models[role] ?? config.models.default;
   const briefing = job.baseBriefing === undefined ? prompt : `${job.baseBriefing}\n\n${prompt}`;
   const request = {
     name: role,

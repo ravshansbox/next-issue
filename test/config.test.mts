@@ -316,6 +316,7 @@ test('a user who runs init gets a config file that gives the defaults and the co
   expect(JSON.parse(await readFile(path, 'utf8')).models).toStrictEqual({
     default: null,
     implementer: null,
+    qa: null,
     reviewer: null,
     fixer: null,
     hunter: null,
@@ -340,6 +341,7 @@ test('a user who runs init finds the keys of the config file sorted at every lev
     'fixer',
     'hunter',
     'implementer',
+    'qa',
     'reviewer',
   ]);
 });
@@ -453,6 +455,7 @@ test('a user who gets no key sees the whole config with the defaults filled in',
     fixer: 'f',
     hunter: null,
     implementer: null,
+    qa: null,
     reviewer: null,
   });
 });
@@ -522,6 +525,14 @@ test('a user who sets a key in a group missing from the file gets the group with
   const dir = await root(JSON.stringify({ commands: COMMANDS }));
   await setConfigValue(dir, 'models.implementer', { kind: 'value', value: 'm' });
   expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS, models: { implementer: 'm' } });
+});
+
+test('a user who sets models.qa with the config command reads the model back and can set it to null', async () => {
+  const dir = await setRoot();
+  await setConfigValue(dir, 'models.qa', { kind: 'value', value: 'a/qa' });
+  expect(await configValueText(dir, 'models.qa')).toBe('a/qa\n');
+  await setConfigValue(dir, 'models.qa', { kind: 'null' });
+  expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, models: { fixer: 'f', qa: null } });
 });
 
 test('a user who sets a model role with --null writes null, and a key that does not allow null gets an error and the file unchanged', async () => {

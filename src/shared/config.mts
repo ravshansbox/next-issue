@@ -59,6 +59,7 @@ export type Config = {
   ignoredChecks: string[];
   models: {
     default?: string;
+    qa?: string;
     implementer?: string;
     reviewer?: string;
     fixer?: string;
@@ -147,7 +148,7 @@ const WHOLE_FIELDS: Array<[keyof Defaults, number, number?]> = [
   ['formatTimeoutMinutes', 1, MAX_MINUTES],
 ];
 
-const MODEL_ROLES = ['default', 'implementer', 'reviewer', 'fixer', 'hunter'] as const;
+const MODEL_ROLES = ['default', 'qa', 'implementer', 'reviewer', 'fixer', 'hunter'] as const;
 
 const LABEL_NAMES = [
   'ready',
