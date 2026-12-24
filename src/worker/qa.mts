@@ -40,6 +40,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
   }
   const subject = parseCommitSubject(result.text, titleSubject('test', issue));
   const committed = await commitWork(job, before, subject, 'qa', {
+    commit: (cwd, message, format) => ports.commitAll(cwd, message, { format, hooks: false }),
     note: { agent: 'QA', outcome: 'committed', reply: result.text },
   });
   if (!committed) {

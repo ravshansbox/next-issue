@@ -7,7 +7,7 @@ What the harness does, and what you need to know to run it. See the [README](../
 The harness takes the open issues one by one, oldest first, and for each one:
 
 1. Claims the issue and gives it its own git worktree and branch under `.worktrees/`.
-2. A QA agent writes the tests first. An issue with no behaviour to test skips this step. With `testChanged` set, the harness sees those tests fail before the implementer starts and pass before the review. The implementer and the reviewer get the end of the failing output, so no agent has to show a failing run.
+2. A QA agent writes the tests first. An issue with no behaviour to test skips this step. The harness formats and commits the tests without running the git commit hooks, so a `pre-commit` hook that runs the tests does not stop them. The hooks still run on the implementer commit and on the commit that lands. With `testChanged` set, the harness sees those tests fail before the implementer starts and pass before the review. The implementer and the reviewer get the end of the failing output, so no agent has to show a failing run.
 3. An implementer agent does the work and the harness commits it.
 4. A reviewer agent judges the diff. A fixer agent deals with the findings, and the review runs again.
 5. The harness merges the base branch into the change, squashes it into one commit, runs your checks and pushes the commit to the base branch, with no pull request. When an agent changes the code during this step, such as to resolve a conflict or fix a failed check, format command or git hook, the reviewer reviews the change again before the push. This counts towards `maxReviewRounds`.

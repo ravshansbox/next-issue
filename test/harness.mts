@@ -321,7 +321,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.comments.push(body);
     },
     commitAll: async (_worktree, commitMessage, options) => {
-      if (options?.hooks === false) {
+      if (options?.hooks === false && options.format === undefined) {
         if (plan.fixerWrites !== true) {
           return false;
         }
