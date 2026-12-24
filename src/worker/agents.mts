@@ -99,6 +99,7 @@ const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
   'verification_required',
   'billing_error',
   'cloud_credential_error',
+  'model_not_found',
   'rate_limit',
   'overloaded',
 ]);

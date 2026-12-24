@@ -10,7 +10,9 @@ export type Block =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
 
-export type Reply = { content: Block[]; delayMs?: number } | { error: string };
+export type Reply =
+  | { content: Block[]; delayMs?: number }
+  | { error: string; status?: number; type?: string };
 
 export type Step = Reply | ((body: string) => Reply);
 
@@ -105,11 +107,11 @@ export async function fakeClaude(steps: Step[]) {
         if (next !== undefined) {
           steps.unshift(reply);
         }
-        response.writeHead(400, { 'content-type': 'application/json' });
+        response.writeHead(reply.status ?? 400, { 'content-type': 'application/json' });
         response.end(
           JSON.stringify({
             type: 'error',
-            error: { type: 'invalid_request_error', message: reply.error },
+            error: { type: reply.type ?? 'invalid_request_error', message: reply.error },
           }),
         );
         return;
