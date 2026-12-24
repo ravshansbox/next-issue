@@ -92,12 +92,16 @@ export function runsMessage(
 export function joinRun(
   run: Run,
   given: { watch?: boolean; hunt?: boolean; cli?: Cli; huntSeverity?: HuntSeverity },
+  cancelStop = false,
 ): string | undefined {
-  if (run.stoppedByPerson === true) {
+  if (run.stoppedByPerson === true && !(cancelStop && run.progress.cancellable === true)) {
     return 'the run is stopping';
   }
   if (given.cli !== undefined && run.progress.cli === undefined) {
     return 'the run has not read its CLI yet, try again soon';
+  }
+  if (run.stoppedByPerson === true) {
+    cancelPersonStop(run);
   }
   if (given.cli !== undefined) {
     run.given.cli = given.cli;
@@ -112,6 +116,24 @@ export function joinRun(
   run.lookNow.abort();
   run.lookNow = new AbortController();
   return undefined;
+}
+
+export function stopByPerson(run: Run, point: StopPoint): boolean {
+  if (!active(run)) {
+    return false;
+  }
+  run.stoppedByPerson = true;
+  const dropped = dropUpgrade(run);
+  const requested = requestStop(run, point);
+  run.progress = { ...run.progress, cancellable: run.stop === 'issue' };
+  return requested || dropped;
+}
+
+function cancelPersonStop(run: Run): void {
+  run.stoppedByPerson = false;
+  run.stop = undefined;
+  run.progress = { ...run.progress, status: 'running', cancellable: false };
+  run.hunting.set(run.hunting.on(), true);
 }
 
 function switchCli(run: Run, cli: Cli): void {
@@ -195,7 +217,7 @@ export function requestUpgrade(run: Run, upgrade: Upgrade, everyRun = false): bo
   return true;
 }
 
-export function dropUpgrade(run: Run | undefined): boolean {
+function dropUpgrade(run: Run | undefined): boolean {
   if (run?.progress.upgrade === undefined) {
     return false;
   }

@@ -29,7 +29,6 @@ import { keepLogTrimmed, LOG_CHECK_MS, whileStartingSuccessor } from './worker-l
 import { checkSocketPath, workerPaths } from '../shared/worker-paths.mts';
 import {
   active,
-  dropUpgrade,
   endStatus,
   joinRun,
   newRun,
@@ -41,6 +40,7 @@ import {
   setHunting,
   setWatching,
   startRefusal,
+  stopByPerson,
   stoppingMessage,
   stopPoint,
   switchRefusal,
@@ -328,10 +328,19 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       ? Promise.resolve()
       : upgradeToLatest(run);
 
-  const joinGoing = (socket: Peer, refuse: Refuse, run: Run, argv: string[], id?: string): void => {
+  const joinGoing = (
+    socket: Peer,
+    refuse: Refuse,
+    run: Run,
+    argv: string[],
+    cancelStop: boolean,
+    id?: string,
+  ): void => {
     let refusal: string | undefined;
     try {
-      refusal = writeWhenUpgradeCancelled(run, () => joinRun(run, givenStartFlags(argv)));
+      refusal = writeWhenUpgradeCancelled(run, () =>
+        joinRun(run, givenStartFlags(argv), cancelStop),
+      );
     } catch (error) {
       refusal = message(error);
     }
@@ -350,11 +359,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     root: string,
     argv: string[],
     resume: boolean,
+    cancelStop: boolean,
     id?: string,
   ): void => {
     const going = lastRun;
     if (active(going) && !resume) {
-      joinGoing(socket, refuse, going!, argv, id);
+      joinGoing(socket, refuse, going!, argv, cancelStop, id);
       return;
     }
     const refusal = startRefusal(going, restart !== undefined, closing);
@@ -446,12 +456,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     const run = lastRun;
     if (run !== undefined && active(run)) {
-      run.stoppedByPerson = true;
       send(socket, stoppingMessage(root, run, id));
-    }
-    const dropped = dropUpgrade(run);
-    if (requestStop(run, point) || dropped) {
-      broadcast();
+      if (stopByPerson(run, point)) {
+        broadcast();
+      }
     }
   };
 
@@ -497,7 +505,15 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     } else if (signalled && (value.type === 'start' || value.type === 'stop')) {
       refuse('the worker is stopping');
     } else if (value.type === 'start') {
-      start(socket, refuse, value.root, value.args ?? [], value.resume === true, value.id);
+      start(
+        socket,
+        refuse,
+        value.root,
+        value.args ?? [],
+        value.resume === true,
+        value.cancelStop === true,
+        value.id,
+      );
     } else if (value.type === 'stop') {
       stop(socket, refuse, value.root, value.after, value.id);
     } else if (value.type === 'hunt') {
@@ -553,6 +569,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     exit,
     signalled: () => {
       signalled = true;
+      if (lastRun?.progress.cancellable === true) {
+        lastRun.progress = { ...lastRun.progress, cancellable: false };
+        broadcast();
+      }
     },
   };
 }

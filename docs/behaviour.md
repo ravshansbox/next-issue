@@ -149,7 +149,7 @@ Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which
 
 ## Stop a run
 
-`npx -y next-issue@latest stop` lets the run finish the issues it holds, then ends it.
+`npx -y next-issue@latest stop` lets the run finish the issues it holds, then ends it. Until it ends, `status` shows `state: stop scheduled (run start to cancel)`, and `start` cancels the stop and applies its flags to the run. `watch on`, `hunt on` and the `start` that `create-issue` runs do not cancel it. `start` does not cancel an upgrade; when you cancel a stop that replaced an upgrade, a watching run schedules the upgrade again.
 
 To stop at once, send `SIGTERM` to the worker. Its process id is in `.next-issue/worker.log`. The next run resumes the stopped issues, but an agent's uncommitted edits can be lost. When the stop or a usage limit interrupts the fixer during a merge of the base branch and the issue branch is already pushed, the next run drops that unfinished merge before the `setup` command and merges again.
 

@@ -1132,7 +1132,7 @@
           "kind": "tool",
           "command": "npx -y next-issue@latest status",
           "exitCode": 0,
-          "stdout": "client: 1.0.0\nworker: 1.0.0\nstate: stop scheduled\nwatching: on\nhunting: off\nissues: none\n"
+          "stdout": "client: 1.0.0\nworker: 1.0.0\nstate: stop scheduled (run start to cancel)\nwatching: on\nhunting: off\nissues: none\n"
         },
         {
           "kind": "text",

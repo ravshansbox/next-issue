@@ -490,7 +490,7 @@ test('a user whose issue create loses its response resumes without a duplicate, 
   expect(worker.calls).toHaveLength(1);
 });
 
-test('a user whose create-issue start joins a stopping run gets the issue urls, progress and start outcome in JSON', async (t) => {
+test('a user whose create-issue start joins a stopping run gets the issue urls, progress and start outcome in JSON, and the run still stops', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t);
   const worker = await fakeWorker(t, root);
@@ -500,6 +500,7 @@ test('a user whose create-issue start joins a stopping run gets the issue urls, 
   client.send({ type: 'stop', root });
   await client.next((value) => value.type === 'stopping');
   const result = await createIssueCommand(root, { issues: [PLAN.issues[0]!] });
+  expect(worker.controls().interrupts.afterIssue()).toBe(true);
   worker.finish();
   expect(result.code, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout) as {

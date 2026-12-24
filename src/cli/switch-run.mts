@@ -231,7 +231,12 @@ export function statusText(
   workerVersion: string,
   progress: Progress,
 ): string {
-  const lines = [`client: ${clientVersion}`, `worker: ${workerVersion}`, ...runLines(progress)];
+  const run = runLines(progress).map((line) =>
+    line === 'state: stop scheduled' && progress.cancellable === true
+      ? `${line} (run start to cancel)`
+      : line,
+  );
+  const lines = [`client: ${clientVersion}`, `worker: ${workerVersion}`, ...run];
   return `${lines.join('\n')}\n`;
 }
 

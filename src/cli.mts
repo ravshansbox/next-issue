@@ -127,7 +127,7 @@ async function main(): Promise<number> {
   for (const note of [...(await untrackSkills(root)), ...(await refreshSkills(root))]) {
     await write(process.stderr, `${note}\n`);
   }
-  await write(process.stderr, await startInWorker(root, argv.slice(1)));
+  await write(process.stderr, await startInWorker(root, argv.slice(1), true));
   return 0;
 }
 

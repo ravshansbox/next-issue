@@ -8,12 +8,15 @@ import { expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { must } from '../src/shared/exec.mts';
+import { AccountError } from '../src/worker/agents.mts';
 import type { RunControls } from '../src/worker/run.mts';
 import { type RunRepo, startWorker } from '../src/worker/serve.mts';
+import { watchIssues } from '../src/worker/watch.mts';
 import { packageVersion } from '../src/shared/version.mts';
 import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
+import { ISSUE } from './harness.mts';
 import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
@@ -1516,21 +1519,314 @@ test('a user who runs start with --watch or --hunt while a run is going sees the
   fake.finish();
 });
 
-test('a user who runs start after a stop sees start fail with exit code 1 and the stop go on', async (t) => {
-  for (const after of ['issue', 'round', 'now'] as const) {
+const CANCELLED = /scheduled stop was cancelled/i;
+
+async function stopRun(other: Client, root: string, after: 'issue' | 'round' | 'now' = 'issue') {
+  other.send({ type: 'stop', root, after });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
+}
+
+async function statusOutput(t: TestContext, root: string): Promise<string> {
+  const status = cliCommand(t, root, ['status']);
+  expect(await status.exited, status.stderr()).toBe(0);
+  return status.stdout();
+}
+
+test('a user who runs start after a stop sees that the scheduled stop was cancelled, exit code 0, and status showing the run running', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, other } = await goingRun(t, root);
+  await stopRun(other, root);
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).toMatch(CANCELLED);
+  expect(await statusOutput(t, root)).toMatch(/^state: running$/m);
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
+  expect(fake.calls.length).toBe(1);
+  fake.finish();
+});
+
+test('a user who runs start with --watch off or --hunt on after a stop sees the stop cancelled and the run take the flags', async (t) => {
+  for (const [flags, watching, hunting] of [
+    [['--watch', 'off'], false, false],
+    [['--hunt', 'on'], true, true],
+  ] as const) {
+    const root = await repository(ORIGIN);
+    const { fake, other } = await goingRun(t, root, ['--watch', 'on']);
+    await stopRun(other, root);
+    const started = startCommand(t, root, [...flags]);
+    expect(await started.exited, started.stderr()).toBe(0);
+    expect(started.stderr()).toMatch(CANCELLED);
+    expect(fake.controls().interrupts.afterIssue()).toBe(false);
+    expect(fake.controls().watching?.on()).toBe(watching);
+    expect(fake.controls().hunting?.on()).toBe(hunting);
+    fake.finish();
+  }
+});
+
+test('a user who runs start after a stop after the round or a stop at once sees start fail with exit code 1 and the stop go on', async (t) => {
+  for (const after of ['round', 'now'] as const) {
     const root = await repository(ORIGIN);
     const { fake, other } = await goingRun(t, root);
-    other.send({ type: 'stop', root, after });
-    await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
+    await stopRun(other, root, after);
     const started = startCommand(t, root, ['--hunt', 'on']);
     expect(await started.exited).toBe(1);
     expect(started.stderr()).toMatch(/^the run is stopping$/m);
-    expect(fake.controls().interrupts.afterIssue()).toBe(true);
-    expect(fake.controls().interrupts.afterRound()).toBe(after !== 'issue');
+    expect(fake.controls().interrupts.afterRound()).toBe(true);
     expect(fake.controls().hunting?.on()).toBe(false);
     expect(fake.calls.length).toBe(1);
     fake.finish();
   }
+});
+
+test('a user who runs status after a stop that start can cancel sees the state stop scheduled with the hint to run start', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, other } = await goingRun(t, root);
+  await stopRun(other, root);
+  expect(await statusOutput(t, root)).toMatch(/^state: stop scheduled \(run start to cancel\)$/m);
+  fake.finish();
+});
+
+test('a user who runs status after a stop that start cannot cancel sees the state stop scheduled with no hint', async (t) => {
+  for (const after of ['round', 'now'] as const) {
+    const root = await repository(ORIGIN);
+    const { fake, other } = await goingRun(t, root);
+    await stopRun(other, root, after);
+    expect(await statusOutput(t, root)).toMatch(/^state: stop scheduled$/m);
+    fake.finish();
+  }
+});
+
+test('a user who runs status after a stop and a signal to the worker sees the state stop scheduled with no hint', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  const worker = await fakeWorker(t, root, fake.runRepo);
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  await stopRun(other, root);
+  worker.signalled();
+  expect(await statusOutput(t, root)).toMatch(/^state: stop scheduled$/m);
+  fake.finish();
+});
+
+async function upgradingRun(t: TestContext, root: string) {
+  const { fake, other } = await goingRun(t, root, ['--watch', 'on']);
+  other.send({ type: 'hello', version: '999.0.0' });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade !== undefined);
+  return { fake, other };
+}
+
+test('a user who runs start while the run stops for an upgrade sees the upgrade stay scheduled and no stop cancelled', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake } = await upgradingRun(t, root);
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).not.toMatch(CANCELLED);
+  expect(await statusOutput(t, root)).toMatch(/^state: upgrade scheduled$/m);
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
+  fake.finish();
+});
+
+test('a user who runs stop while an upgrade is pending and then start on a watching run sees the stop cancelled and the upgrade scheduled again', async (t) => {
+  const root = await repository(ORIGIN);
+  const { fake, other } = await upgradingRun(t, root);
+  other.send({ type: 'stop', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade === undefined);
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).toMatch(CANCELLED);
+  expect(await statusOutput(t, root)).toMatch(/^state: upgrade scheduled$/m);
+  expect(fake.controls().interrupts.afterIssue()).toBe(true);
+  fake.finish();
+});
+
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function watchingRunWithHeldIssue(
+  t: TestContext,
+  root: string,
+  args: string[],
+  numbers = [1, 2],
+) {
+  const fake = fakeRuns();
+  const firstClaimed = deferred();
+  const firstReleased = deferred();
+  const secondClaimed = deferred();
+  const firstHunting = deferred();
+  const firstHuntReleased = deferred();
+  const secondHunting = deferred();
+  let hunts = 0;
+  await fakeWorker(t, root, (served, parsed, controls) => {
+    void fake.runRepo(served, parsed, controls);
+    return watchIssues({
+      issues: async () => numbers.map((number) => ({ ...ISSUE, number })),
+      process: async ({ number }) => {
+        if (number === 1) {
+          firstClaimed.resolve();
+          await firstReleased.promise;
+        } else {
+          secondClaimed.resolve();
+        }
+        return { issue: number, outcome: 'done', ciFixes: 0, reviewRounds: 0, ms: 0 };
+      },
+      stop: controls.interrupts.afterIssue,
+      hunter: {
+        cap: 1,
+        ready: async () => [],
+        hunt: async () => {
+          hunts += 1;
+          if (hunts === 1) {
+            firstHunting.resolve();
+            await firstHuntReleased.promise;
+          } else {
+            secondHunting.resolve();
+          }
+          return false;
+        },
+        wait: (_minutes, signal) =>
+          new Promise((resolve) => {
+            if (signal.aborted) {
+              resolve();
+            }
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          }),
+      },
+      hunting: controls.hunting,
+      watching: controls.watching,
+      wait: (minutes, woken) => controls.interrupts.sleep(minutes * 60_000, woken),
+      passEnd: async () => undefined,
+      unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
+    }).then(() => 0);
+  });
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root, args });
+  await (numbers.length === 0 ? firstHunting : firstClaimed).promise;
+  const end = async (): Promise<void> => {
+    firstReleased.resolve();
+    other.send({ type: 'stop', root });
+    await other.next((value) => value.type === 'end');
+  };
+  return {
+    other,
+    firstReleased,
+    secondClaimed: secondClaimed.promise,
+    firstHunting: firstHunting.promise,
+    firstHuntReleased,
+    secondHunting: secondHunting.promise,
+    end,
+  };
+}
+
+test('a user who runs start after a stop of a watching run sees the run claim the next ready issue once its current issue ends', async (t) => {
+  const root = await repository(ORIGIN);
+  const run = await watchingRunWithHeldIssue(t, root, ['--watch', 'on']);
+  await stopRun(run.other, root);
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  run.firstReleased.resolve();
+  await run.secondClaimed;
+  expect(await statusOutput(t, root)).toMatch(/^state: running$/m);
+  await run.end();
+});
+
+test('a user who runs start after a stop sees the watching run go on when another running issue then fails with a rate limit', async (t) => {
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  const bothClaimed = deferred();
+  const firstReleased = deferred();
+  const firstSettled = deferred();
+  const secondFailing = deferred();
+  const secondRetried = deferred();
+  const retryReleased = deferred();
+  const ran = deferred();
+  let secondClaims = 0;
+  await fakeWorker(t, root, (served, parsed, controls) => {
+    void fake.runRepo(served, parsed, controls);
+    return watchIssues({
+      concurrency: 2,
+      issues: async (running) => {
+        if (running?.has(2) === true && !running.has(1)) {
+          firstSettled.resolve();
+        }
+        return [1, 2].map((number) => ({ ...ISSUE, number }));
+      },
+      process: async ({ number }) => {
+        if (number === 1) {
+          await firstReleased.promise;
+        } else {
+          secondClaims += 1;
+          bothClaimed.resolve();
+          if (secondClaims === 1) {
+            await secondFailing.promise;
+            throw new AccountError('fixer', 'rate_limit', 'slow down');
+          }
+          secondRetried.resolve();
+          await retryReleased.promise;
+        }
+        return { issue: number, outcome: 'done', ciFixes: 0, reviewRounds: 0, ms: 0 };
+      },
+      stop: controls.interrupts.afterIssue,
+      watching: controls.watching,
+      wait: async () => true,
+      passEnd: async () => undefined,
+      unreadable: () => undefined,
+      unavailable: () => undefined,
+      agentCalls: () => 0,
+    }).then(() => {
+      ran.resolve();
+      return 0;
+    });
+  });
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await bothClaimed.promise;
+  await stopRun(other, root);
+  firstReleased.resolve();
+  await firstSettled.promise;
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  secondFailing.resolve();
+  const next = await Promise.race([
+    secondRetried.promise.then(() => 'claimed again'),
+    ran.promise.then(() => 'run ended'),
+  ]);
+  expect(next).toBe('claimed again');
+  other.send({ type: 'stop', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
+  retryReleased.resolve();
+  await ran.promise;
+});
+
+test('a user who runs start after a stop that ended the hunting of a run sees that run hunt again', async (t) => {
+  const root = await repository(ORIGIN);
+  const run = await watchingRunWithHeldIssue(t, root, ['--hunt', 'on']);
+  await run.firstHunting;
+  await stopRun(run.other, root);
+  run.firstHuntReleased.resolve();
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  await run.secondHunting;
+  await run.end();
+});
+
+test('a user who runs start after a stop of a run that holds no issue and is hunting sees that run go on and hunt again', async (t) => {
+  const root = await repository(ORIGIN);
+  const run = await watchingRunWithHeldIssue(t, root, ['--hunt', 'on'], []);
+  await stopRun(run.other, root);
+  const started = startCommand(t, root, []);
+  expect(await started.exited, started.stderr()).toBe(0);
+  run.firstHuntReleased.resolve();
+  await run.secondHunting;
+  expect(await statusOutput(t, root)).toMatch(/^state: running$/m);
+  await run.end();
 });
 
 test('a user who runs a newer start with --watch off after a stop after the round in a worker that joins runs sees start fail with exit code 1 and the run keep watching', async (t) => {
@@ -1845,15 +2141,15 @@ test('a user who switches pi to claude to codex and back to pi while an issue on
   fake.finish();
 });
 
-test('a user who runs start --cli claude after a stop of a run with the CLI pi sees the run is stopping and exit code 1, and the run keep pi', async (t) => {
+test('a user who runs start --cli claude after a stop of a run with the CLI pi sees the stop cancelled and the run switch to claude', async (t) => {
   const root = await repository(ORIGIN);
   const { fake, other } = await goingRun(t, root, ['--cli', 'pi']);
-  other.send({ type: 'stop', root });
-  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'stopping');
+  await stopRun(other, root);
   const started = startCommand(t, root, ['--cli', 'claude']);
-  expect(await started.exited).toBe(1);
-  expect(started.stderr()).toMatch(/^the run is stopping$/m);
-  expect(fake.controls().claimCli?.()).toBe('pi');
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(started.stderr()).toMatch(CANCELLED);
+  expect(fake.controls().claimCli?.()).toBe('claude');
+  expect(fake.controls().interrupts.afterIssue()).toBe(false);
   fake.finish();
 });
 

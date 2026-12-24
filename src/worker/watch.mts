@@ -31,10 +31,24 @@ export async function watchIssues(watch: Watch): Promise<LoopResult> {
   const running = new Set<number>();
   const failed = new Set<number>();
   const ended = new AbortController();
+  let currentHunt: Promise<unknown> = Promise.resolve();
+  const hunter: Hunter | undefined = watch.hunter && {
+    ...watch.hunter,
+    get cap() {
+      return watch.hunter!.cap;
+    },
+    hunt: (count) => {
+      const hunt = watch.hunter!.hunt(count);
+      currentHunt = hunt.catch(() => undefined);
+      return hunt;
+    },
+  };
   const hunting =
-    watch.hunter === undefined ? undefined : keepHunting(watch, running, failed, ended.signal);
+    hunter === undefined
+      ? undefined
+      : keepHunting({ ...watch, hunter }, running, failed, ended.signal);
   try {
-    return await watchPasses(failed, {
+    return await watchPasses(failed, () => currentHunt, {
       ...watch,
       process: async (issue, slot) => {
         running.add(issue.number);
@@ -139,12 +153,24 @@ async function huntIssues(
 
 type Unavailable = { issue: number; failure: AccountError };
 
-async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResult> {
+async function watchPasses(
+  failed: Set<number>,
+  currentHunt: () => Promise<unknown>,
+  watch: Watch,
+): Promise<LoopResult> {
   const reports: IssueReport[] = [];
   let passStep = 0;
   let accountStep = 0;
   let callsAtLastFailure: number | undefined;
   const watching = (): boolean => watch.watching?.on() ?? true;
+  const stopCancelled = async (): Promise<boolean> => {
+    if (!watch.stop()) {
+      return false;
+    }
+    const joined = watch.lookNow?.();
+    await Promise.race([currentHunt(), ...(joined === undefined ? [] : [aborted(joined)])]);
+    return !watch.stop() && watching();
+  };
   for (;;) {
     await watch.beforePass?.();
     const crashes: Array<{ issue: number; failure: unknown }> = [];
@@ -195,10 +221,17 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
         watch.unavailable(issue, failure);
       }
     }
-    if (pass.stoppedAt !== undefined) {
+    const halted = pass.reports.some((report) => report.halt === true);
+    if (pass.stoppedAt !== undefined && (halted || watch.stop())) {
+      if (!halted && (await stopCancelled())) {
+        continue;
+      }
       return { reports, stoppedAt: pass.stoppedAt };
     }
     if (watch.stop() || !watching()) {
+      if (await stopCancelled()) {
+        continue;
+      }
       return ended();
     }
     const minutes = backOffMinutes(crashed ? accountStep : passStep);
@@ -214,6 +247,9 @@ async function watchPasses(failed: Set<number>, watch: Watch): Promise<LoopResul
     );
     if (!(await watch.wait(minutes, woken))) {
       if (!woken.aborted || watch.stop() || !watching()) {
+        if (await stopCancelled()) {
+          continue;
+        }
         return ended();
       }
       passStep = 0;

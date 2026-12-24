@@ -23,6 +23,7 @@ export type Progress = {
   huntSeverity?: HuntSeverity;
   waiting?: number[];
   upgrade?: Upgrade;
+  cancellable?: boolean;
   error?: string;
   looking?: boolean;
   nextLook?: string;
@@ -43,6 +44,7 @@ export type ClientMessage =
       root: string;
       args?: string[];
       resume?: boolean;
+      cancelStop?: boolean;
       id?: string;
     }
   | { type: 'stop'; root: string; after?: StopPoint; id?: string }
@@ -96,6 +98,7 @@ function isProgress(value: unknown): boolean {
         value['waiting'].every((issue) => typeof issue === 'number'))) &&
     (value['upgrade'] === undefined ||
       (isRecord(value['upgrade']) && typeof value['upgrade']['to'] === 'string')) &&
+    isOptional(value['cancellable'], 'boolean') &&
     isOptional(value['looking'], 'boolean') &&
     isOptional(value['nextLook'], 'string')
   );
