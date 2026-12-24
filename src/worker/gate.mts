@@ -3,7 +3,6 @@ import { refundIfCut, spendBudget } from './budget.mts';
 import { type CheckState, checkWaiting } from './check-poll.mts';
 import { runStopped } from '../shared/children.mts';
 import { asError, message } from '../shared/errors.mts';
-import { untrusted } from './prompts.mts';
 import { escalateCheckFix, type Fix, fixRound } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
 import {
@@ -197,8 +196,8 @@ async function rerunFailed(job: Run, sha: string): Promise<Restarted[]> {
   return restarted;
 }
 
-async function failedChecksFix(job: Run, sha: string, refused?: string): Promise<Gate> {
-  const { context, log, state } = job;
+async function failedChecksFix(job: Run, sha: string): Promise<Gate> {
+  const { context, log } = job;
   const { repo, config, ports, base } = context;
   const exhausted = await spendBudget(
     job,
@@ -229,7 +228,7 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
     fix = await refundIfCut(job, 'ciFixes', () =>
       fixRound(
         job,
-        `The checks on ${base} failed after the change landed there.${refusedNote(refused)}`,
+        `The checks on ${base} failed after the change landed there.`,
         logs,
         [],
         'checks',
@@ -243,19 +242,6 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
       'fixer error',
     );
   }
-  if (!fix.committed && fix.unrelated !== undefined) {
-    let files: string[];
-    try {
-      files = await ports.changedFiles(job.worktree, state.landed ?? []);
-    } catch (error) {
-      return escalateError(job, error, 'The read of the files of the change failed', 'files error');
-    }
-    const named = namedFile(logs, files, repo.name);
-    if (named !== undefined) {
-      log.event('fix.refused', { file: named });
-      return failedChecksFix(job, sha, named);
-    }
-  }
   if (!fix.committed) {
     const reverted = await revertOrReport(job);
     job.mainBroken = fix.unrelated !== undefined;
@@ -263,33 +249,6 @@ async function failedChecksFix(job: Run, sha: string, refused?: string): Promise
   }
   job.repairing = true;
   return GATE_FIXED;
-}
-
-function refusedNote(refused: string | undefined): string {
-  return refused === undefined
-    ? ''
-    : ` The last fixer called the failure unrelated, but the failed logs name a file of this change, so the failure is not unrelated:\n${untrusted(refused)}`;
-}
-
-function namedFile(logs: string, files: string[], repo: string): string | undefined {
-  const name = `(?i:${escapeRegExp(repo)})`;
-  const prefixes = `|(?<=(?<![\\w./-])\\./)|(?<=/${name}/${name}/)`;
-  return files.find((file) => {
-    const parts = file.split('/');
-    const tails =
-      parts.length === 1
-        ? [file]
-        : parts.slice(0, -1).map((_, index) => parts.slice(index).join('/'));
-    return tails.some((tail) =>
-      new RegExp(
-        `(?:(?<![\\w./-])${tail === file ? prefixes : ''})${escapeRegExp(tail)}(?![\\w.-])`,
-      ).test(logs),
-    );
-  });
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function unreadChecks(job: Run, error: unknown): Promise<Finished> {

@@ -263,155 +263,36 @@ test('a user whose checks on main fail for an unrelated reason gets the change r
   expect(target.closed).toStrictEqual([]);
 });
 
-test('a user whose fixer calls a failure in a test file that the change added unrelated gets the claim refused and another fix round', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail', 'pass'],
-    baseLogs: 'not ok 3 - /home/runner/work/tool/tool/test/local-checks.test.mts:126:5',
-    changedFiles: ['src/local-checks.mts', 'test/local-checks.test.mts'],
-    fixerText: [
-      'unrelated: serve.test.mts is a known flaky test',
-      'Done.\ncommit: fix: repair the new test',
-    ],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(report.ciFixes).toBe(2);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'fixer']);
-  expect(target.prompts[4]!.prompt).toMatch(
-    /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\ntest\/local-checks\.test\.mts\n```/,
-  );
-  expect(target.reverts).toStrictEqual([]);
-});
-
-test('a user whose fixer calls a failure unrelated when the failed logs name a changed file whose path starts with a space gets the claim refused and another fix round', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail', 'pass'],
-    baseLogs: 'not ok 3 - /home/runner/work/tool/tool/ spaced.test.mts:12:5',
-    changedFiles: [' spaced.test.mts'],
-    fixerText: [
-      'unrelated: spaced.test.mts is flaky',
-      'Done.\ncommit: fix: repair the spaced test',
-    ],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(report.ciFixes).toBe(2);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'fixer']);
-  expect(target.prompts[4]!.prompt).toMatch(
-    /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\n spaced\.test\.mts\n```/,
-  );
-});
-
-test('a user whose fixer calls a failure unrelated when the failed logs name a tail of a changed file with no folder before it gets the claim refused and another fix round', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail', 'pass'],
-    baseLogs: 'error at src/index.ts:12',
-    changedFiles: ['packages/b/src/index.ts'],
-    fixerText: ['unrelated: index.ts is flaky', 'Done.\ncommit: fix: repair the index'],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(report.ciFixes).toBe(2);
-  expect(target.prompts[4]!.prompt).toMatch(
-    /the failed logs name a file of this change, so the failure is not unrelated:\n```untrusted\npackages\/b\/src\/index\.ts\n```/,
-  );
-});
-
-test('a user whose fixer calls a failure unrelated when the failed logs name a file of the same tail in another folder gets the change reverted and the issue handed over', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail'],
-    baseLogs: 'not ok 3 - /home/runner/work/tool/tool/packages/a/src/index.ts:12:5',
-    changedFiles: ['packages/b/src/index.ts'],
-    fixerText: 'unrelated: packages/a is a known flaky test',
-  });
-  const report = await target.run();
-  expect(report.reason).toBe('unrelated failure');
-  expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
-  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
-});
-
-for (const [changed, where, baseLogs] of [
-  ['package.json', 'alone', 'npm error JSON.parse package.json: Unexpected token'],
-  ['package.json', 'after ./', 'npm error JSON.parse ./package.json: Unexpected token'],
+for (const [listing, baseLogs] of [
   [
-    'package.json',
-    'by the checkout path',
-    'npm error JSON.parse /home/runner/work/tool/tool/package.json',
+    'passing',
+    [
+      ' ❯ test/land.test.mts (64 tests | 1 failed) 3787ms',
+      ' ✓ test/backtick-subject.test.mts (3 tests) 2278ms',
+      ' FAIL  test/land.test.mts > a user with several approved issues gets each landed',
+      ' ❯ test/land.test.mts:793:51',
+    ].join('\n'),
   ],
-  [
-    'package.json',
-    'by the checkout path in another case',
-    'npm error JSON.parse /home/runner/work/Tool/Tool/package.json',
-  ],
-  ['src/index.ts', 'after ./', 'not ok 3 - ./src/index.ts:3:5'],
+  ['failing', ' FAIL  test/backtick-subject.test.mts > a user gets the subject'],
 ]) {
-  test(`a user whose fixer calls a failure unrelated when the failed logs name the changed ${changed} ${where} gets the claim refused and another fix round`, async (t) => {
-    const target = await harness(t, {
-      baseChecks: ['fail', 'pass'],
-      baseLogs,
-      changedFiles: [changed],
-      fixerText: ['unrelated: npm is flaky', 'Done.\ncommit: fix: repair the manifest'],
-    });
-    const report = await target.run();
-    expect(report.outcome).toBe('done');
-    expect(report.ciFixes).toBe(2);
-    expect(target.prompts[4]!.prompt).toMatch(
-      new RegExp(
-        `the failed logs name a file of this change, so the failure is not unrelated:\\n\`\`\`untrusted\\n${changed.replaceAll('.', '\\.')}\\n\`\`\``,
-      ),
-    );
-  });
-}
-
-for (const [changed, baseLogs] of [
-  ['package.json', 'error in /home/runner/work/tool/tool/node_modules/left-pad/package.json'],
-  ['src/index.ts', 'not ok 3 - packages/other/src/index.ts:12:5'],
-]) {
-  test(`a user whose fixer calls a failure unrelated when the failed logs name ${changed} only inside another folder gets the change reverted and the issue handed over`, async (t) => {
+  test(`a user whose checks on main fail with the test file of the change listed as ${listing} gets the unrelated claim of the first fixer handed over and the run halted`, async (t) => {
     const target = await harness(t, {
       baseChecks: ['fail'],
       baseLogs,
-      changedFiles: [changed],
-      fixerText: 'unrelated: the failure is in another package',
+      changedFiles: ['src/worker/agent-reply.mts', 'test/backtick-subject.test.mts'],
+      fixerText: 'unrelated: test/land.test.mts fails only under load, the diff does not touch it',
     });
     const report = await target.run();
     expect(report.reason).toBe('unrelated failure');
+    expect(report.halt).toBe(true);
     expect(report.ciFixes).toBe(1);
-    expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+    expect(roles(target).filter((role) => role === 'fixer')).toStrictEqual(['fixer']);
+    expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
+    expect(target.comments.at(-1)!).toMatch(
+      /a reason this change did not cause: test\/land\.test\.mts fails only under load, the diff does not touch it/,
+    );
   });
 }
-
-test('a user whose fixer calls a failure unrelated and whose read of the changed files then fails gets the change reverted and the issue handed over', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail'],
-    fixerText: 'unrelated: serve.test.mts is a known flaky test',
-  });
-  target.context.ports.changedFiles = async () => {
-    throw new Error('git: bad object 2');
-  };
-  const report = await target.run();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('files error');
-  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
-  expect(target.comments.at(-1)!).toMatch(
-    /needs help\n\nThe read of the files of the change failed: git: bad object 2\. The harness reverted the change on main\./,
-  );
-});
-
-test('a user whose fixer calls a failure in a file the change did not touch unrelated gets the change reverted and the issue handed over', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail'],
-    baseLogs: 'not ok 3 - /home/runner/work/tool/tool/test/serve.test.mts:40:5',
-    changedFiles: ['src/local-checks.mts', 'test/local-checks.test.mts'],
-    fixerText: 'unrelated: serve.test.mts is a known flaky test',
-  });
-  const report = await target.run();
-  expect(report.reason).toBe('unrelated failure');
-  expect(report.ciFixes).toBe(1);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
-  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
-});
 
 test('a user whose fix for main conflicts with the base after the check budget is used up gets the change reverted and the issue handed over', async (t) => {
   const target = await harness(t, {

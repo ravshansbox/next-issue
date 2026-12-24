@@ -221,22 +221,6 @@ async function gitRaw(cwd: string, args: string[]): Promise<string> {
   return result.stdout;
 }
 
-export async function changedFiles(cwd: string, shas: string[]): Promise<string[]> {
-  if (shas.length === 0) {
-    return [];
-  }
-  const output = await gitRaw(cwd, [
-    'show',
-    '--no-renames',
-    '--diff-filter=d',
-    '--name-only',
-    '-z',
-    '--format=',
-    ...shas,
-  ]);
-  return [...new Set(output.split('\0').filter(Boolean))];
-}
-
 export async function discardChanges(
   cwd: string,
   target: string,

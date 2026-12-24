@@ -13,7 +13,6 @@ import {
 } from './git-land.mts';
 import { abortMerge, commitMerge, holdMerge, startMerge } from './git-merge.mts';
 import {
-  changedFiles,
   deleteBranch,
   deleteRemoteBranch,
   diff,
@@ -83,7 +82,6 @@ export const PORTS = {
   addWorktree,
   baseMoved,
   canWrite,
-  changedFiles,
   closeIssue,
   commentOnIssue,
   commitAll,

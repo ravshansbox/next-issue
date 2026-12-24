@@ -56,6 +56,21 @@ test('the worker tells each fixer to write no unrelated line after it fixes the 
   expect(review).toMatch(/If you fix the findings, write no `unrelated` line\./);
 });
 
+test('the worker tells the check fixer that a failure in a changed file is never unrelated without saying that the harness refuses the claim', () => {
+  const checks = fixPrompt(
+    ISSUE,
+    [],
+    'The continuous integration checks failed.',
+    'the logs',
+    [],
+    'checks',
+  );
+  expect(checks).toMatch(
+    /A failure in a file that this change added or changed is never unrelated\./,
+  );
+  expect(checks).not.toMatch(/refuses an `unrelated` line/);
+});
+
 test('the worker tells the conflict fixer to remove the conflict markers and leave the merge to the harness', () => {
   const conflict = fixPrompt(
     ISSUE,

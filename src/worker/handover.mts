@@ -33,7 +33,7 @@ export async function escalateAndFinish(
       job.log,
       job.issue.number,
       job.state,
-      `${note}${savedIn(job.asides)}${reverted}`,
+      `${note}${savedIn(job.aside)}${reverted}`,
       job.earlierHandOver,
       preserveWorktree,
     );
@@ -56,14 +56,10 @@ export async function escalateAndFinish(
   return { done: true, report: await finish(job, 'needs-human', reason, preserveWorktree) };
 }
 
-function savedIn(asides: string[]): string {
-  const branches = asides.map((aside) => `\`${aside}\``);
-  if (branches.length < 2) {
-    return branches.length === 0
-      ? ''
-      : ` The fixer left a change behind; it is saved in the branch ${branches[0]}.`;
-  }
-  return ` The fixer left changes behind; they are saved in the branches ${branches.slice(0, -1).join(', ')} and ${branches.at(-1)}.`;
+function savedIn(aside: string | undefined): string {
+  return aside === undefined
+    ? ''
+    : ` The fixer left a change behind; it is saved in the branch \`${aside}\`.`;
 }
 
 export async function finishDone(job: Run, note?: string): Promise<Finished> {
@@ -125,7 +121,6 @@ export async function finishClosing(
     repairing: false,
     handedOver: false,
     resumed: false,
-    asides: [],
   };
   return (await finishDone(job)).report;
 }

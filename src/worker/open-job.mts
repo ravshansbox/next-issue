@@ -76,7 +76,6 @@ export async function openJob(
     handedOver,
     resumed: !start,
     earlierHandOver: state.pendingHandOver,
-    asides: [],
     baseHead: worktree.baseHead,
   };
 }

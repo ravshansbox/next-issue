@@ -174,7 +174,7 @@ async function disputedFix(
   }
   const aside = `${branch}-dispute-${disputed.slice(0, 7)}`;
   await ports.setAside(worktree, before, aside, branch);
-  job.asides.push(aside);
+  job.aside = aside;
   log.event('fix.aside', { branch: aside, saved });
   return disputedNote(job, reason, note, { stray: true, aside });
 }

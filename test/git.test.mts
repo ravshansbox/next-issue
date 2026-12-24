@@ -5,7 +5,6 @@ import { expect, test } from 'vitest';
 import { hostname, hostOf, repoArg } from '../src/shared/gh.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
 import {
-  changedFiles,
   currentBranch,
   detectRepo,
   diff,
@@ -320,30 +319,6 @@ test('a run of issue 3 after a crash left its worktree on a detached HEAD with u
   expect(aside).toBeTruthy();
   expect(await git(repo.root, 'show', `${aside}:implementer.txt`)).toBe('unsaved');
   expect(await git(repo.root, 'show', `${aside}:new.txt`)).toBe('new');
-});
-
-test('the worker lists the files that landed commits added or changed and leaves out deleted ones', async () => {
-  const { repo } = await clones();
-  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  const added = await commit(path, 'b.txt');
-  await git(path, 'rm', '-q', 'a.txt');
-  await git(path, 'commit', '-q', '-m', 'drop a');
-  const dropped = await git(path, 'rev-parse', 'HEAD');
-  expect(await changedFiles(path, [added, dropped])).toStrictEqual(['b.txt']);
-  expect(await changedFiles(path, [])).toStrictEqual([]);
-});
-
-test('the worker keeps the exact names of changed files whose paths start or end with a space', async () => {
-  const { repo } = await clones();
-  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
-  const names = [' lead.txt', 'trail.txt ', '   '];
-  for (const name of names) {
-    await writeFile(join(path, name), `${name}\n`);
-  }
-  await git(path, 'add', '--', ...names);
-  await git(path, 'commit', '-q', '-m', 'spaces');
-  const added = await git(path, 'rev-parse', 'HEAD');
-  expect((await changedFiles(path, [added])).sort()).toStrictEqual([...names].sort());
 });
 
 test('a user whose repository has a tag 45 is read as being on branch 45, and on no branch once HEAD is detached', async () => {

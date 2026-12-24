@@ -390,7 +390,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       await hangIf('logs');
       return plan.baseLogs ?? 'the failed main logs';
     },
-    changedFiles: async () => plan.changedFiles ?? [],
     findWorktree: async (_repo, number) => (removed ? undefined : worktreeOf(number)),
     huntWorktree: async (_repo, base) => {
       state.hunts.push(base);

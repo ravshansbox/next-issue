@@ -53,7 +53,7 @@ export type Run = {
   handedOver: boolean;
   resumed: boolean;
   earlierHandOver?: PendingHandOver;
-  asides: string[];
+  aside?: string;
   baseHead?: string;
   baseBriefing?: string;
   slot?: Slot;
