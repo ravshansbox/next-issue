@@ -24,9 +24,6 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
   try {
     checks = await rerunOnce(job, sha, await waitForChecks(job, sha));
   } catch (error) {
-    if (job.checksFailed) {
-      return unreadFixChecks(job, error);
-    }
     return unreadChecks(job, error);
   }
   if (checks === 'cancelled') {
@@ -305,23 +302,6 @@ async function unreadChecks(job: Run, error: unknown): Promise<Finished> {
   return escalateAndFinish(
     job,
     `The read of the checks on ${base} failed: ${sentence(message(error))} The landed commit is on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`,
-    'checks error',
-  );
-}
-
-async function unreadFixChecks(job: Run, error: unknown): Promise<Finished> {
-  if (runStopped()) {
-    throw error;
-  }
-  const { context, state } = job;
-  job.mainBroken = true;
-  state.halted = true;
-  await writeState(context.repo, state);
-  const reverted = await revertOrReport(job);
-  const halt = state.halted === true && !reverted.includes(HALT_NOTE) ? ` ${HALT_NOTE}` : '';
-  return escalateAndFinish(
-    job,
-    `The read of the checks on ${context.base} failed: ${sentence(message(error))}${reverted}${halt}`,
     'checks error',
   );
 }

@@ -1,7 +1,16 @@
 import { expect, test } from 'vitest';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { readState, type IssueState, writeState } from '../src/shared/state.mts';
-import { APPROVE, commentFails, harness, ISSUE, PUSH_REJECTED, roles } from './harness.mts';
+import {
+  APPROVE,
+  commentFails,
+  harness,
+  ISSUE,
+  type Plan,
+  PUSH_REJECTED,
+  roles,
+} from './harness.mts';
+import type { IssueReport } from '../src/shared/summary.mts';
 
 test('a user whose change is approved gets it pushed to the base branch as one commit, the issue closed and done', async (t) => {
   const target = await harness(t, { implementerText: ['Done.\ncommit: feat: add the flag'] });
@@ -691,21 +700,49 @@ test('a person who answers an issue halted because the read of the checks on mai
   expect(answered.reverts).toStrictEqual([]);
 });
 
-test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit reverted, the issue handed over and the run halted', async (t) => {
-  const target = await harness(t, {
-    baseChecks: ['fail'],
-    fixerText: 'Done.\ncommit: fix: repair main',
-  });
-  checkReadFails(target, () => target.landed.length > 1);
-  const report = await target.run();
+async function expectRepairKept(target: Awaited<ReturnType<typeof harness>>, report: IssueReport) {
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('checks error');
   expect(report.halt).toBe(true);
-  expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2', '4']]);
+  expect(target.context.halted).toBe(true);
+  expect(target.reverts).toStrictEqual([]);
+  expect(target.closed).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(
-    /needs help\n\nThe read of the checks on main failed: gh: API rate limit exceeded\. The harness reverted the change on main\./,
+    /needs help\n\nThe read of the checks on main failed: gh: API rate limit exceeded\..*checks were not awaited\..*no run lands another change until this issue resumes/s,
   );
-  expect((await target.state())?.landed).toBe(undefined);
+  expect(target.comments.at(-1)!).not.toMatch(/reverted/);
+  const state = await target.state();
+  expect(state?.landed).toStrictEqual(['2', '4']);
+  expect(state?.halted).toBe(true);
+}
+
+const REPAIR: Plan = { baseChecks: ['fail'], fixerText: 'Done.\ncommit: fix: repair main' };
+
+test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit kept, the issue handed over and the run halted', async (t) => {
+  const target = await harness(t, REPAIR);
+  checkReadFails(target, () => target.landed.length > 1);
+  await expectRepairKept(target, await target.run());
+  expect(target.landed).toStrictEqual(['2', '4']);
+});
+
+test('a user who restarts after the fix for main lands and before its checks are read, and whose read of them then fails, gets every landed commit kept, the issue handed over and the run halted', async (t) => {
+  const first = await harness(t, REPAIR);
+  checkReadFails(first, () => {
+    if (first.landed.length > 1) {
+      first.stopNow();
+    }
+    return first.landed.length > 1;
+  });
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(first.landed).toStrictEqual(['2', '4']);
+  const resumed = await harness(t, {
+    root: first.context.repo.root,
+    issue: { ...ISSUE, labels: [] },
+    baseMoved: true,
+  });
+  checkReadFails(resumed, () => true);
+  await expectRepairKept(resumed, await resumed.run());
+  expect(resumed.landed).toStrictEqual([]);
 });
 
 test('a user whose checks on main fail with no check fix left and whose revert fails with an error gets the issue handed over and the run halted', async (t) => {

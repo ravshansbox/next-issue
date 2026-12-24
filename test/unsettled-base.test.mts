@@ -429,14 +429,10 @@ test('a user whose issue keeps a halt with nothing on main and fails its push ge
   expect((await target.state())?.halted).toBe(undefined);
 });
 
-async function fixChecksUnread(
-  t: Parameters<typeof harness>[0],
-  revert: 'fails' | 'throws' | 'unknown' | 'lands',
-) {
+test('a user whose fix for main lands with checks that cannot be read gets no revert and no other issue landed by the next run', async (t) => {
   const first = await harness(t, {
     baseChecks: ['fail'],
     fixerText: 'Done.\ncommit: fix: repair main',
-    revertFails: revert === 'fails',
   });
   const ports = first.context.ports;
   const waitForCiChecks = ports.waitForCiChecks;
@@ -446,60 +442,14 @@ async function fixChecksUnread(
     }
     return waitForCiChecks(...args);
   };
-  if (revert === 'throws') {
-    ports.revertOnBase = async () => {
-      throw new Error('git fetch: could not resolve host');
-    };
-  }
-  if (revert === 'unknown') {
-    ports.revertOnBase = async (_worktree, pushed) => {
-      await pushed.pushing('9');
-      throw new Error('git fetch: could not resolve host');
-    };
-  }
   const report = await first.run();
   expect(report.reason).toBe('checks error');
   expect(report.halt).toBe(true);
-  return first;
-}
-
-for (const revert of ['fails', 'throws'] as const) {
-  test(`a user whose fix for main lands with checks that cannot be read and whose revert ${revert === 'fails' ? 'fails' : 'throws'} gets the halt saved and no other issue landed by the next run`, async (t) => {
-    const first = await fixChecksUnread(t, revert);
-    const state = await first.state();
-    expect(state?.landed?.length).toBe(2);
-    expect(state?.halted).toBe(true);
-    expect(first.comments.at(-1) ?? '').toMatch(
-      /no run lands another change until this issue resumes/,
-    );
-    const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
-    const blocked = await second.run();
-    expect(blocked.reason).toBe('base unchecked');
-    expect(second.landed).toStrictEqual([]);
-    expect(second.events.some((record) => record['kind'] === 'land.blocked')).toBeTruthy();
-  });
-}
-
-test('a user whose fix for main lands with checks that cannot be read and whose revert push may have landed gets one halt note and the halt saved', async (t) => {
-  const first = await fixChecksUnread(t, 'unknown');
-  const state = await first.state();
-  expect(state?.halted).toBe(true);
-  expect(state?.reverting).toBe('9');
-  const comment = first.comments.at(-1) ?? '';
-  expect(comment).toMatch(/revert may be on `main`, and its checks were not awaited/);
-  expect(comment.split('no run lands another change until this issue resumes').length).toBe(2);
+  expect(first.reverts).toStrictEqual([]);
+  expect((await first.state())?.halted).toBe(true);
   const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
   expect((await second.run()).reason).toBe('base unchecked');
   expect(second.landed).toStrictEqual([]);
-});
-
-test('a user whose fix for main lands with checks that cannot be read and whose revert lands gets the next run to land another issue', async (t) => {
-  const first = await fixChecksUnread(t, 'lands');
-  expect((await first.state())?.halted).toBe(undefined);
-  expect(first.comments.at(-1) ?? '').not.toMatch(/no run lands another change/);
-  const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
-  expect((await second.run()).outcome).toBe('done');
-  expect(second.landed.length).toBe(1);
 });
 
 test('a user whose revert push on main fails and whose fetch of main fails too gets the halt saved and no other issue landed by the next run', async (t) => {
