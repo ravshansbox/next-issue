@@ -10,6 +10,7 @@ export type RunResult = {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  killed: boolean;
 };
 
 export type RunOptions = {
@@ -166,7 +167,8 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
         return;
       }
       done = true;
-      const result = { code: code ?? 1, ...output, timedOut: timer.timedOut() };
+      const killed = code === null;
+      const result = { code: code ?? 1, ...output, timedOut: timer.timedOut(), killed };
       notify(command, args, options, started, result, code !== null);
       resolve(result);
     };

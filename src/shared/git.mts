@@ -605,7 +605,19 @@ export async function isOnBase(
   remote: string,
   sha: string,
 ): Promise<boolean> {
-  return isAncestor(cwd, sha, await fetchBase(cwd, base, remote));
+  const args = ['merge-base', '--is-ancestor', sha, await fetchBase(cwd, base, remote)];
+  const result = await run('git', args, { cwd, question: true });
+  const commandLine = `git ${args.join(' ')}`;
+  if (result.timedOut) {
+    throw new Error(`${commandLine} did not finish in time.`);
+  }
+  if (result.killed) {
+    throw new Error(`${commandLine} was killed: ${result.stderr.trim()}`);
+  }
+  if (result.code > 1) {
+    throw new Error(failedWith(commandLine, result));
+  }
+  return succeeded(result);
 }
 
 export async function newerBaseHead(

@@ -198,7 +198,7 @@ async function pushChange(job: Run): Promise<Round | string> {
       job.mainBroken = true;
       return escalateAndFinish(
         job,
-        `The push to ${base} failed and the fetch of ${base} failed too, so the harness cannot tell whether the commit landed. ${HALT_NOTE}`,
+        `The push to ${base} failed and the check of ${base} failed too, so the harness cannot tell whether the commit landed. ${HALT_NOTE}`,
         'push unknown',
       );
     }

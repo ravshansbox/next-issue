@@ -1,10 +1,14 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { delimiter, join } from 'node:path';
+import { expect, test, type TestContext } from 'vitest';
+import { must, withDefaultTimeout } from '../src/shared/exec.mts';
+import { isOnBase } from '../src/shared/git.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { readState, stateDir, writeState } from '../src/shared/state.mts';
-import { APPROVE, changes, harness, ISSUE, runLoop, SAVED } from './harness.mts';
+import { clones, commit, git } from './clones.mts';
+import { APPROVE, changes, type Harness, harness, ISSUE, runLoop, SAVED } from './harness.mts';
+import { tempDir } from './temp-dir.mts';
 
 const IN_REVIEW = { ...ISSUE, labels: ['status:in-review'] };
 
@@ -509,3 +513,81 @@ test('a user whose landing issue has a state file that cannot be read still gets
   expect(target.landed.length).toBe(1);
   expect(!target.events.some((record) => record['kind'] === 'land.blocked')).toBeTruthy();
 });
+
+async function commitOnMain(): Promise<{ root: string; sha: string }> {
+  const { repo, other } = await clones();
+  const sha = await commit(other, 'pushed.txt');
+  await git(other, 'push', '-q', 'origin', 'main');
+  return { root: repo.root, sha };
+}
+
+async function breakAncestryCheck(t: TestContext, target: Harness, root: string, failure: string) {
+  target.context.ports.isOnBase = (_worktree, base, remote, sha) =>
+    isOnBase(root, base, remote, sha);
+  const real = await must('sh', ['-c', 'command -v git']);
+  const bin = await tempDir();
+  await writeFile(
+    join(bin, 'git'),
+    `#!/bin/sh
+case " $* " in
+  *" merge-base --is-ancestor "*) ${failure} ;;
+esac
+exec "${real}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  t.onTestFinished(() => {
+    process.env.PATH = path;
+  });
+}
+
+for (const { name, failure, timeoutMs } of [
+  { name: 'fails with code 128', failure: 'exit 128', timeoutMs: 60_000 },
+  { name: 'times out', failure: 'exec sleep 30', timeoutMs: 3_000 },
+  { name: 'is killed by a signal', failure: 'kill -9 $$', timeoutMs: 60_000 },
+]) {
+  test(`a user who resumes an issue with a push to main saved and whose git ancestry check ${name} gets the issue handed over, the run halted and the push kept`, async (t) => {
+    const { root, sha } = await commitOnMain();
+    const target = await harness(t, {
+      issue: IN_REVIEW,
+      saved: { ...SAVED, pushing: sha, halted: true },
+    });
+    await breakAncestryCheck(t, target, root, failure);
+    const report = await withDefaultTimeout(timeoutMs, target.run);
+    expect(report.halt).toBe(true);
+    expect(target.context.halted).toBe(true);
+    const state = await target.state();
+    expect(state?.pushing).toBe(sha);
+    expect(state?.halted).toBe(true);
+    expect(target.comments.at(-1) ?? '').toMatch(/a push may be on `main`/);
+  });
+
+  test(`a user who resumes an issue with a revert on main saved and whose git ancestry check ${name} gets the run halted and the revert kept`, async (t) => {
+    const { root, sha } = await commitOnMain();
+    const target = await harness(t, {
+      issue: { ...ISSUE, labels: [] },
+      saved: { ...SAVED, landed: ['2'], reverting: sha, halted: true },
+    });
+    await breakAncestryCheck(t, target, root, failure);
+    const report = await withDefaultTimeout(timeoutMs, target.run);
+    expect(report.halt).toBe(true);
+    const state = await target.state();
+    expect(state?.reverting).toBe(sha);
+    expect(state?.halted).toBe(true);
+    expect(target.comments.at(-1) ?? '').toMatch(/a revert may be on `main`/);
+  });
+
+  test(`a user whose push to main fails and whose git ancestry check then ${name} gets the issue handed over as push unknown and the run halted`, async (t) => {
+    const { root } = await commitOnMain();
+    const target = await harness(t, { pushRejects: 99 });
+    await breakAncestryCheck(t, target, root, failure);
+    const report = await withDefaultTimeout(timeoutMs, target.run);
+    expect(report.reason).toBe('push unknown');
+    expect(report.halt).toBe(true);
+    const state = await target.state();
+    expect(state?.pushing).toBeDefined();
+    expect(state?.halted).toBe(true);
+  });
+}
