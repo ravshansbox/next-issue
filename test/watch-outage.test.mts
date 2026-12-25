@@ -88,12 +88,21 @@ function kinds(target: Harness) {
 test.for([
   {
     read: 'blocker read',
+    githubError: 'Internal Server Error (HTTP 500)',
+    command: '"api "*"/issues/7/dependencies/blocked_by "*',
+    response: '[]',
+    ports: { openBlockers },
+  },
+  {
+    read: 'blocker read',
+    githubError: 'Service Unavailable (HTTP 503)',
     command: '"api "*"/issues/7/dependencies/blocked_by "*',
     response: '[]',
     ports: { openBlockers },
   },
   {
     read: 'fresh issue read',
+    githubError: 'Service Unavailable (HTTP 503)',
     command: '"issue view 7 "*',
     ports: { viewIssue },
     response: JSON.stringify({
@@ -103,8 +112,8 @@ test.for([
     }),
   },
 ])(
-  'a user whose watching run hits a GitHub outage during the $read sees the same run close the issue after recovery',
-  async ({ command, response, ports }, t) => {
+  'a user whose watching run gets $githubError during the $read sees the same run close the issue after recovery',
+  async ({ command, githubError, response, ports }, t) => {
     const target = await harness(t);
     connection(target);
     const directory = await tempDir();
@@ -117,7 +126,7 @@ test.for([
       `case "$*" in
   ${command})
     if [ ! -e '${recovered}' ]; then
-      echo 'gh: Service Unavailable (HTTP 503)' >&2
+      echo 'gh: ${githubError}' >&2
       exit 1
     fi
     printf '%s\\n' '${response}' ;;
@@ -133,7 +142,7 @@ esac
           expect.objectContaining({
             kind: 'issue.error',
             issue: 7,
-            error: expect.stringContaining('HTTP 503'),
+            error: expect.stringContaining(githubError),
           }),
         );
         expect(kinds(target)).not.toContain('issue.start');

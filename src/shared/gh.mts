@@ -13,7 +13,7 @@ import type { Repo } from './git.mts';
 
 const NETWORK_TRIES = 3;
 export const NETWORK_FAULT =
-  /error connecting to|unexpected EOF|connection reset|connection refused|i\/o timeout|TLS handshake timeout|HTTP 50[234]|Something went wrong while executing your query/i;
+  /error connecting to|unexpected EOF|connection reset|connection refused|i\/o timeout|TLS handshake timeout|HTTP 50[0234]|Something went wrong while executing your query/i;
 
 export const GITHUB_HOST = 'github.com';
 
