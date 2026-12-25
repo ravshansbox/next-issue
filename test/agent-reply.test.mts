@@ -261,3 +261,20 @@ test('the worker keeps the real commit subject and summary when a later code fen
   expect(parseCommitSubject(reply, FALLBACK)).toBe('fix: real');
   expect(parseSummary(reply)).toBe('real');
 });
+
+test('the worker ends a question of the implementer at the next marker line', () => {
+  const reply = [
+    'question: 1. Which scope?',
+    'a) all',
+    'summary: asked',
+    'Closing text.',
+    'question: 2. Which name?',
+    'a) fast',
+    '`commit: feat: x`',
+  ].join('\n');
+  expect(parseQuestions(reply)).toStrictEqual(['Which scope?\na) all', 'Which name?\na) fast']);
+});
+
+test('the worker reads no question when the implementer writes prose after a placeholder question line', () => {
+  expect(parseQuestions('question: none\n\nThe change is complete.')).toStrictEqual([]);
+});

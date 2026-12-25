@@ -31,9 +31,9 @@ function isFence(line: string): boolean {
   return /^\s*(`{3,}|~{3,})[^`]*$/.test(line);
 }
 
-function linesOutsideFences(text: string): string[] {
+function fencedLines(text: string): { line: string; fenced: boolean }[] {
   let openFence: string | undefined;
-  return replyLines(text).filter((line) => {
+  return replyLines(text).map((line) => {
     if (isFence(line)) {
       const fence = /^\s*(`+|~+)/.exec(line)![1]!;
       if (openFence === undefined) {
@@ -41,10 +41,14 @@ function linesOutsideFences(text: string): string[] {
       } else if (fence[0] === openFence[0] && fence.length >= openFence.length) {
         openFence = undefined;
       }
-      return false;
+      return { line, fenced: true };
     }
-    return openFence === undefined;
+    return { line, fenced: openFence !== undefined };
   });
+}
+
+function linesOutsideFences(text: string): string[] {
+  return fencedLines(text).flatMap(({ line, fenced }) => (fenced ? [] : [line]));
 }
 
 function closingLines(text: string): string[] {
@@ -82,9 +86,23 @@ export function parseSummary(text: string): string | undefined {
 }
 
 export function parseQuestions(text: string): string[] {
-  return markerValues(linesOutsideFences(text), 'question')
-    .map((question) => question.replace(/^\d+[.)]\s*/, '').trim())
-    .filter((question) => !isPlaceholder(question));
+  const blocks: [string, ...string[]][] = [];
+  let open: string[] | undefined;
+  for (const { line, fenced } of fencedLines(text)) {
+    const match = fenced ? null : MARKER.exec(unwrap(line));
+    if (match === null) {
+      open?.push(line);
+    } else if (match[1]!.toLowerCase() === 'question') {
+      const block: [string] = [match[2]!.replace(/^\d+[.)]\s*/, '').trim()];
+      blocks.push(block);
+      open = block;
+    } else {
+      open = undefined;
+    }
+  }
+  return blocks
+    .filter(([question]) => !isPlaceholder(question))
+    .map((block) => block.join('\n').trimEnd());
 }
 
 export function parseIssues(text: string): string[] {
