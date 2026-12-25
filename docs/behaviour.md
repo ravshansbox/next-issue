@@ -171,7 +171,7 @@ See [ADR 0002](adr/0002-humanless-flow.md), [ADR 0006](adr/0006-trust-in-github-
 
 ## Retry an issue that waits for a person
 
-A handed-over issue gets `status:needs-human`, and a comment that gives the reason. Its branch stays, so you can inspect it. The harness usually removes the worktree, but keeps it in some cases, such as when it holds uncommitted changes.
+A handed-over issue gets `status:needs-human`, and a comment that gives the reason. When the harness resumes an issue whose earlier hand-over failed before it reached GitHub and then fails again, the comment gives the earlier reason and the new failure, with its note about the base branch, when they differ. Its branch stays, so you can inspect it. The harness usually removes the worktree, but keeps it in some cases, such as when it holds uncommitted changes.
 
 When the `setup` command fails or times out, the comment names the machine and, after a failure, the exit code. It does not give the output of the command. Look for the `setup.fail` event in `.next-issue/worker.log` in the main worktree of that machine. That log cuts long output; the run log in `.next-issue/runs/` holds up to the last 2000 characters of the error output.
 

@@ -367,7 +367,7 @@ test('a writer who answers a hand-over whose comment, retried label edit and ret
   expect((await next.state())?.ciFixes ?? 0).toBe(0);
 });
 
-test('a user whose failed hand-over is resumed and fails later with a new reason sees the first reason in the hand-over comment and in the saved state before the comment', async (t) => {
+test('a user whose failed hand-over is resumed and fails later with a new reason sees the first reason and the new failure in the hand-over comment and the first reason in the saved state before the comment', async (t) => {
   const first = await labelledWithoutComment(t);
   const saved = (await first.state())!;
   expect(saved.pendingHandOver?.reason).toBe('The limit of 1 review rounds was reached.');
@@ -403,7 +403,41 @@ test('a user whose failed hand-over is resumed and fails later with a new reason
   const handOvers = next.comments.filter((comment) => comment.includes('needs help'));
   expect(handOvers.length).toBe(1);
   expect(handOvers[0]!).toMatch(/The limit of 1 review rounds was reached\./);
-  expect(handOvers[0]!).not.toMatch(/check fixes/);
+  expect(handOvers[0]!).toMatch(
+    /The checks on main failed and the limit of 0 check fixes was reached\./,
+  );
+});
+
+test('a user whose failed hand-over is resumed and fails later with the same reason sees the reason once in the hand-over comment', async (t) => {
+  const reason = 'The limit of 1 review rounds was reached.';
+  const target = await harness(t, {
+    issue: IN_REVIEW,
+    saved: { ...BEFORE, pendingHandOver: { reason } },
+    config: { maxReviewRounds: 1 },
+  });
+  expect((await target.run()).outcome).toBe('needs-human');
+  const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
+  expect(handOvers).toStrictEqual([`### next-issue · Hand-over: needs help\n\n${reason}`]);
+});
+
+test('a user whose stale network-error hand-over is resumed and whose landed checks cannot be read sees the old reason and the current failure with its unverified-base note', async (t) => {
+  const stale = 'The run failed: error connecting to api.github.com';
+  const target = await harness(t, {
+    issue: IN_REVIEW,
+    saved: { ...SAVED, landed: ['2'], pendingHandOver: { reason: stale } },
+  });
+  target.context.ports.waitForCiChecks = async () => {
+    throw new Error('gh: HTTP 502');
+  };
+  const report = await target.run();
+  expect(report.outcome).toBe('needs-human');
+  expect(report.halt).toBe(true);
+  const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
+  expect(handOvers.length).toBe(1);
+  expect(handOvers[0]!).toContain(stale);
+  expect(handOvers[0]!).toMatch(
+    /The read of the checks on main failed: gh: HTTP 502\. The landed commit is on `main`, and its checks were not awaited\. The run halts/s,
+  );
 });
 
 test('a user who stops a run after saving a pending hand-over and resumes it sees the first reason kept before the later hand-over label step', async (t) => {
