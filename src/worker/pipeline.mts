@@ -1,5 +1,5 @@
 import { untrustedEditors } from './editors.mts';
-import { enterReview, settleSquash } from './enter-review.mts';
+import { enterReview, settleRevertBeforeRefresh, settleSquash } from './enter-review.mts';
 import type { Cli } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
 import { branchName } from '../shared/git.mts';
@@ -196,6 +196,10 @@ async function work(
   const untrusted = await beforeBaseSettled(state, context.base, () => untrustedEditors(job));
   if (untrusted !== undefined) {
     return untrusted.report;
+  }
+  const reverted = await settleRevertBeforeRefresh(job);
+  if (reverted !== undefined) {
+    return reverted.report;
   }
   const refreshed = await beforeBaseSettled(state, context.base, () => refreshBase(job));
   if (refreshed !== undefined) {

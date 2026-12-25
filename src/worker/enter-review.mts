@@ -1,5 +1,5 @@
 import { escalateAndFinish } from './handover.mts';
-import { ROUND_CONTINUE, type Round, type Run } from './job.mts';
+import { type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
 import { landApproved, resumeLanding } from './land.mts';
 import { pushBranch } from './branch-push.mts';
 import { BranchConflict } from './git-land.mts';
@@ -8,13 +8,9 @@ import { refuseUnlessPutBack } from './review.mts';
 import { writeState } from '../shared/state.mts';
 import { beforeBaseSettled, releaseSettled } from './unsettled.mts';
 
-export async function enterReview(job: Run): Promise<Round> {
+export async function settleRevertBeforeRefresh(job: Run): Promise<Finished | undefined> {
   const { context, state } = job;
-  const { ports } = context;
-  const settled = await beforeBaseSettled(state, context.base, async () => {
-    await settlePush(job);
-    return settleRevert(job);
-  });
+  const settled = await beforeBaseSettled(state, context.base, () => settleRevert(job));
   if (settled instanceof BranchConflict) {
     job.checksFailed = true;
     return escalateAndFinish(job, reapplyFailedNote(job, settled), 'reapply conflict');
@@ -28,6 +24,13 @@ export async function enterReview(job: Run): Promise<Round> {
       'revert stopped',
     );
   }
+  return undefined;
+}
+
+export async function enterReview(job: Run): Promise<Round> {
+  const { context, state } = job;
+  const { ports } = context;
+  await beforeBaseSettled(state, context.base, () => settlePush(job));
   const landed = state.landed?.at(-1);
   if (landed !== undefined || state.phase === 'approved') {
     await beforeBaseSettled(state, context.base, async () => {
