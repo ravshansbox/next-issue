@@ -428,10 +428,10 @@ export async function restoreEdits(cwd: string, snapshot: string): Promise<void>
           '--source',
           snapshot,
           '--worktree',
-          '--',
-          ...paths.map((path) => `:(literal,top)${path}`),
+          '--pathspec-from-file=-',
+          '--pathspec-file-nul',
         ],
-        { cwd },
+        { cwd, input: paths.map((path) => `:(literal,top)${path}\0`).join('') },
       );
     }
     if (filter === 'd') {

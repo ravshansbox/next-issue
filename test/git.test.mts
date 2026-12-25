@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { hostname, hostOf, repoArg } from '../src/shared/gh.mts';
 import { commitAll } from '../src/shared/git-commit.mts';
@@ -15,9 +15,12 @@ import {
   isLanded,
   latestSubject,
   parseRemote,
+  restoreEdits,
   revision,
+  saveEdits,
   setAside,
 } from '../src/shared/git.mts';
+import { must } from '../src/shared/exec.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { tempDir } from './temp-dir.mts';
@@ -331,4 +334,60 @@ test('a user whose repository has a tag 45 is read as being on branch 45, and on
   await git(repo.root, 'checkout', '-q', '--detach');
 
   expect(await currentBranch(repo.root)).toBeUndefined();
+});
+
+async function pathsOverArgumentLimit(root: string, group: string): Promise<string[]> {
+  const limit = Number(await must('getconf', ['ARG_MAX']));
+  const segment = group.repeat(200);
+  const folder = join(segment, segment, segment);
+  await mkdir(join(root, folder), { recursive: true });
+  const count = Math.ceil(limit / join(folder, segment).length) + 1;
+  return Array.from({ length: count }, (_, index) =>
+    join(folder, `${String(index).padStart(6, '0')}${segment.slice(6)}`),
+  );
+}
+
+async function writeAll(root: string, paths: string[], content: string): Promise<void> {
+  for (const path of paths) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+}
+
+async function contentsOf(root: string, paths: string[]): Promise<(string | undefined)[]> {
+  return Promise.all(
+    paths.map((path) =>
+      existsSync(join(root, path)) ? readFile(join(root, path), 'utf8') : undefined,
+    ),
+  );
+}
+
+test('the worker restores every edit after discarding changes when the changed paths are longer than the argument limit', async () => {
+  const { repo } = await clones();
+  const special = ['with space.txt', 'line\nbreak.txt', '*', ':colon.txt', ':(glob)**'];
+  const edited = [...(await pathsOverArgumentLimit(repo.root, 'e')), ...special];
+  const deleted = [
+    ...(await pathsOverArgumentLimit(repo.root, 'd')),
+    ...special.map((path) => join('deleted', path)),
+  ];
+  const added = special.map((path) => join('added', path));
+  await writeAll(repo.root, [...edited, ...deleted], 'before\n');
+  await git(repo.root, 'add', '-A');
+  await git(repo.root, 'commit', '-qm', 'many files');
+  const head = await revision(repo.root);
+  await writeAll(repo.root, [...edited, ...added], 'after\n');
+  for (const path of deleted) {
+    await rm(join(repo.root, path));
+  }
+  const status = await git(repo.root, 'status', '--porcelain', '--untracked-files=all');
+
+  const edits = await saveEdits(repo.root);
+  await discardChanges(repo.root, head);
+  await restoreEdits(repo.root, edits!);
+
+  expect(await git(repo.root, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
+  expect(await contentsOf(repo.root, [...edited, ...added])).toEqual(
+    [...edited, ...added].map(() => 'after\n'),
+  );
+  expect(deleted.filter((path) => existsSync(join(repo.root, path)))).toEqual([]);
 });
