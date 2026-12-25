@@ -88,6 +88,7 @@ async function huntingRun(t: TestContext, script: string) {
   await writeConfig(root, { huntCap: 1 });
   vi.spyOn(PORTS, 'ensureLabel').mockResolvedValue(undefined);
   vi.spyOn(PORTS, 'huntWorktree').mockResolvedValue({ path: root, commit: 'base' });
+  vi.spyOn(PORTS, 'discardChanges').mockResolvedValue(false);
   const runAgent = vi.spyOn(PORTS, 'runAgent').mockResolvedValue({
     text: 'issue: https://github.com/acme/new-name/issues/11',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },

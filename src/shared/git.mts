@@ -226,8 +226,11 @@ export async function discardChanges(
   cwd: string,
   target: string,
   branch?: string,
-  options?: { discardSubmoduleEdits: boolean },
+  options?: { discardSubmoduleEdits: boolean; detach?: boolean },
 ): Promise<boolean> {
+  if (options?.detach && (await currentBranch(cwd)) !== undefined) {
+    await gitWithoutHooks(cwd, ['checkout', '--detach']);
+  }
   const moved = branch !== undefined && (await currentBranch(cwd)) !== branch;
   const reset =
     moved ||

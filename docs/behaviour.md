@@ -157,6 +157,8 @@ Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which
 
 After a hunt that files nothing, a watching run skips the next hunts while the base commit, the minimum severity, the text of `.next-issue/hunt.md`, the CLI and the hunter model (`models.hunter`, else `models.default`) stay the same. A change to any of them makes it hunt again at the next hunt, which can still wait up to 10 minutes. A change in the number of ready issues does not.
 
+Before the hunter starts, the harness runs the `setup` command in the hunt worktree when it has just created that worktree, or when `setup` has not yet passed there for the current base commit in this run. A skipped hunt runs no `setup`. As in an issue worktree, changes to files that git does not ignore are discarded and ignored files stay. When `setup` fails or takes longer than `setupTimeoutMinutes`, the hunter does not start, the run log records `setup.fail`, the run goes on and the next hunt runs `setup` again. Such a failure does not count towards the two failed setups that end a run.
+
 ## Stop a run
 
 `npx -y next-issue@latest stop` lets the run finish the issues it holds, then ends it. Until it ends, `status` shows `state: stop scheduled (run start to cancel)`, and `start` cancels the stop and applies its flags to the run. `watch on`, `hunt on` and the `start` that `create-issue` runs do not cancel it. `start` does not cancel an upgrade; when you cancel a stop that replaced an upgrade, a watching run schedules the upgrade again.

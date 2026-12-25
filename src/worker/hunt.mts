@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseIssues } from './agent-reply.mts';
+import { refuseWhenStopped } from '../shared/children.mts';
 import { HUNT_SEVERITIES } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
+import { succeeded } from '../shared/exec.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
 import { fetchBase, git, gitWithoutHooks, type Repo, resetHard, revision } from '../shared/git.mts';
@@ -12,6 +14,7 @@ import { type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { huntPrompt } from './prompts.mts';
+import { keepTail } from '../shared/text.mts';
 import { baseChangesPrompt } from './base-refresh.mts';
 import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
@@ -27,9 +30,9 @@ import {
 import type { Hunter } from './watch.mts';
 import { huntPath } from '../shared/worktree.mts';
 
-type HuntWorktree = { path: string; commit: string };
+type HuntWorktree = { path: string; commit: string; created?: boolean };
 
-type HuntMemory = { emptyAt?: string; seenBase?: string };
+type HuntMemory = { emptyAt?: string; seenBase?: string; setUpAt?: string };
 
 export async function huntWorktree(
   repo: Repo,
@@ -39,13 +42,35 @@ export async function huntWorktree(
   const path = huntPath(repo);
   const target = await fetchBase(repo.root, base, remote);
   await git(repo.root, ['worktree', 'prune']);
-  if (existsSync(join(path, '.git'))) {
+  const created = !existsSync(join(path, '.git'));
+  if (!created) {
     await resetHard(path, 'HEAD');
     await gitWithoutHooks(path, ['checkout', '--no-overwrite-ignore', '--detach', target]);
   } else {
     await gitWithoutHooks(repo.root, ['worktree', 'add', '--detach', path, target]);
   }
-  return { path, commit: await revision(path) };
+  return { path, commit: await revision(path), ...(created ? { created } : {}) };
+}
+
+async function setUpHunt(context: Context, path: string, commit: string): Promise<void> {
+  const { config, recorder, ports } = context;
+  const command = config.commands.setup;
+  const setup = await recorder.step('setup', { cmd: command }, () =>
+    ports.runSetup(command, path, minutesToMs(config.setupTimeoutMinutes)),
+  );
+  refuseWhenStopped();
+  await ports.discardChanges(path, commit, undefined, {
+    discardSubmoduleEdits: true,
+    detach: true,
+  });
+  if (!succeeded(setup)) {
+    recorder.event('setup.fail', {
+      code: setup.code,
+      timedOut: setup.timedOut === true,
+      stderr: keepTail(setup.stderr.trim(), 2000),
+    });
+    throw new Error('the setup command failed in the hunt worktree');
+  }
 }
 
 function isIssueOf(repo: Repo, url: string): boolean {
@@ -64,7 +89,12 @@ export async function hunt(
   const { repo, config, base, recorder, ports } = context;
   const worktree = oneAtATime(repo.root, () => ports.huntWorktree(repo, base, config.remote));
   const commit = await worktree.then(
-    (ready) => ready.commit,
+    (ready) => {
+      if (ready.created) {
+        memory.setUpAt = undefined;
+      }
+      return ready.commit;
+    },
     () => undefined,
   );
   const severity = context.huntSeverity();
@@ -80,7 +110,12 @@ export async function hunt(
     return false;
   }
   return recorder.step('hunt', {}, async () => {
-    const { path: cwd } = await worktree;
+    const { path: cwd, commit: checkedOut } = await worktree;
+    if (memory.setUpAt !== checkedOut) {
+      memory.setUpAt = undefined;
+      await setUpHunt(context, cwd, checkedOut);
+      memory.setUpAt = checkedOut;
+    }
     const severityLabels = HUNT_SEVERITIES.map((severity) => `severity:${severity}`);
     for (const label of [config.labels.ready, config.labels.hunt, ...severityLabels]) {
       if (label.length > 0) {

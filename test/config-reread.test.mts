@@ -241,6 +241,7 @@ async function twoHunts(
     remotes.push(remote);
     return { path: root, commit: 'base' };
   });
+  vi.spyOn(PORTS, 'discardChanges').mockResolvedValue(false);
   vi.spyOn(PORTS, 'runAgent').mockImplementation(async (_recorder, request) => {
     requests.push(request);
     return result('issue: https://github.com/acme/reread/issues/9');
