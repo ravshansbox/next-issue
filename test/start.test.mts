@@ -267,7 +267,7 @@ async function startWithSkills(t: TestContext, root: string, home: string): Prom
 const OUTDATED_ANSWER =
   '---\nname: answer-hand-over\ndescription: Answer a next-issue hand-over.\n---\n\nold\n';
 
-test('a user without Python who runs start reaches the worker, keeps the old skill and sees why the refresh was skipped', async (t) => {
+test('a user without Python who runs start reaches the worker, gets the shipped skill and sees updated with its folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
   const bin = await tempDir();
@@ -281,10 +281,8 @@ test('a user without Python who runs start reaches the worker, keeps the old ski
   expect(await started.exited, started.stderr()).toBe(0);
   expect(fake.calls.length).toBe(1);
   fake.finish();
-  expect(
-    started.stderr().includes(`skipped refresh of ${project}: spawn python3 ENOENT`),
-  ).toBeTruthy();
-  expect(await readFile(join(project, 'SKILL.md'), 'utf8')).toBe(OUTDATED_ANSWER);
+  await assertShipped(project, 'answer-hand-over');
+  expect(started.stderr()).toMatch(new RegExp(`^updated ${project}$`, 'm'));
   expect(await readdir(join(root, '.agents'))).toStrictEqual(['skills']);
 });
 

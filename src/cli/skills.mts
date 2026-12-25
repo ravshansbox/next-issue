@@ -1,12 +1,10 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
-import { hasCode, message } from '../shared/errors.mts';
+import { hasCode } from '../shared/errors.mts';
 import { unlessMissing } from '../shared/files.mts';
 import { git, succeeds } from '../shared/git.mts';
 import { OWN_SKILLS } from '../shared/own-skills.mts';
@@ -94,38 +92,6 @@ async function removeUserSkills(root: string): Promise<string[]> {
   return notes;
 }
 
-const EXCHANGE = `
-import ctypes
-import os
-import sys
-
-source = os.fsencode(sys.argv[1])
-target = os.fsencode(sys.argv[2])
-libc = ctypes.CDLL(None, use_errno=True)
-if sys.platform == 'darwin':
-    exchange = libc.renamex_np
-    exchange.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-    exchange.restype = ctypes.c_int
-    result = exchange(source, target, 0x2)
-else:
-    exchange = getattr(libc, 'renameat2', None)
-    if exchange is not None:
-        exchange.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        exchange.restype = ctypes.c_int
-        result = exchange(-100, source, -100, target, 0x2)
-    else:
-        numbers = {'x86_64': 316, 'aarch64': 276, 'arm64': 276, 'riscv64': 276}
-        libc.syscall.restype = ctypes.c_long
-        result = libc.syscall(numbers[os.uname().machine], -100, source, -100, target, 0x2)
-if result != 0:
-    sys.stderr.write(os.strerror(ctypes.get_errno()) + '\\n')
-    sys.exit(1)
-`;
-
-async function exchangePaths(source: string, target: string): Promise<void> {
-  await promisify(execFile)('python3', ['-c', EXCHANGE, source, target]);
-}
-
 async function removeAbandonedStaging(parent: string): Promise<void> {
   for (const name of await readdir(parent)) {
     const pid = /^next-issue-skill-(\d+)-/.exec(name)?.[1];
@@ -149,6 +115,18 @@ async function stagingRoot(folder: string): Promise<string> {
   return mkdtemp(join(parent, `next-issue-skill-${process.pid}-`));
 }
 
+async function publish(staging: string, target: string): Promise<boolean> {
+  try {
+    await rename(staging, target);
+    return true;
+  } catch (error) {
+    if (!hasCode(error, 'EEXIST') && !hasCode(error, 'ENOTEMPTY')) {
+      throw error;
+    }
+    return false;
+  }
+}
+
 async function replaceSkill(
   folder: string,
   name: string,
@@ -159,21 +137,14 @@ async function replaceSkill(
   const staging = join(root, name);
   try {
     await cp(join(SKILLS, name), staging, { recursive: true });
-    try {
-      await rename(staging, target);
-    } catch (error) {
-      if (!hasCode(error, 'EEXIST') && !hasCode(error, 'ENOTEMPTY')) {
-        throw error;
-      }
+    if (!(await publish(staging, target))) {
+      const previous = join(root, 'previous');
+      await unlessMissing(() => rename(target, previous));
       try {
-        await exchangePaths(staging, target);
+        await publish(staging, target);
       } catch (error) {
-        if (action !== 'updated') {
-          throw error;
-        }
-        const stderr = error instanceof Error && 'stderr' in error ? error.stderr : undefined;
-        const reason = (typeof stderr === 'string' && stderr.trim()) || message(error);
-        return `skipped refresh of ${target}: ${reason}`;
+        await unlessMissing(() => rename(previous, target));
+        throw error;
       }
     }
   } finally {
@@ -187,7 +158,8 @@ export async function installSkills(root: string): Promise<string[]> {
   for (const folder of skillsFolders(root)) {
     for (const name of OWN_SKILLS) {
       const target = join(folder, name);
-      if ((await skillHash(target)) !== undefined && !(await isOwnSkill(target))) {
+      const skill = await readSkill(target);
+      if (skill !== undefined && !isOwnSkill(skill)) {
         notes.push(`kept ${target}: not a next-issue skill`);
       } else {
         notes.push(await replaceSkill(folder, name));
@@ -197,43 +169,35 @@ export async function installSkills(root: string): Promise<string[]> {
   return [...notes, ...(await removeUserSkills(root))];
 }
 
-async function skillHash(folder: string): Promise<string | undefined> {
-  let entries: Dirent[];
-  try {
-    entries = await readdir(folder, { recursive: true, withFileTypes: true });
-  } catch (error) {
-    if (hasCode(error, 'ENOENT')) {
-      return undefined;
+type Skill = { hash: string; marked: boolean };
+
+async function readSkill(folder: string): Promise<Skill | undefined> {
+  return unlessMissing(async () => {
+    const entries: Dirent[] = await readdir(folder, { recursive: true, withFileTypes: true });
+    const files = entries
+      .filter((entry) => entry.isFile() && entry.name !== '.DS_Store')
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort();
+    const hash = createHash('sha256');
+    let marked = false;
+    for (const file of files) {
+      const content = await readFile(file);
+      marked ||=
+        file === join(folder, OWNERSHIP_MARKER) && content.toString() === OWNERSHIP_MARKER_TEXT;
+      hash.update(`${file.slice(folder.length)}\0`);
+      hash.update(content);
+      hash.update('\0');
     }
-    throw error;
-  }
-  const files = entries
-    .filter((entry) => entry.isFile() && entry.name !== '.DS_Store')
-    .map((entry) => join(entry.parentPath, entry.name))
-    .sort();
-  const hash = createHash('sha256');
-  for (const file of files) {
-    hash.update(`${file.slice(folder.length)}\0`);
-    hash.update(await readFile(file));
-    hash.update('\0');
-  }
-  return hash.digest('hex');
+    return { hash: hash.digest('hex'), marked };
+  });
 }
 
-async function isOwnSkill(folder: string, hash?: string): Promise<boolean> {
-  let marker: string | undefined;
-  try {
-    marker = await readFile(join(folder, OWNERSHIP_MARKER), 'utf8');
-  } catch (error) {
-    if (!hasCode(error, 'ENOENT')) {
-      throw error;
-    }
-  }
-  if (marker === OWNERSHIP_MARKER_TEXT) {
-    return true;
-  }
-  const installed = hash ?? (await skillHash(folder));
-  return installed !== undefined && LEGACY_SKILL_HASHES.has(installed);
+async function skillHash(folder: string): Promise<string | undefined> {
+  return (await readSkill(folder))?.hash;
+}
+
+function isOwnSkill({ hash, marked }: Skill): boolean {
+  return marked || LEGACY_SKILL_HASHES.has(hash);
 }
 
 async function isKnownShippedSkill(folder: string, name: string): Promise<boolean> {
@@ -290,18 +254,18 @@ export async function uninstallSkills(root: string): Promise<string[]> {
 
 async function refreshFolders(folders: string[], name: string, shipped: string | undefined) {
   const notes: string[] = [];
-  const hashes = await Promise.all(folders.map((folder) => skillHash(join(folder, name))));
-  if (hashes.every((hash) => hash === undefined)) {
+  const skills = await Promise.all(folders.map((folder) => readSkill(join(folder, name))));
+  if (skills.every((skill) => skill === undefined)) {
     return undefined;
   }
   for (const [index, folder] of folders.entries()) {
-    const hash = hashes[index];
-    if (hash === shipped) {
+    const skill = skills[index];
+    if (skill?.hash === shipped) {
       continue;
     }
-    if (hash === undefined) {
+    if (skill === undefined) {
       notes.push(await replaceSkill(folder, name));
-    } else if (await isOwnSkill(join(folder, name), hash)) {
+    } else if (isOwnSkill(skill)) {
       notes.push(await replaceSkill(folder, name, 'updated'));
     } else {
       notes.push(`kept ${join(folder, name)}: not a next-issue skill`);
@@ -330,8 +294,11 @@ export async function refreshSkills(root: string): Promise<string[]> {
 export async function untrackSkills(root: string): Promise<string[]> {
   const folders: string[] = [];
   for (const folder of PROJECT_SKILL_FOLDERS) {
-    if ((await isTracked(root, folder)) && (await isOwnSkill(join(root, folder.slice(0, -1))))) {
-      folders.push(folder);
+    if (await isTracked(root, folder)) {
+      const skill = await readSkill(join(root, folder.slice(0, -1)));
+      if (skill !== undefined && isOwnSkill(skill)) {
+        folders.push(folder);
+      }
     }
   }
   if (folders.length === 0) {

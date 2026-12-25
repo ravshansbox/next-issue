@@ -156,6 +156,109 @@ test('a user who runs init when copying the new skill fails keeps the previous s
   expect(await readdir(join(root, '.claude'))).toStrictEqual(['skills']);
 });
 
+const FAIL_PUBLISH = `
+import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const realRename = fs.rename;
+let failed = false;
+fs.rename = async (from, to) => {
+  if (!failed && String(to).endsWith('/.claude/skills/create-issue') && !existsSync(to)) {
+    failed = true;
+    throw Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' });
+  }
+  return realRename(from, to);
+};
+syncBuiltinESMExports();
+`;
+
+test('a user who runs init when moving the new skill into place fails keeps the previous skill, has no temporary folder left and gets an error and exit code 1', async (t) => {
+  const home = await tempDir();
+  const root = await repository();
+  const folder = join(root, '.claude', 'skills');
+  const target = join(folder, 'create-issue');
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
+  await writeFile(join(target, 'SKILL.md'), 'old\n');
+  const started = initCommand(t, root, home, [preload(FAIL_PUBLISH)]);
+  expect(await started.exited, started.stdout()).toBe(1);
+  expect(started.stderr()).toMatch(/^EIO/m);
+  expect(await readdir(folder)).toStrictEqual(['create-issue']);
+  expect((await readdir(target)).sort()).toStrictEqual(['.next-issue-skill', 'SKILL.md']);
+  expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe('old\n');
+  expect(await readdir(join(root, '.claude'))).toStrictEqual(['skills']);
+});
+
+const OTHER_WRITER = `
+import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const realRename = fs.rename;
+let written = false;
+fs.rename = async (from, to) => {
+  if (!written && String(to).endsWith('/.claude/skills/create-issue') && !existsSync(to)) {
+    written = true;
+    await fs.mkdir(to);
+    await fs.writeFile(to + '/SKILL.md', 'other\\n');
+  }
+  return realRename(from, to);
+};
+syncBuiltinESMExports();
+`;
+
+test('a user whose init finds that another process wrote the skill while replacing it gets exit code 0, keeps that copy and has no temporary folder left', async (t) => {
+  const home = await tempDir();
+  const root = await repository();
+  const folder = join(root, '.claude', 'skills');
+  const target = join(folder, 'create-issue');
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
+  await writeFile(join(target, 'SKILL.md'), 'old\n');
+  const started = initCommand(t, root, home, [preload(OTHER_WRITER)]);
+  expect(await started.exited, started.stderr()).toBe(0);
+  expect(await readdir(target)).toStrictEqual(['SKILL.md']);
+  expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe('other\n');
+  expect(await readdir(join(root, '.claude'))).toStrictEqual(['skills']);
+});
+
+const MOVE_WHILE_READ = `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const realReadFile = fs.readFile;
+let moved = false;
+fs.readFile = async (path, ...rest) => {
+  if (moved || !String(path).endsWith('/.claude/skills/create-issue/SKILL.md')) {
+    return realReadFile(path, ...rest);
+  }
+  moved = true;
+  const move = () => fs.rename(String(path).slice(0, -'/SKILL.md'.length), process.env.MOVED_SKILL);
+  if (process.env.MOVE_WHEN === 'before') {
+    await move();
+    return realReadFile(path, ...rest);
+  }
+  const content = await realReadFile(path, ...rest);
+  await move();
+  return content;
+};
+syncBuiltinESMExports();
+`;
+
+for (const when of ['before', 'after']) {
+  test(`a user whose init has another run move an installed skill away just ${when} init reads it gets exit code 0 and the shipped skill`, async (t) => {
+    const home = await tempDir();
+    const root = await repository();
+    const target = join(root, '.claude', 'skills', 'create-issue');
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, '.next-issue-skill'), 'next-issue\n');
+    await writeFile(join(target, 'SKILL.md'), 'old\n');
+    const env = { MOVE_WHEN: when, MOVED_SKILL: join(await tempDir(), 'create-issue') };
+    const started = initCommand(t, root, home, [preload(MOVE_WHILE_READ)], env);
+    expect(await started.exited, started.stderr()).toBe(0);
+    expect(started.stdout()).toContain(`wrote ${target}`);
+    await assertShipped(target, 'create-issue');
+  });
+}
+
 test('a user whose init is killed after staging the new skill keeps the previous skill, and the next init removes the leftover staging folder', async (t) => {
   const home = await tempDir();
   const root = await repository();
