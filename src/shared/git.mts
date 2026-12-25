@@ -637,13 +637,8 @@ export async function isLanded(cwd: string, base: string, remote: string): Promi
   return isAncestor(cwd, 'HEAD', remoteRef(remote, base));
 }
 
-export async function isOnBase(
-  cwd: string,
-  base: string,
-  remote: string,
-  sha: string,
-): Promise<boolean> {
-  const args = ['merge-base', '--is-ancestor', sha, await fetchBase(cwd, base, remote)];
+async function strictAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+  const args = ['merge-base', '--is-ancestor', ancestor, descendant];
   const result = await run('git', args, { cwd, question: true });
   const commandLine = `git ${args.join(' ')}`;
   if (result.timedOut) {
@@ -658,14 +653,31 @@ export async function isOnBase(
   return succeeded(result);
 }
 
+export async function isOnBase(
+  cwd: string,
+  base: string,
+  remote: string,
+  sha: string,
+): Promise<boolean> {
+  return strictAncestor(cwd, sha, await fetchBase(cwd, base, remote));
+}
+
+export type BaseAncestry =
+  | { relation: 'same' }
+  | { relation: 'newer'; head: string }
+  | { relation: 'gone' };
+
 export async function newerBaseHead(
   cwd: string,
   base: string,
   remote: string,
   sha: string,
-): Promise<string | undefined> {
+): Promise<BaseAncestry> {
   const head = await git(cwd, ['rev-parse', await fetchBase(cwd, base, remote)]);
-  return head !== sha && (await isAncestor(cwd, sha, head)) ? head : undefined;
+  if (!(await strictAncestor(cwd, sha, head))) {
+    return { relation: 'gone' };
+  }
+  return head === sha ? { relation: 'same' } : { relation: 'newer', head };
 }
 
 export async function deleteBranch(repo: Repo, branch: string): Promise<boolean> {

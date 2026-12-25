@@ -32,13 +32,16 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
     }
     checks = newer ?? checks;
   } else if (checks === 'pass' || checks === 'none') {
-    let reverted: boolean;
+    let standing: 'pass' | 'reverted' | 'gone';
     try {
-      reverted = await isRevertedByNewerBase(job, sha);
+      standing = await baseStandingAfterChecks(job, sha);
     } catch (error) {
       return unreadRevert(job, error);
     }
-    if (reverted) {
+    if (standing === 'gone') {
+      return baseGone(job, sha);
+    }
+    if (standing === 'reverted') {
       return revertedOnBase(job, 'landed commit');
     }
   }
@@ -125,6 +128,17 @@ async function revertedOnBase(job: Run, passed: string): Promise<Finished> {
   );
 }
 
+function baseGone(job: Run, sha: string): Promise<Finished> {
+  const { base } = job.context;
+  job.mainBroken = true;
+  job.state.halted = true;
+  return escalateAndFinish(
+    job,
+    `The landed commit \`${sha}\` is no longer on \`${base}\`, so the harness cannot tell whether the change is still there. ${HALT_NOTE}`,
+    'base rewritten',
+  );
+}
+
 export async function newerBaseResult(
   job: Run,
   sha: string,
@@ -134,10 +148,11 @@ export async function newerBaseResult(
   let waited = sha;
   try {
     for (;;) {
-      const head = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
-      if (head === undefined || head === waited) {
+      const ancestry = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
+      if (ancestry.relation !== 'newer' || ancestry.head === waited) {
         return undefined;
       }
+      const head = ancestry.head;
       const checks = await waitForChecks(job, head, { newer: true });
       if (checks !== 'cancelled') {
         if (checks !== 'pass') {
@@ -156,10 +171,19 @@ export async function newerBaseResult(
   }
 }
 
-async function isRevertedByNewerBase(job: Run, sha: string): Promise<boolean> {
+async function baseStandingAfterChecks(
+  job: Run,
+  sha: string,
+): Promise<'pass' | 'reverted' | 'gone'> {
   const { config, ports, base } = job.context;
-  const head = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
-  return head !== undefined && (await isLandedChangeReverted(job));
+  const ancestry = await ports.newerBaseHead(job.worktree, base, config.remote, sha);
+  if (ancestry.relation === 'same') {
+    return 'pass';
+  }
+  if (ancestry.relation === 'gone') {
+    return 'gone';
+  }
+  return (await isLandedChangeReverted(job)) ? 'reverted' : 'pass';
 }
 
 function isLandedChangeReverted(job: Run): Promise<boolean> {
