@@ -33,7 +33,7 @@ export function worktreeEnv(env: NodeJS.ProcessEnv, cwd: string | undefined): No
   if (found === null) {
     return env;
   }
-  const { INIT_CWD: _initCwd, ...kept } = env;
+  const { INIT_CWD: _initCwd, npm_config_user_agent: _npmUserAgent, ...kept } = env;
   if (env.PATH === undefined) {
     return kept;
   }
