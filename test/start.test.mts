@@ -20,7 +20,7 @@ import { ISSUE } from './harness.mts';
 import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
-import { stopWorker } from './worker-process.mts';
+import { stopDaemon, stopWorker } from './worker-process.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
@@ -79,6 +79,7 @@ function alive(pid: number): boolean {
 function expectNoWorkerLeft(t: TestContext, root: string): void {
   t.onTestFinished(async () => {
     await stopWorker(root);
+    await stopDaemon();
     const { socketPath, lockPath, logPath } = workerPaths(root);
     const pids = existsSync(logPath)
       ? [...readFileSync(logPath, 'utf8').matchAll(/ worker\.start .* pid=(\d+)/g)]
@@ -1336,6 +1337,8 @@ test('a user who runs status against an older worker with a watch run going sees
     to: version,
     resumes: true,
   });
+  other.send({ type: 'stop', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.upgrade === undefined);
   fake.finish();
 });
 

@@ -32,7 +32,7 @@ import {
 } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect } from './worker-harness.mts';
-import { stopWorker } from './worker-process.mts';
+import { stopDaemon, stopWorker } from './worker-process.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
 
@@ -65,6 +65,7 @@ async function serveWorker(t: TestContext, root: string, env: NodeJS.ProcessEnv 
       child.kill('SIGKILL');
     }
     await exited;
+    await stopDaemon();
   });
   for (let left = 600; left > 0 && !stderr.includes('worker.start'); left -= 1) {
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -454,7 +455,10 @@ async function watchingRun(t: TestContext, root: string) {
   });
   await serveBase(root);
   const env = await idleGh(t);
-  t.onTestFinished(() => stopWorker(root));
+  t.onTestFinished(async () => {
+    await stopWorker(root);
+    await stopDaemon();
+  });
   const { stderr } = await promisify(execFile)(process.execPath, [CLI, 'start', '--watch', 'on'], {
     cwd: root,
     env,
@@ -648,7 +652,10 @@ test('a user who serves the repository while another process holds worker.lock s
 });
 
 async function singleRun(t: TestContext, root: string) {
-  t.onTestFinished(() => stopWorker(root));
+  t.onTestFinished(async () => {
+    await stopWorker(root);
+    await stopDaemon();
+  });
   const { stderr } = await promisify(execFile)(process.execPath, [CLI, 'start', '--watch', 'off'], {
     cwd: root,
   });
