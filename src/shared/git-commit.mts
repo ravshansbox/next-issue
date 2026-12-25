@@ -9,6 +9,8 @@ import {
   indexedSubmodules,
   revision,
   stageAll,
+  stagedPaths,
+  stagedSubmodules,
   succeeds,
   untrackedNestedRepositoryExclusions,
 } from './git.mts';
@@ -101,23 +103,6 @@ export async function stageParentFiles(cwd: string): Promise<void> {
     ...(await indexedSubmodules(cwd)).map(excludePath),
   ];
   await stageAll(cwd, excluded);
-}
-
-async function stagedPaths(cwd: string): Promise<Set<string>> {
-  const output = await git(cwd, [
-    'diff',
-    '--cached',
-    '--name-only',
-    '-z',
-    '--no-renames',
-    '--ignore-submodules=none',
-  ]);
-  return new Set(output.split('\0'));
-}
-
-async function stagedSubmodules(cwd: string): Promise<string[]> {
-  const staged = await stagedPaths(cwd);
-  return (await indexedSubmodules(cwd)).filter((path) => staged.has(path));
 }
 
 async function changedSubmodules(cwd: string): Promise<string[]> {

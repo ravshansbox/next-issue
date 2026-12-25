@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
-import { cp, lstat, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { evenWhenStopped } from './children.mts';
+import { hasCode } from './errors.mts';
 import { failedWith, must, run, succeeded } from './exec.mts';
 import { oneAtATime } from './lock.mts';
 import { lines } from './text.mts';
@@ -91,8 +92,8 @@ function foldCase(name: string): string {
   return name.normalize('NFC').toLowerCase();
 }
 
-async function caseRenamedPaths(cwd: string): Promise<string[]> {
-  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
+async function caseRenamedPaths(cwd: string, runGit = git): Promise<string[]> {
+  const entries = await runGit(cwd, ['ls-files', '--stage', '-z']);
   const paths = new Set<string>();
   const spellings = new Map<string, Set<string>>();
   for (const entry of entries.split('\0').filter(Boolean)) {
@@ -178,13 +179,13 @@ export async function keepingIndexCase<T>(cwd: string, write: () => Promise<T>):
   }
 }
 
-export async function stageAll(cwd: string, excluded: string[]): Promise<void> {
-  const renamed = await caseRenamedPaths(cwd);
+export async function stageAll(cwd: string, excluded: string[], runGit = git): Promise<void> {
+  const renamed = await caseRenamedPaths(cwd, runGit);
   if (renamed.length > 0) {
     const paths = renamed.map((path) => `:(literal,top)${path}`);
-    await git(cwd, ['rm', '--cached', '--force', '--quiet', '--', ...paths]);
+    await runGit(cwd, ['rm', '--cached', '--force', '--quiet', '--', ...paths]);
   }
-  await git(cwd, ['add', '-A', '--', ...excluded]);
+  await runGit(cwd, ['add', '-A', '--', ...excluded]);
 }
 
 export async function diff(cwd: string, base: string, remote: string): Promise<string> {
@@ -257,8 +258,25 @@ export async function ignoredPaths(cwd: string, folded = false): Promise<string[
   return output.split('\0').filter(Boolean);
 }
 
-export async function indexedSubmodules(cwd: string): Promise<string[]> {
-  const entries = await git(cwd, ['ls-files', '--stage', '-z']);
+export async function stagedPaths(cwd: string, runGit = git): Promise<Set<string>> {
+  const output = await runGit(cwd, [
+    'diff',
+    '--cached',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    '--ignore-submodules=none',
+  ]);
+  return new Set(output.split('\0'));
+}
+
+export async function stagedSubmodules(cwd: string, runGit = git): Promise<string[]> {
+  const staged = await stagedPaths(cwd, runGit);
+  return (await indexedSubmodules(cwd, runGit)).filter((path) => staged.has(path));
+}
+
+export async function indexedSubmodules(cwd: string, runGit = git): Promise<string[]> {
+  const entries = await runGit(cwd, ['ls-files', '--stage', '-z']);
   return entries.split('\0').flatMap((entry) => {
     const separator = entry.indexOf('\t');
     if (separator === -1 || !/^160000 [0-9a-f]+ 0$/.test(entry.slice(0, separator))) {
@@ -282,16 +300,19 @@ export function excludePath(path: string): string {
   return `:(exclude,literal,top)${path}`;
 }
 
-async function untrackedNestedRepositories(cwd: string): Promise<string[]> {
-  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
+async function untrackedNestedRepositories(cwd: string, runGit = git): Promise<string[]> {
+  const untracked = await runGit(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
   return untracked
     .split('\0')
     .filter((path) => path.endsWith('/'))
     .map((path) => path.slice(0, -1));
 }
 
-export async function untrackedNestedRepositoryExclusions(cwd: string): Promise<string[]> {
-  return (await untrackedNestedRepositories(cwd)).map(excludePath);
+export async function untrackedNestedRepositoryExclusions(
+  cwd: string,
+  runGit = git,
+): Promise<string[]> {
+  return (await untrackedNestedRepositories(cwd, runGit)).map(excludePath);
 }
 
 export type HeldCheckouts = { restore: () => Promise<void>; drop: () => Promise<void> };
@@ -340,33 +361,50 @@ export async function stageEverything(cwd: string): Promise<void> {
 
 const SNAPSHOT_IDENTITY = ['-c', 'user.name=next-issue', '-c', 'user.email=next-issue@localhost'];
 
-export async function saveEdits(cwd: string): Promise<string | undefined> {
+async function snapshotTree(cwd: string): Promise<string | undefined> {
   if (!(await isDirty(cwd))) {
     return undefined;
   }
+  const liveIndex = resolve(cwd, await git(cwd, ['rev-parse', '--git-path', 'index']));
+  const folder = await mkdtemp(join(tmpdir(), 'next-issue-index-'));
+  const index = join(folder, 'index');
+  const runGit = (cwd: string, args: string[]) =>
+    must('git', args, { cwd, env: { GIT_INDEX_FILE: index } });
   try {
-    await stageEverything(cwd);
-    const tree = await git(cwd, ['write-tree']);
-    if (tree === (await git(cwd, ['rev-parse', 'HEAD^{tree}']))) {
-      return undefined;
-    }
-    return await git(cwd, [
-      ...SNAPSHOT_IDENTITY,
-      'commit-tree',
-      tree,
-      '-p',
-      'HEAD',
-      '-m',
-      'next-issue: edits',
-    ]);
+    await copyFile(liveIndex, index).catch((error: unknown) => {
+      if (!hasCode(error, 'ENOENT')) {
+        throw error;
+      }
+    });
+    const excluded = [
+      ...(await untrackedNestedRepositoryExclusions(cwd, runGit)),
+      ...(await stagedSubmodules(cwd, runGit)).map(excludePath),
+    ];
+    await stageAll(cwd, excluded, runGit);
+    return await runGit(cwd, ['write-tree']);
   } finally {
-    await git(cwd, ['reset', '-q']);
+    await rm(folder, { recursive: true, force: true });
   }
 }
 
+export async function saveEdits(cwd: string): Promise<string | undefined> {
+  const tree = await snapshotTree(cwd);
+  if (tree === undefined || tree === (await git(cwd, ['rev-parse', 'HEAD^{tree}']))) {
+    return undefined;
+  }
+  return git(cwd, [
+    ...SNAPSHOT_IDENTITY,
+    'commit-tree',
+    tree,
+    '-p',
+    'HEAD',
+    '-m',
+    'next-issue: edits',
+  ]);
+}
+
 export async function worktreeTree(cwd: string): Promise<string> {
-  const snapshot = await saveEdits(cwd);
-  return git(cwd, ['rev-parse', `${snapshot ?? 'HEAD'}^{tree}`]);
+  return (await snapshotTree(cwd)) ?? git(cwd, ['rev-parse', 'HEAD^{tree}']);
 }
 
 export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {

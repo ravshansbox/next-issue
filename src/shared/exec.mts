@@ -15,6 +15,7 @@ export type RunResult = {
 
 export type RunOptions = {
   cwd?: string;
+  env?: NodeJS.ProcessEnv;
   input?: string;
   show?: boolean;
   timeoutMs?: number;
@@ -72,7 +73,7 @@ function spawnChild(command: string, args: string[], options: RunOptions): Child
   const recursionOff = command === 'git' && !USER_RECURSION.has(args[0] ?? '');
   return spawn(command, recursionOff ? [...GIT_DEFAULTS, ...args] : args, {
     cwd: options.cwd,
-    env: worktreeEnv(process.env, options.cwd),
+    env: worktreeEnv({ ...process.env, ...options.env }, options.cwd),
     detached: true,
     stdio: [
       options.input === undefined ? 'ignore' : 'pipe',
