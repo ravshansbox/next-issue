@@ -48,7 +48,7 @@ export async function openJob(
   if (state.squashing !== undefined) {
     await restoreSquashWorktree(repo, issue.number, branch, state.squashing);
   }
-  const worktree = await openWorktree(context, issue, log, branch, start);
+  const worktree = await openWorktree(context, issue, log, branch, start, state);
   const branchHead = leaseHead(state, worktree);
   const unseen = state.baseSeen === undefined && worktree.baseHead !== '';
   if (unseen) {
@@ -106,11 +106,20 @@ async function openWorktree(
   log: Recorder,
   branch: string,
   start: boolean,
+  state: IssueState,
 ): Promise<OpenedWorktree> {
   const { repo, config, ports } = context;
   const added = await log.step('worktree', { branch }, () =>
     oneAtATime(repo.root, () =>
-      ports.addWorktree(repo, issue.number, branch, context.base, config.remote, start),
+      ports.addWorktree(
+        repo,
+        issue.number,
+        branch,
+        context.base,
+        config.remote,
+        start,
+        state.branchRewrite,
+      ),
     ),
   );
   if (!added.baseUpdated) {

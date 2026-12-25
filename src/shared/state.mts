@@ -16,6 +16,8 @@ export type PendingHandOver = {
   preserveWorktree?: boolean;
 };
 
+export type BranchRewrite = { from: string; to: string };
+
 export type IssueState = {
   issue: number;
   phase: Phase;
@@ -43,6 +45,7 @@ export type IssueState = {
   squashing?: string;
   reviewing?: string;
   branchHead?: string;
+  branchRewrite?: BranchRewrite;
   setupBase?: string;
   setupHead?: string;
   approvedHead?: string;
@@ -147,6 +150,10 @@ function isReviewRound(value: unknown): value is ReviewRound {
   );
 }
 
+function isBranchRewrite(value: unknown): value is BranchRewrite {
+  return isRecord(value) && typeof value.from === 'string' && typeof value.to === 'string';
+}
+
 function isPending(value: unknown): value is PendingHandOver {
   return (
     isRecord(value) &&
@@ -186,6 +193,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.squashing, 'string') &&
     isOptional(value.reviewing, 'string') &&
     isOptional(value.branchHead, 'string') &&
+    (value.branchRewrite === undefined || isBranchRewrite(value.branchRewrite)) &&
     isOptional(value.setupBase, 'string') &&
     isOptional(value.setupHead, 'string') &&
     isOptional(value.approvedHead, 'string') &&

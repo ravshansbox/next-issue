@@ -22,6 +22,7 @@ import {
   succeeds,
 } from './git.mts';
 import { WORKTREE_DIR } from './worktree-env.mts';
+import type { BranchRewrite } from './state.mts';
 
 type Worktree = {
   path: string;
@@ -51,6 +52,7 @@ export async function addWorktree(
   base: string,
   remote: string,
   start: boolean,
+  rewrite?: BranchRewrite,
 ): Promise<Worktree> {
   const remoteBase = remoteRef(remote, base);
   const baseUpdated = await fastForwardBase(repo, base, remote);
@@ -86,12 +88,23 @@ export async function addWorktree(
     await checkoutIssueBranch(path, ['-B', branch, target]);
   }
   if (pushed) {
-    await bringToRemoteHead(path, remoteHead);
+    await bringToRemoteHead(path, remoteHead, rewrite);
   }
   return { path, baseUpdated, remoteHead, baseHead };
 }
 
-async function bringToRemoteHead(path: string, remoteHead: string): Promise<void> {
+async function bringToRemoteHead(
+  path: string,
+  remoteHead: string,
+  rewrite?: BranchRewrite,
+): Promise<void> {
+  if (
+    rewrite !== undefined &&
+    rewrite.from === remoteHead &&
+    (await revision(path)) === rewrite.to
+  ) {
+    return;
+  }
   if (await isAncestor(path, remoteHead, 'HEAD')) {
     if (await succeeds(path, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) {
       await resetHard(path, 'HEAD');
