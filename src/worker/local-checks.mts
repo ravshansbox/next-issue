@@ -43,7 +43,7 @@ async function runChecks(job: Run, change: string): Promise<Failed | undefined> 
   const head = await ports.revision(worktree);
   for (const check of CHECKS) {
     const command = check === 'test' ? testCommand(config.commands) : config.commands[check];
-    if (check === 'test') {
+    if (check === 'test' && config.commands.testChanged !== undefined) {
       await ports.uncommit(worktree, change);
     }
     const result = await log.step('check', { cmd: command }, () =>

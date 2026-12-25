@@ -158,7 +158,9 @@ async function runTest(job: Run, stage: 'qa' | 'implementer', command: string): 
   const { context, log, worktree, branch } = job;
   const { config, ports } = context;
   const head = await ports.revision(worktree);
-  await ports.uncommit(worktree, head, context.base, config.remote);
+  if (config.commands.testChanged !== undefined) {
+    await ports.uncommit(worktree, head, context.base, config.remote);
+  }
   const result = await log.step('check', { cmd: command, stage }, () =>
     ports.runCheck(command, worktree, minutesToMs(config.checksTimeoutMinutes), config.logMaxChars),
   );

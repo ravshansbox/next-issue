@@ -88,6 +88,8 @@ No person checks a change before it lands, so the config must hold these shell c
 
 Two differences apply to a command that runs in a worktree of the harness, including git hooks and agents: a `PATH` entry `<main worktree>/<folder>/node_modules/.bin`, such as the one `npx` adds, is replaced in its place by the same folder of that worktree. So a tool named directly, such as `prettier`, is the version that the branch installs. Such a command also does not inherit `INIT_CWD` or `npm_config_user_agent` from the harness. Yarn 1 and Bun would keep the `INIT_CWD` set by `npx`, and Bun would keep the npm user agent instead of setting its own. Other npm settings, such as `npm_config_registry`, still reach the command.
 
+The full suite (`test`) runs against the committed tree, including any temporary commit of `setup` output made for the local checks before landing. Only `testChanged` sees the issue changes as uncommitted.
+
 The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
 
 Files that git ignores do not land. The reviewer is told which ignored paths the QA agent, implementer and fixer created, with a new wholly ignored folder as one line, including files that a later agent adds to it. The list holds at most 200 paths, taken in turn from each folder, and says how many are left out.
