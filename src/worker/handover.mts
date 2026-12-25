@@ -1,8 +1,8 @@
 import { runStopped } from '../shared/children.mts';
 import { type Cli, leftoverLabels } from '../shared/config.mts';
 import { elapsedMs } from '../shared/durations.mts';
-import { errorMatches, message } from '../shared/errors.mts';
-import { commitLink, NETWORK_FAULT } from '../shared/gh.mts';
+import { message } from '../shared/errors.mts';
+import { commitLink } from '../shared/gh.mts';
 import type { Issue } from '../shared/github.mts';
 import { HAND_OVER, threadEnd } from './hand-over-comments.mts';
 import { type Context, type Finished, type Run, setStatus } from './job.mts';
@@ -10,7 +10,7 @@ import { oneAtATime } from '../shared/lock.mts';
 import type { Recorder } from './observe.mts';
 import type { Fields } from '../shared/render.mts';
 import { revertFailedFix } from './revert.mts';
-import { logIssueError } from './skip.mts';
+import { githubOutage, logIssueError } from './skip.mts';
 import { dropState, type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 import type { IssueReport, Outcome } from '../shared/summary.mts';
 import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
@@ -51,7 +51,7 @@ export async function escalateAndFinish(
     );
     return {
       done: true,
-      report: { ...report, ...(errorMatches(error, NETWORK_FAULT) ? { unreachable: true } : {}) },
+      report: { ...report, ...githubOutage(error) },
     };
   }
   return { done: true, report: await finish(job, 'needs-human', reason, preserveWorktree) };
@@ -423,7 +423,7 @@ export async function claimedError(
   }
   const preserveWorktree = error instanceof BranchFastForwardError;
   let handedOver = false;
-  let unreachable = false;
+  let handOverFailure: unknown;
   try {
     const kept = error instanceof HandOverFailed ? error.pending : earlier;
     await handOver(
@@ -437,7 +437,7 @@ export async function claimedError(
     );
     handedOver = true;
   } catch (failure) {
-    unreachable = errorMatches(failure, NETWORK_FAULT);
+    handOverFailure = failure;
     log.event('hand-over.error', { error: message(failure) });
   }
   logIssueError(log, error, started);
@@ -447,7 +447,7 @@ export async function claimedError(
   const report = {
     ...issueReport(issue.number, 'error', state, started, reason),
     ...(handedOver ? { handedOver } : {}),
-    ...(unreachable ? { unreachable } : {}),
+    ...githubOutage(handOverFailure),
   };
   if (!(error instanceof UnsettledBase)) {
     return report;

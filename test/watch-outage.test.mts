@@ -1,9 +1,15 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import type { Issue } from '../src/shared/github.mts';
+import { setRetrySleep } from '../src/shared/gh.mts';
+import { type Issue, openBlockers, viewIssue } from '../src/shared/github.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { watchIssues } from '../src/worker/watch.mts';
+import { fakeClock } from './fake-clock.mts';
+import { DENIED, installGh } from './fake-gh.mts';
 import { type Harness, harness, ISSUE, roles } from './harness.mts';
+import { tempDir } from './temp-dir.mts';
 
 const OUTAGE = 'gh failed with code 1: error connecting to api.github.com';
 
@@ -30,7 +36,10 @@ function connection(target: Harness) {
   return github;
 }
 
-async function watchPasses(target: Harness, beforePass: () => void = () => undefined) {
+async function watchPasses(
+  target: Harness,
+  betweenPasses: (waits: number) => void | Promise<void> = () => undefined,
+) {
   const { context } = target;
   let waits = 0;
   await watchIssues({
@@ -39,7 +48,7 @@ async function watchPasses(target: Harness, beforePass: () => void = () => undef
     stop: () => false,
     wait: async () => {
       waits += 1;
-      beforePass();
+      await betweenPasses(waits);
       return waits < 4;
     },
     passEnd: async () => undefined,
@@ -75,6 +84,81 @@ function outcome(target: Harness) {
 function kinds(target: Harness) {
   return target.events.map((record) => record.kind);
 }
+
+test.for([
+  {
+    read: 'blocker read',
+    command: '"api "*"/issues/7/dependencies/blocked_by "*',
+    response: '[]',
+    ports: { openBlockers },
+  },
+  {
+    read: 'fresh issue read',
+    command: '"issue view 7 "*',
+    ports: { viewIssue },
+    response: JSON.stringify({
+      ...ISSUE,
+      labels: ISSUE.labels.map((name) => ({ name })),
+      state: 'OPEN',
+    }),
+  },
+])(
+  'a user whose watching run hits a GitHub outage during the $read sees the same run close the issue after recovery',
+  async ({ command, response, ports }, t) => {
+    const target = await harness(t);
+    connection(target);
+    const directory = await tempDir();
+    const recovered = join(directory, 'recovered');
+    setRetrySleep(fakeClock().sleep);
+    t.onTestFinished(() => setRetrySleep());
+    await installGh(
+      t,
+      directory,
+      `case "$*" in
+  ${command})
+    if [ ! -e '${recovered}' ]; then
+      echo 'gh: Service Unavailable (HTTP 503)' >&2
+      exit 1
+    fi
+    printf '%s\\n' '${response}' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`,
+    );
+    Object.assign(target.context.ports, ports);
+
+    await watchPasses(target, async (waits) => {
+      if (waits === 1) {
+        expect(target.events).toContainEqual(
+          expect.objectContaining({
+            kind: 'issue.error',
+            issue: 7,
+            error: expect.stringContaining('HTTP 503'),
+          }),
+        );
+        expect(kinds(target)).not.toContain('issue.start');
+        await writeFile(recovered, '');
+      }
+    });
+
+    expect(target.closed).toEqual([7]);
+  },
+);
+
+test('a user whose watching run is denied access to a ready issue’s blockers sees one error and no claim on later passes', async (t) => {
+  const target = await harness(t);
+  connection(target);
+  target.context.ports.openBlockers = async () => {
+    throw new Error(`gh failed with code 1: ${DENIED}`);
+  };
+
+  await watchPasses(target);
+
+  expect(target.events.filter((record) => record.kind === 'issue.error')).toEqual([
+    expect.objectContaining({ issue: 7, error: expect.stringContaining(DENIED) }),
+  ]);
+  expect(kinds(target)).not.toContain('issue.start');
+});
 
 test('a user of a watching run whose GitHub connection drops while an issue is worked on sees the run finish that issue once the connection is back', async (t) => {
   const target = await harness(t);

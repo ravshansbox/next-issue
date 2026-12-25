@@ -1,7 +1,8 @@
 import type { Config } from '../shared/config.mts';
 import { runStopped } from '../shared/children.mts';
 import { elapsedMs } from '../shared/durations.mts';
-import { message } from '../shared/errors.mts';
+import { errorMatches, message } from '../shared/errors.mts';
+import { NETWORK_FAULT } from '../shared/gh.mts';
 import type { Repo } from '../shared/git.mts';
 import type { Issue, IssueSearchStart } from '../shared/github.mts';
 import { handOverReply } from './hand-over-comments.mts';
@@ -301,7 +302,7 @@ function readError(
   started: number,
 ): IssueReport {
   if (!runStopped()) {
-    return unclaimedError(log, issue, error, started);
+    return { ...unclaimedError(log, issue, error, started), ...githubOutage(error) };
   }
   if (saved !== undefined) {
     return stopNow(log, issue, saved, started);
@@ -318,6 +319,10 @@ export function unclaimedError(
 ): IssueReport {
   const { reason, ms } = logIssueError(log, error, started);
   return { ...skipped(issue), outcome: 'error', reason, ms };
+}
+
+export function githubOutage(error: unknown): Pick<IssueReport, 'unreachable'> {
+  return errorMatches(error, NETWORK_FAULT) ? { unreachable: true } : {};
 }
 
 export function logIssueError(
