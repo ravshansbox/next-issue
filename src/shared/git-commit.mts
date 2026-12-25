@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { message } from './errors.mts';
 import {
   excludePath,
@@ -207,7 +207,7 @@ export async function commitStaged(
       await commit(['-m', commitMessage]);
       return;
     }
-    const file = join(folder, 'COMMIT_EDITMSG');
+    const file = resolve(cwd, await git(cwd, ['rev-parse', '--git-path', 'COMMIT_EDITMSG']));
     await writeFile(file, `${commitMessage}\n`);
     await runHook(cwd, 'pre-commit');
     await runHook(cwd, 'prepare-commit-msg', file, 'message');

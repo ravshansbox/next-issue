@@ -168,3 +168,49 @@ test('the worker commits with no hooks and does not run prepare-commit-msg when 
     expect.objectContaining({ code: 'ENOENT' }),
   );
 });
+
+const READS_COMMIT_EDITMSG =
+  '#!/bin/sh\ngrep -q "^docs: " "$(git rev-parse --git-path COMMIT_EDITMSG)" || { echo bad subject >&2; exit 1; }\n';
+
+const REWRITES_WORKTREE_MESSAGE = `#!/bin/sh
+[ "$1" -ef "$(git rev-parse --git-path COMMIT_EDITMSG)" ] || { echo other message file >&2; exit 1; }
+[ "$(head -n 1 "$1")" = "docs: add a guide" ] || { echo other message >&2; exit 1; }
+echo "added by $(basename "$0")" >> "$1"
+`;
+
+async function worktreeWithMessageHooks(hookScripts: Record<string, string>): Promise<string> {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  const hooks = join(path, '..', 'hooks');
+  await mkdir(hooks, { recursive: true });
+  for (const [name, script] of Object.entries(hookScripts)) {
+    await writeFile(join(hooks, name), script);
+    await chmod(join(hooks, name), 0o755);
+  }
+  await git(path, 'config', 'core.hooksPath', hooks);
+  await git(path, 'config', 'user.name', 't');
+  await git(path, 'config', 'user.email', 't@t');
+  await writeFile(join(path, 'guide.md'), 'guide\n');
+  return path;
+}
+
+test('the worker commits a valid subject in a new worktree when the commit-msg hook reads COMMIT_EDITMSG, as commitlint --edit does', async () => {
+  const path = await worktreeWithMessageHooks({ 'commit-msg': READS_COMMIT_EDITMSG });
+  expect(await commitAll(path, 'docs: add a guide')).toBe(true);
+});
+
+test('the worker gets a hook error for a bad subject after a good commit when the commit-msg hook reads COMMIT_EDITMSG, as commitlint --edit does', async () => {
+  const path = await worktreeWithMessageHooks({ 'commit-msg': READS_COMMIT_EDITMSG });
+  await commitAll(path, 'docs: add a guide', { hooks: false });
+  await writeFile(join(path, 'guide.md'), 'longer guide\n');
+  await expect(commitAll(path, 'Bad subject')).rejects.toThrow(/bad subject/);
+});
+
+test('the worker passes the worktree COMMIT_EDITMSG to both message hooks and commits its own message when they rewrite that file', async () => {
+  const path = await worktreeWithMessageHooks({
+    'prepare-commit-msg': REWRITES_WORKTREE_MESSAGE,
+    'commit-msg': REWRITES_WORKTREE_MESSAGE,
+  });
+  expect(await commitAll(path, 'docs: add a guide')).toBe(true);
+  expect(await git(path, 'log', '-1', '--format=%B')).toBe('docs: add a guide');
+});
