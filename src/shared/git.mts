@@ -108,14 +108,17 @@ async function caseRenamedPaths(cwd: string, runGit = git): Promise<string[]> {
       paths.add(path);
     }
   }
-  const listings = new Map<string, Promise<string[]>>();
-  const list = (folder: string): Promise<string[]> => {
+  type Listing = { exact: Set<string>; folded: Set<string> };
+  const listings = new Map<string, Promise<Listing>>();
+  const list = (folder: string): Promise<Listing> => {
     const listing =
       listings.get(folder) ??
-      readdir(join(cwd, folder)).then(
-        (names) => names.map((name) => name.normalize('NFC')),
-        () => [],
-      );
+      readdir(join(cwd, folder))
+        .catch((): string[] => [])
+        .then((names) => ({
+          exact: new Set(names.map((name) => name.normalize('NFC'))),
+          folded: new Set(names.map(foldCase)),
+        }));
     listings.set(folder, listing);
     return listing;
   };
@@ -123,12 +126,9 @@ async function caseRenamedPaths(cwd: string, runGit = git): Promise<string[]> {
     const segments = path.split('/');
     for (const [depth, segment] of segments.entries()) {
       const names = await list(segments.slice(0, depth).join('/'));
-      if (!names.includes(segment.normalize('NFC'))) {
+      if (!names.exact.has(segment.normalize('NFC'))) {
         const prefix = segments.slice(0, depth + 1).join('/');
-        return (
-          spellings.get(foldCase(prefix))?.size === 1 &&
-          names.some((name) => foldCase(name) === foldCase(segment))
-        );
+        return spellings.get(foldCase(prefix))?.size === 1 && names.folded.has(foldCase(segment));
       }
     }
     return false;
