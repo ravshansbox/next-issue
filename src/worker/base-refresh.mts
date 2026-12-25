@@ -86,6 +86,11 @@ export async function refreshBase(job: Run): Promise<Finished | undefined> {
     }
   }
   const title = state.title;
+  if (state.phase === 'approved' && (await ports.revision(worktree)) !== state.approvedHead) {
+    state.phase = 'review';
+    state.approvedHead = undefined;
+    await writeState(context.repo, state);
+  }
   let result: MergedBase | Finished;
   try {
     result = await mergeBaseChange(job);
