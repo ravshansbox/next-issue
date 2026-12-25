@@ -46,7 +46,14 @@ async function realTools(
   const target = await harness(t, {
     root: repo.root,
     config: {
-      commands: { format: 'true', typecheck: 'true', lint: 'true', test: 'true', ...commands },
+      commands: {
+        format: 'true',
+        typecheck: 'true',
+        lint: 'true',
+        test: 'true',
+        ...commands,
+        setup: `if [ -f .git ]; then ${commands.setup}; fi`,
+      },
     },
   });
   useGit(target, async () => undefined);

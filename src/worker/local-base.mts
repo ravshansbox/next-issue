@@ -1,5 +1,6 @@
 import type { Run } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
+import { setUpMain } from './worktree-setup.mts';
 
 export type BaseUpdate = 'updated' | 'behind' | 'fetch-failed';
 
@@ -8,7 +9,7 @@ export async function updateLocalBase(job: Run): Promise<BaseUpdate> {
   const { repo, ports, config, base } = context;
   try {
     const updated = await oneAtATime(repo.root, () =>
-      ports.fastForwardBase(repo, base, config.remote),
+      ports.fastForwardBase(repo, base, config.remote, () => setUpMain(context, log)),
     );
     if (updated) {
       return 'updated';

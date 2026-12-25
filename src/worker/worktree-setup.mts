@@ -2,8 +2,10 @@ import { hostname } from 'node:os';
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { succeeded } from '../shared/exec.mts';
+import { message } from '../shared/errors.mts';
 import { escalateAndFinish } from './handover.mts';
-import { type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
+import { type Context, type Finished, ROUND_CONTINUE, type Round, type Run } from './job.mts';
+import type { Recorder } from './observe.mts';
 import type { SetupResult } from './ports.mts';
 import { keepTail } from '../shared/text.mts';
 import { heldOnBase, unsettledNote } from './unsettled.mts';
@@ -107,6 +109,29 @@ async function runSetup(job: Run): Promise<SetupResult> {
   return setup;
 }
 
+export async function setUpMain(context: Context, log: Recorder): Promise<void> {
+  const { config, ports, repo } = context;
+  const command = config.commands.setup;
+  try {
+    const setup = await log.step('main-setup', { cmd: command }, () =>
+      ports.runSetup(command, repo.root, minutesToMs(config.setupTimeoutMinutes)),
+    );
+    if (!succeeded(setup)) {
+      log.event('main-setup.fail', failureDetails(setup));
+    }
+  } catch (error) {
+    log.event('main-setup.fail', { error: message(error) });
+  }
+}
+
+function failureDetails(setup: SetupResult) {
+  return {
+    code: setup.code,
+    timedOut: setup.timedOut === true,
+    stderr: keepTail(setup.stderr.trim(), 2000),
+  };
+}
+
 async function setupFailed(
   job: Run,
   setup: SetupResult,
@@ -114,11 +139,7 @@ async function setupFailed(
   when = '',
 ): Promise<Finished> {
   const late = setup.timedOut === true;
-  job.log.event('setup.fail', {
-    code: setup.code,
-    timedOut: late,
-    stderr: keepTail(setup.stderr.trim(), 2000),
-  });
+  job.log.event('setup.fail', failureDetails(setup));
   if (unsettled !== '') {
     job.mainBroken = true;
     job.state.halted = true;

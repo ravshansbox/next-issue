@@ -90,7 +90,9 @@ Two differences apply to a command that runs in a worktree of the harness, inclu
 
 The full suite (`test`) runs against the committed tree, including any temporary commit of `setup` output made for the local checks before landing. Only `testChanged` sees the issue changes as uncommitted.
 
-The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
+In a worktree of the harness, it discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
+
+The harness also runs `setup` in your main worktree each time it fast-forwards the base branch there to new commits: when it opens an issue, after a landing and after a revert. It does not run it there when no new commit arrives, when the fast-forward is refused, when another branch is checked out, or after you pull or merge yourself. The command does not inherit `INIT_CWD` or `npm_config_user_agent` there either. It can change files, including ignored ones such as `node_modules` while you use them. The harness discards, resets, stages and commits none of them, so a changed tracked file, such as a lockfile, stays and can stop a later fast-forward. When `setup` fails or takes longer than `setupTimeoutMinutes` there, the run log records `main-setup.fail`, and the issue, the landing and the run go on. Such a failure does not count towards the two failed setups that end a run. Only one such `setup` runs at a time, and the harness creates no other worktree until it ends.
 
 Files that git ignores do not land. The reviewer is told which ignored paths the QA agent, implementer and fixer created, with a new wholly ignored folder as one line, including files that a later agent adds to it. The list holds at most 200 paths, taken in turn from each folder, and says how many are left out.
 

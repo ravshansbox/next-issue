@@ -80,7 +80,9 @@ test('a user whose setup command runs on an issue resumed after an interrupted c
   const { ports } = target.context;
   const runSetup = ports.runSetup;
   ports.runSetup = async (...args) => {
-    seen.push(await readFile(join(worktree, 'implementer.txt'), 'utf8'));
+    if (args[1] === worktree) {
+      seen.push(await readFile(join(worktree, 'implementer.txt'), 'utf8'));
+    }
     return runSetup(...args);
   };
 
