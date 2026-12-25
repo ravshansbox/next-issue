@@ -16,6 +16,7 @@ import {
   setAside,
 } from '../src/shared/git.mts';
 import type { Recorder } from '../src/worker/observe.mts';
+import type { IssueReport } from '../src/shared/summary.mts';
 import { addWorktree, findWorktree, removeWorktree } from '../src/shared/worktree.mts';
 import { clones, commit, git } from './clones.mts';
 import { type Harness, harness, ISSUE, roles } from './harness.mts';
@@ -358,6 +359,137 @@ for (const [who, conflict, file] of MARKERLESS) {
     expect(target.comments.at(-1)?.includes(file)).toBeTruthy();
   });
 }
+
+type Answered = {
+  target: Harness;
+  base: string;
+  before: string;
+  report: IssueReport;
+  seen: { baseAtReview?: string };
+};
+
+async function answerHandOver(
+  t: TestContext,
+  conflict: Conflict,
+  answer: string | undefined,
+  fixer: Fixer,
+): Promise<Answered> {
+  const first = await realMerge(t, async () => undefined, {
+    ...conflict,
+    branch: async (worktree) => {
+      await conflict.branch(worktree);
+      await writeFile(join(worktree, 'feature.txt'), 'feature\n');
+    },
+  });
+  expect((await first.target.run()).reason).toBe('merge conflict');
+  const { base } = first;
+  const before = await remoteMain(base);
+  const question = first.target.issueNotes.at(-1)!.body;
+  const target = await harness(t, {
+    root: first.target.context.repo.root,
+    issue:
+      answer === undefined ? ISSUE : { ...ISSUE, labels: ['status:todo', 'status:needs-human'] },
+    saved: await first.target.state(),
+    thread: [
+      { author: 'bot', body: question },
+      ...(answer === undefined ? [] : [{ author: 'owner', body: answer }]),
+    ],
+    writers: ['owner', 'bot'],
+  });
+  const seen: Answered['seen'] = {};
+  const { ports } = target.context;
+  const fake = ports.runAgent;
+  Object.assign(ports, {
+    ...REAL_GIT,
+    runAgent: async (recorder: Recorder, request: AgentRequest) => {
+      if (request.name === 'fixer') {
+        await fixer(request.cwd);
+      }
+      if (request.name === 'reviewer') {
+        seen.baseAtReview = await remoteMain(base);
+      }
+      return fake(recorder, request);
+    },
+  });
+  return { target, base, before, report: await target.run(), seen };
+}
+
+const KEEP: Record<string, [string, Fixer]> = {
+  'gone.txt': ['branch', (worktree) => writeFile(join(worktree, 'gone.txt'), 'branch\n')],
+  'img.bin': [
+    '\u0000\u0003\u0004',
+    (worktree) => writeFile(join(worktree, 'img.bin'), Buffer.from([0, 3, 4])),
+  ],
+  'kept.txt': ['base', (worktree) => writeFile(join(worktree, 'kept.txt'), 'base\n')],
+};
+
+for (const [who, conflict, file] of MARKERLESS) {
+  test(`a user ${who} and who answers the hand-over sees the fixer get the answer and the change land after a review`, async (t) => {
+    const [content, fixer] = KEEP[file]!;
+    const answer = `Keep ${file}.`;
+    const { target, base, before, report, seen } = await answerHandOver(t, conflict, answer, fixer);
+    expect(target.comments.filter((body) => body.includes('needs help'))).toStrictEqual([]);
+    expect(roles(target)).toStrictEqual(['fixer', 'reviewer']);
+    const prompt = target.prompts[0]!.prompt;
+    expect(prompt).toContain(answer);
+    expect(prompt).toMatch(/no conflict marker/);
+    expect(prompt).toContain(file);
+    expect(seen.baseAtReview).toBe(before);
+    expect(report.reason).toBe(undefined);
+    expect(report.outcome).toBe('done');
+    expect(report.ciFixes).toBe(1);
+    expect(await git(base, 'show', `${await remoteMain(base)}:${file}`)).toBe(content);
+  });
+}
+
+for (const [who, conflict, file] of MARKERLESS) {
+  test(`a user ${who} and who answers the hand-over with a deletion sees the change land without the file`, async (t) => {
+    const { base, report } = await answerHandOver(t, conflict, `Delete ${file}.`, (worktree) =>
+      rm(join(worktree, file), { force: true }),
+    );
+    expect(report.reason).toBe(undefined);
+    expect(report.outcome).toBe('done');
+    const names = await git(base, 'ls-tree', '--name-only', await remoteMain(base));
+    expect(names.split('\n')).not.toContain(file);
+  });
+}
+
+test('a user who answers a hand-over about a text conflict and a deleted file sees the fixer told that only the deleted file holds no conflict marker', async (t) => {
+  const conflict: Conflict = {
+    start: (other) => writeFile(join(other, 'gone.txt'), 'start\n'),
+    branch: async (worktree) => {
+      await writeFile(join(worktree, 'a.txt'), 'branch\n');
+      await writeFile(join(worktree, 'gone.txt'), 'branch\n');
+    },
+    base: async (other) => {
+      await writeFile(join(other, 'a.txt'), 'base\n');
+      await rm(join(other, 'gone.txt'));
+    },
+  };
+  const { target, report } = await answerHandOver(t, conflict, 'Keep both.', async (worktree) => {
+    await writeFile(join(worktree, 'a.txt'), 'branch and base\n');
+    await writeFile(join(worktree, 'gone.txt'), 'branch\n');
+  });
+  expect(report.outcome, report.reason).toBe('done');
+  const prompt = target.prompts.find((entry) => entry.role === 'fixer')!.prompt;
+  expect(prompt).toMatch(/a\.txt\ngone\.txt/);
+  expect(prompt).toMatch(/no conflict marker(?:(?!a\.txt)[^]){0,200}gone\.txt/);
+});
+
+test('a user who takes the hand-over label off without an answer gets the issue handed over again with no fixer run and nothing pushed', async (t) => {
+  const [, conflict] = MARKERLESS[0]!;
+  const { target, base, before, report } = await answerHandOver(
+    t,
+    conflict,
+    undefined,
+    async () => undefined,
+  );
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('merge conflict');
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.comments.at(-1)).toMatch(/no conflict marker/);
+  expect(await remoteMain(base)).toBe(before);
+});
 
 test('a user whose change conflicts with the base in a text file with a non-ASCII name gets the file to the fixer by its real name and the change landed', async (t) => {
   const file = 'docs/café 日本.txt';

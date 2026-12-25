@@ -456,8 +456,9 @@ const DISPUTE_RULE = [
 ].join('\n');
 
 const CONFLICT_RULE = [
-  'The harness merged the base branch into this branch, and git left conflict markers in the files listed under Detail.',
+  'The harness merged the base branch into this branch, and git could not merge the files listed under Detail, leaving conflict markers in those that can hold them.',
   'Resolve each conflict so that both the change of this issue and the change on the base branch survive, and remove every conflict marker.',
+  'Detail names apart the files that hold no conflict marker, such as a deleted, renamed or binary file. Resolve each of those by keeping, changing or deleting the file as the answer of the person says.',
   'Leave the merge in progress. The harness commits the merge and pushes it.',
 ].join('\n');
 

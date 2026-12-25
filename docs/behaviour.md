@@ -183,7 +183,11 @@ To retry it, do one of these:
 - take the `status:needs-human` label off;
 - ask your coding agent to use the `answer-hand-over` skill.
 
-The next run carries on from where the issue stopped, with fresh budgets. When the previous run stopped during a revert, the next run puts the reverted change back on the issue branch before it merges a newer base branch. Only the machine that claimed the issue can retry it.
+The next run carries on from where the issue stopped, with fresh budgets.
+
+A merge conflict in a file that holds no conflict marker, such as a deleted, renamed or binary file, is handed over before any agent resolves it. When you answer with a comment and no commit of the issue is, or may be, on the base branch, the fixer gets your answer, resolves the conflict and the reviewer reviews the result before it lands. Without an answer, the issue is handed over again.
+
+When the previous run stopped during a revert, the next run puts the reverted change back on the issue branch before it merges a newer base branch. Only the machine that claimed the issue can retry it.
 
 Uncommitted changes in the kept worktree, yours included, carry on with the issue while no commit of the issue is, or may be, on the base branch. Once the implementer has finished, the harness commits them to the issue branch without git hooks before the `setup` command, and the reviewer judges them as part of the change. Edits left by an interrupted reviewer or landing are discarded.
 

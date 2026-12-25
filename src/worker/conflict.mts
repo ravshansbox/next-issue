@@ -7,6 +7,7 @@ import { newerBaseResult } from './gate.mts';
 import { escalateAndFinish, finishDone, landedNote } from './handover.mts';
 import { AgentChangedHead, fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
+import { heldOnBase } from './unsettled.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
 export type MergedBase = { target: string; merged: string };
@@ -22,7 +23,8 @@ export async function mergeBaseChange(job: Run): Promise<MergedBase | Finished> 
     if (files.length > 0) {
       log.event('rebase.conflicts', { files });
     }
-    if (unmarked.length > 0) {
+    const answered = job.reply.length > 0 && heldOnBase(job.state, base) === '';
+    if (unmarked.length > 0 && !answered) {
       await ports.abortMerge(worktree, before, job.branch);
       return escalateAndFinish(
         job,
@@ -30,7 +32,8 @@ export async function mergeBaseChange(job: Run): Promise<MergedBase | Finished> 
         'merge conflict',
       );
     }
-    const merged = await mergeBase(job, { before, target, files, branch: job.branch });
+    const merge = { before, target, files, branch: job.branch };
+    const merged = await mergeBase(job, merge, unmarked);
     if (merged !== undefined) {
       return merged;
     }
@@ -93,7 +96,11 @@ async function squash(
   }
 }
 
-async function mergeBase(job: Run, merge: Merge): Promise<Finished | undefined> {
+async function mergeBase(
+  job: Run,
+  merge: Merge,
+  unmarked: string[],
+): Promise<Finished | undefined> {
   const { before, files } = merge;
   const { context, worktree } = job;
   const { config, ports, base } = context;
@@ -109,7 +116,7 @@ async function mergeBase(job: Run, merge: Merge): Promise<Finished | undefined> 
       return exhausted;
     }
   }
-  if (!(await resolve(job, merge))) {
+  if (!(await resolve(job, merge, unmarked))) {
     await ports.abortMerge(worktree, before, job.branch);
     return escalateAndFinish(
       job,
@@ -120,18 +127,23 @@ async function mergeBase(job: Run, merge: Merge): Promise<Finished | undefined> 
   return undefined;
 }
 
-function fixConflict(job: Run, files: string[]): Promise<string> {
+function fixConflict(job: Run, files: string[], unmarked: string[]): Promise<string> {
   const reason = `The change conflicts with ${job.context.base}.`;
-  return runFixer(job, reason, files.join('\n'), [], 'conflict');
+  const listed = files.join('\n');
+  const detail =
+    unmarked.length > 0
+      ? `${listed}\n\nFiles that hold no conflict marker:\n${unmarked.join('\n')}`
+      : listed;
+  return runFixer(job, reason, detail, [], 'conflict');
 }
 
-async function resolve(job: Run, merge: Merge): Promise<boolean> {
+async function resolve(job: Run, merge: Merge, unmarked: string[]): Promise<boolean> {
   const { context, worktree } = job;
   const { before, files } = merge;
   const { config, ports } = context;
   try {
     const fixAndCommit = async (): Promise<boolean> => {
-      const text = files.length > 0 ? await fixConflict(job, files) : '';
+      const text = files.length > 0 ? await fixConflict(job, files, unmarked) : '';
       const subject = parseCommitSubject(text, `chore: merge ${config.remote}/${context.base}`);
       return commitWork(job, before, subject, 'fixer', {
         commit: (cwd, message) => ports.commitMerge(cwd, merge, message),
