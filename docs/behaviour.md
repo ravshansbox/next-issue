@@ -153,6 +153,8 @@ Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which
 
 `huntSeverity` or `--hunt-severity` sets the lowest severity that it files. Before the hunter applies this threshold, it assesses the likely exposure, the user impact and the available workarounds. Losing work in normal use is high, while a rare configuration or a cosmetic wrong result alone is not. It skips a finding below the threshold instead of raising its severity. The built-in instructions also make it explain the supported workflow and the expectation that the failure violates, skip proposed enhancements without such evidence, and check related paths for the same cause before it files separate reports. To give the hunter your own instructions, write `.next-issue/hunt.md`.
 
+After a hunt that files nothing, a watching run skips the next hunts while the base commit, the minimum severity, the text of `.next-issue/hunt.md`, the CLI and the hunter model (`models.hunter`, else `models.default`) stay the same. A change to any of them makes it hunt again at the next hunt, which can still wait up to 10 minutes. A change in the number of ready issues does not.
+
 ## Stop a run
 
 `npx -y next-issue@latest stop` lets the run finish the issues it holds, then ends it. Until it ends, `status` shows `state: stop scheduled (run start to cancel)`, and `start` cancels the stop and applies its flags to the run. `watch on`, `hunt on` and the `start` that `create-issue` runs do not cancel it. `start` does not cancel an upgrade; when you cancel a stop that replaced an upgrade, a watching run schedules the upgrade again.

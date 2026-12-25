@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseIssues } from './agent-reply.mts';
-import { HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
+import { HUNT_SEVERITIES } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { readTextIfPresent } from '../shared/files.mts';
@@ -29,7 +29,7 @@ import { huntPath } from '../shared/worktree.mts';
 
 type HuntWorktree = { path: string; commit: string };
 
-type HuntMemory = { emptyAt?: { commit: string; severity: HuntSeverity }; seenBase?: string };
+type HuntMemory = { emptyAt?: string; seenBase?: string };
 
 export async function huntWorktree(
   repo: Repo,
@@ -68,15 +68,17 @@ export async function hunt(
     () => undefined,
   );
   const severity = context.huntSeverity();
-  if (
-    commit !== undefined &&
-    commit === memory.emptyAt?.commit &&
-    severity === memory.emptyAt.severity
-  ) {
+  const cli = context.claimCli();
+  const model = config.models.hunter ?? config.models.default;
+  const instructionsRead = readTextIfPresent(huntInstructionsPath(repo.root));
+  const inputs = await instructionsRead.then(
+    (instructions) => JSON.stringify([commit, severity, instructions, cli, model]),
+    () => undefined,
+  );
+  if (commit !== undefined && inputs !== undefined && inputs === memory.emptyAt) {
     recorder.event('hunt.skip', { reason: 'base unchanged' });
     return false;
   }
-  const cli = context.claimCli();
   return recorder.step('hunt', {}, async () => {
     const { path: cwd } = await worktree;
     const severityLabels = HUNT_SEVERITIES.map((severity) => `severity:${severity}`);
@@ -85,7 +87,7 @@ export async function hunt(
         await ports.ensureLabel(repo, label);
       }
     }
-    const instructions = await readTextIfPresent(huntInstructionsPath(repo.root));
+    const instructions = await instructionsRead;
     const seenBase = memory.seenBase ?? (await readHuntCheckpoint(repo));
     const briefing =
       seenBase !== undefined && commit !== undefined && seenBase !== commit
@@ -108,7 +110,7 @@ export async function hunt(
         false,
       ),
       cli,
-      model: config.models.hunter ?? config.models.default,
+      model,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
     if (commit !== undefined) {
@@ -120,7 +122,7 @@ export async function hunt(
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });
     }
-    memory.emptyAt = urls.length > 0 || commit === undefined ? undefined : { commit, severity };
+    memory.emptyAt = urls.length > 0 ? undefined : inputs;
     return urls.length > 0;
   });
 }
