@@ -650,3 +650,25 @@ test('a user whose package.json has other test script spellings but no test:chan
     test: 'npm run test',
   });
 });
+
+test('a user whose package.json holds only the placeholder test script of npm init and who presses Enter at the test question of init gets no test command in the config file and output that names test as needed by start', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const scripts = { test: 'echo "Error: no test specified" && exit 1' };
+  await writeFile(join(root, 'package.json'), `${JSON.stringify({ name: 'app', scripts })}\n`);
+  const { stdout } = await init(
+    root,
+    home,
+    [],
+    '\n\nprettier --write .\ntsc --noEmit\noxlint\n\n\n',
+  );
+  expect(question(stdout, 'test')).not.toContain('[');
+  expect(question(stdout, 'test')).toMatch(LEAVES_FOR_LATER);
+  expect(await writtenCommands(root)).toStrictEqual({
+    setup: 'npm install',
+    format: 'prettier --write .',
+    typecheck: 'tsc --noEmit',
+    lint: 'oxlint',
+  });
+  assertNamesMissing(stdout, ['test']);
+});

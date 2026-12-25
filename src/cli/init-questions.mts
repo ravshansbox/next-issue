@@ -22,6 +22,8 @@ const NO_TEST_CHANGED = ', where an empty answer means the test command runs ins
 
 const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
 
+const NPM_PLACEHOLDER_TEST = 'echo "Error: no test specified" && exit 1';
+
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
 
 type PackageManager = (typeof PACKAGE_MANAGERS)[number];
@@ -100,7 +102,10 @@ async function suggestCommands(ask: Ask, found: Package | undefined): Promise<Pa
   const scripts = found.packageJson.scripts ?? {};
   const suggestions: Partial<Commands> = { setup: `${manager} install` };
   for (const name of SCRIPT_COMMANDS) {
-    if (Object.hasOwn(scripts, name)) {
+    if (
+      Object.hasOwn(scripts, name) &&
+      !(name === 'test' && scripts.test === NPM_PLACEHOLDER_TEST)
+    ) {
       suggestions[name] = `${manager} run ${name}`;
     }
   }
