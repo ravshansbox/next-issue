@@ -107,7 +107,6 @@ export type Plan = {
   landedBaseUpdated?: boolean;
   landedFetchFails?: boolean;
   blockers?: string[];
-  canonicalSlug?: string;
   merges?: Array<string[] | undefined>;
   mergeResolved?: boolean;
   mergeHook?: string;
@@ -399,7 +398,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     isDirty: async () => plan.fixerWrites === true,
     latestSubject: async () => plan.earlier,
     openBlockers: async () => plan.blockers ?? [],
-    repositorySlug: async (repo) => plan.canonicalSlug ?? `${repo.owner}/${repo.name}`,
     openIssues: async () => [...(plan.open ?? [])],
     startMerge: async (_worktree, base, remote) => {
       state.baseMerges += 1;

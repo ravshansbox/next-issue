@@ -60,7 +60,7 @@ The harness does not reject an issue without this format. The `no-failing-test` 
 - Node 24 or later
 - git 2.40 or later
 - `gh`, logged in with write access to the repository
-- a `remote` on `github.com` or a GitHub Enterprise host
+- a `remote` on `github.com` or a GitHub Enterprise host; its URL may still hold the old name of a renamed or transferred repository, as the harness asks GitHub for the current name
 - one of these agent CLIs on `PATH`, logged in or set up with a model provider: [pi](https://github.com/earendil-works/pi) (the default), Claude Code (`claude`) or [Codex CLI](https://github.com/openai/codex) (`codex`)
 
 ## Set up and configure

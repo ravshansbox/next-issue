@@ -12,6 +12,11 @@ for arg in "$@"; do
   if [ "$previous" = "--jq" ]; then filter="$arg"; filtered=true; fi
   previous="$arg"
 done
+if [ "$1 $2 $5 $6" = "api --hostname --jq .full_name" ]; then
+  name="$(sh "$raw" "$@" 2>/dev/null | jq -er .full_name 2>/dev/null)" || name="\${4#repos/}"
+  printf '%s\\n' "$name"
+  exit 0
+fi
 if [ "$filtered" = false ]; then exec sh "$raw" "$@"; fi
 output="$(sh "$raw" "$@")" || exit $?
 printf '%s\\n' "$output" | jq -r "$filter"

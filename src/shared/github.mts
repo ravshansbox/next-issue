@@ -261,19 +261,19 @@ export async function openBlockers(repo: Repo, issue: number): Promise<string[]>
     `.[] | select(.state == "open") | ${REPOSITORY_SLUG} + "#" + (.number | tostring)`,
     { paginate: true },
   );
-  const refs = lines(raw);
-  const prefixes = [`${slug(repo)}#`.toLowerCase()];
-  if (refs.some((ref) => !ref.toLowerCase().startsWith(prefixes[0]))) {
-    prefixes.push(`${await ghApi(repo, `issues/${issue}`, REPOSITORY_SLUG)}#`.toLowerCase());
-  }
-  return refs.map((ref) => {
-    const prefix = prefixes.find((candidate) => ref.toLowerCase().startsWith(candidate));
-    return prefix === undefined ? ref : ref.slice(prefix.length - 1);
-  });
+  const prefix = `${slug(repo)}#`.toLowerCase();
+  return lines(raw).map((ref) =>
+    ref.toLowerCase().startsWith(prefix) ? ref.slice(prefix.length - 1) : ref,
+  );
 }
 
 export async function repositorySlug(repo: Repo): Promise<string> {
   return repeatable(repo, ['api', ...hostname(repo), `repos/${slug(repo)}`, '--jq', '.full_name']);
+}
+
+export async function currentRepo(repo: Repo): Promise<Repo> {
+  const [owner, name] = (await repositorySlug(repo)).trim().split('/') as [string, string];
+  return { ...repo, owner, name };
 }
 
 export async function closeIssue(repo: Repo, issue: number): Promise<void> {

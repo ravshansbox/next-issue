@@ -209,31 +209,6 @@ esac
   ]);
 });
 
-test('the worker names a blocker of the same repository #<n> when the remote url holds its old name', async (t) => {
-  const dir = await tempDir();
-  const response = JSON.stringify([
-    { number: 12, state: 'open', repository_url: 'https://api.github.com/repos/acme/tool' },
-    { number: 9, state: 'open', repository_url: 'https://api.github.com/repos/acme/other' },
-  ]);
-  await writeFile(join(dir, 'response.json'), response);
-  await writeFile(
-    join(dir, 'issue.json'),
-    JSON.stringify({ number: 7, repository_url: 'https://api.github.com/repos/acme/tool' }),
-  );
-  const script = `#!/bin/sh
-case "$*" in
-  "api --hostname github.com --paginate repos/old/name/issues/7/dependencies/blocked_by "*) cat "${join(dir, 'response.json')}" ;;
-  "api --hostname github.com repos/old/name/issues/7 "*) cat "${join(dir, 'issue.json')}" ;;
-  *) echo "unexpected: $*" >&2; exit 1 ;;
-esac
-`;
-  await installGh(t, dir, script);
-  expect(await openBlockers({ owner: 'old', name: 'name', root: dir }, 7)).toStrictEqual([
-    '#12',
-    'acme/other#9',
-  ]);
-});
-
 test('a user with a ready issue newer than the issue limit gets it listed', async (t) => {
   const dir = await tempDir();
   const script = `#!/bin/sh

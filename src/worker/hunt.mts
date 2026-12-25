@@ -48,24 +48,12 @@ export async function huntWorktree(
   return { path, commit: await revision(path) };
 }
 
-function issueSlug(url: string, host: string): string | undefined {
+function isIssueOf(repo: Repo, url: string): boolean {
   const match = /^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/issues\/\d+\/?$/i.exec(url);
-  return match?.[1]?.toLowerCase() === host ? match[2]!.toLowerCase() : undefined;
-}
-
-async function issuesOf(context: Context, urls: string[]): Promise<string[]> {
-  const found = urls.flatMap((url) => {
-    const repository = issueSlug(url, hostOf(context.repo));
-    return repository === undefined ? [] : [{ url, repository }];
-  });
-  const slugs = [slug(context.repo).toLowerCase()];
-  if (found.some(({ repository }) => !slugs.includes(repository))) {
-    const canonical = await context.ports.repositorySlug(context.repo).catch(() => undefined);
-    if (canonical !== undefined) {
-      slugs.push(canonical.trim().toLowerCase());
-    }
-  }
-  return found.filter(({ repository }) => slugs.includes(repository)).map(({ url }) => url);
+  return (
+    match?.[1]?.toLowerCase() === hostOf(repo) &&
+    match[2]!.toLowerCase() === slug(repo).toLowerCase()
+  );
 }
 
 export async function hunt(
@@ -128,7 +116,7 @@ export async function hunt(
       await writeHuntCheckpoint(repo, commit);
     }
     context.availableAgentCalls += 1;
-    const urls = await issuesOf(context, parseIssues(result.text));
+    const urls = parseIssues(result.text).filter((url) => isIssueOf(repo, url));
     for (const url of urls.length === 0 ? ['none'] : urls) {
       recorder.event('hunt.issue', { url });
     }

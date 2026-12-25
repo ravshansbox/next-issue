@@ -232,6 +232,10 @@ if (args[0] === 'api') {
   let path = args.find((arg) => arg.startsWith('repos/')) || '';
   path = path.split('?')[0].replace(/^repos\\//, '');
   const parts = path.split('/');
+  if (parts.length === 2) {
+    print(JSON.stringify({ full_name: path }));
+    process.exit(0);
+  }
   if (parts[2] === 'collaborators' && parts[4] === 'permission') {
     const login = parts[3];
     if (control.failPermission === login) fail('HTTP 500: Internal Server Error');

@@ -7,8 +7,8 @@ import { withDefaultTimeout } from '../shared/exec.mts';
 import { writeJson } from '../shared/files.mts';
 import { slug } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
+import { currentRepo, defaultBranch } from '../shared/github.mts';
 import { checkGitVersion } from './git-version.mts';
-import { defaultBranch } from '../shared/github.mts';
 import { hunter } from './hunt.mts';
 import type { Interrupts } from './interrupt.mts';
 import type { Fields } from '../shared/render.mts';
@@ -64,15 +64,22 @@ async function runWithConfig(
   config: Config,
 ): Promise<number> {
   await checkGitVersion();
-  const repo = await detectRepo(root, config.remote);
-  const recorder = await Recorder.create(repo.root, controls.onEvent, undefined, controls.output);
+  const detected = await detectRepo(root, config.remote);
+  const recorder = await Recorder.create(
+    detected.root,
+    controls.onEvent,
+    undefined,
+    controls.output,
+  );
   try {
-    const pruned = await pruneRuns(repo.root, config.keepRunDays);
+    const pruned = await pruneRuns(detected.root, config.keepRunDays);
     if (pruned > 0) {
       recorder.record('runs.pruned', { files: pruned, keepDays: config.keepRunDays });
     }
     const live = liveConfig(config, async () => withFlags(args, await loadConfig(root)), recorder);
-    return await recordCommands(recorder, () => handle(args, live, repo, recorder, controls));
+    return await recordCommands(recorder, async () =>
+      handle(args, live, await currentRepo(detected), recorder, controls),
+    );
   } catch (error) {
     recorder.record('run.fail', { error: message(error) });
     throw error;

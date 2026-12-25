@@ -39,7 +39,8 @@ else if (call.includes('/comments')) {
   const first = ${JSON.stringify(COMMENT).replaceAll('`', '\\u0060')};
   const reply = existsSync(posted) ? [{ ...first, body: readFileSync(posted, 'utf8') }] : [];
   print([first, ...reply]);
-} else if (call.startsWith('issue view')) {
+} else if (call.includes('repos/acme/tool --jq .full_name')) print({ full_name: 'acme/tool' });
+else if (call.startsWith('issue view')) {
   print({
     number: 7, title: 'Add a flag', body: 'Please add it.', state: 'OPEN',
     url: 'https://github.com/acme/tool/issues/7', labels: [{ name: 'status:needs-human' }],

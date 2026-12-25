@@ -6,7 +6,7 @@ import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, readTextIfPresent, replaceJson, sortKeys } from '../shared/files.mts';
 import { gh, ghJson, ghOnce } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
-import { setIssueStatus } from '../shared/github.mts';
+import { currentRepo, setIssueStatus } from '../shared/github.mts';
 import { ensureLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { isRecord } from '../shared/records.mts';
 import { stateDir } from '../shared/state.mts';
@@ -247,7 +247,9 @@ function withRecovery(error: unknown): Error {
 export async function createIssueText(root: string): Promise<string> {
   const plan = parsePlan(await readStdin());
   const config = await loadContextConfig(root);
-  const repo = await detectRepo(root, config.remote);
+  const repo = await currentRepo(await detectRepo(root, config.remote)).catch((error: unknown) => {
+    throw withRecovery(error);
+  });
   const ready = config.labels.ready;
   if (plan.issues.some((issue) => issue.blockedBy.length > 0 || issue.dependsOn.length > 0)) {
     await checkBlockerSupport(repo.root);

@@ -13,6 +13,7 @@ import {
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
 import { message } from './shared/errors.mts';
 import { detectRepo, repoRoot } from './shared/git.mts';
+import { currentRepo } from './shared/github.mts';
 import { allOf } from './shared/text.mts';
 import { ensureExcluded, excludeFile, removeIgnored, SETUP_EXCLUSIONS } from './cli/ignore.mts';
 import { followLog, newestRunLog } from './cli/logs.mts';
@@ -116,9 +117,8 @@ async function main(): Promise<number> {
     await detectRepo(root, remote);
   }
   if (args.command === 'clean') {
-    return clean(await detectRepo(root, remote), config, args.yes === true, (note) =>
-      write(process.stdout, `${note}\n`),
-    );
+    const repo = await currentRepo(await detectRepo(root, remote));
+    return clean(repo, config, args.yes === true, (note) => write(process.stdout, `${note}\n`));
   }
   if (args.command === 'serve') {
     return serve(root, undefined, undefined, {

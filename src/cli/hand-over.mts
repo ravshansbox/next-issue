@@ -3,7 +3,7 @@ import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, sortKeys } from '../shared/files.mts';
 import { gh, ghJson, ghOnce, names, type Named } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
-import { canWrite, threadComments, type Comment } from '../shared/github.mts';
+import { currentRepo, canWrite, threadComments, type Comment } from '../shared/github.mts';
 import { hasLabel } from '../shared/labels.mts';
 import { AGENT_PREFIX, agentHeading } from '../shared/text.mts';
 import { fieldRecord, onlyFields, readStdin } from './input.mts';
@@ -356,7 +356,7 @@ async function skipLabelName(repo: Repo, wanted: string): Promise<string> {
 export async function handOverText(root: string): Promise<string> {
   const input = parseInput(await readStdin());
   const config = await loadContextConfig(root);
-  const repo = await detectRepo(root, config.remote);
+  const repo = await currentRepo(await detectRepo(root, config.remote));
   if (input.action === 'list') {
     const issues = await listWaiting(repo, config.labels.needsHuman, config.labels.skip);
     return prettyJson(sortKeys({ issues }));

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type TestContext, test } from 'vitest';
+import { beforeEach, expect, type TestContext, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { must } from '../src/shared/exec.mts';
+import { installGh } from './fake-gh.mts';
 import { linkedWorktree, repository, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -17,6 +18,17 @@ const DEFAULT_LABELS = {
   skip: 'status:blocked',
   hunt: 'source:hunt',
 };
+
+const GH = `#!/bin/sh
+case "$*" in
+  *" repos/acme/old-name "*) echo '{"full_name":"acme/new-name"}' ;;
+  *) exit 1 ;;
+esac
+`;
+
+beforeEach(async (t) => {
+  await installGh(t, await tempDir(), GH);
+});
 
 type Context = {
   root: string;
@@ -76,6 +88,12 @@ test('a skill that resolves context in the main worktree gets the repository, ho
   });
   expect(await readFile(join(root, '.next-issue/config.json'), 'utf8')).toBe(before);
   expect(await readdir(join(root, '.next-issue'))).toStrictEqual(['config.json']);
+});
+
+test('a skill that resolves context with the old name of a renamed repository in the remote URL gets its current name', async () => {
+  const root = await repository();
+  await must('git', ['remote', 'add', 'origin', 'git@github.com:acme/old-name.git'], { cwd: root });
+  expect(await context(root)).toMatchObject({ owner: 'acme', name: 'new-name' });
 });
 
 test('a skill that resolves context in a linked worktree gets the main root and the configured remote and labels of the main worktree', async () => {

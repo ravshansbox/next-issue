@@ -2,6 +2,7 @@ import { loadContextConfig } from '../shared/config.mts';
 import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, sortKeys } from '../shared/files.mts';
 import { detectRepo } from '../shared/git.mts';
+import { currentRepo } from '../shared/github.mts';
 import { isRecord } from '../shared/records.mts';
 import { readStdin } from './input.mts';
 
@@ -23,7 +24,7 @@ function parseInput(raw: string): Record<string, unknown> {
 export async function contextText(root: string): Promise<string> {
   parseInput(await readStdin());
   const config = await loadContextConfig(root);
-  const repo = await detectRepo(root, config.remote);
+  const repo = await currentRepo(await detectRepo(root, config.remote));
   return prettyJson(
     sortKeys({
       root,
