@@ -86,7 +86,7 @@ No person checks a change before it lands, so the config must hold these shell c
 
 `setup` and the check commands run in `bash -c` with the environment of the harness and read no shell profile, so they find the same tools in the same `PATH` order. To load a profile in `setup`, set it to `bash -lc '<command>'`.
 
-One difference applies to a command that runs in a worktree of the harness, including git hooks and agents: a `PATH` entry `<main worktree>/<folder>/node_modules/.bin`, such as the one `npx` adds, is replaced in its place by the same folder of that worktree. So a tool named directly, such as `prettier`, is the version that the branch installs.
+Two differences apply to a command that runs in a worktree of the harness, including git hooks and agents: a `PATH` entry `<main worktree>/<folder>/node_modules/.bin`, such as the one `npx` adds, is replaced in its place by the same folder of that worktree. So a tool named directly, such as `prettier`, is the version that the branch installs. Such a command also does not get the `INIT_CWD` of the harness, which `npx` sets to the main worktree and Yarn 1 and Bun would keep.
 
 The harness discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
 

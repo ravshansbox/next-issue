@@ -30,11 +30,15 @@ function inWorktree(entry: string, main: string, worktree: string): string {
 
 export function worktreeEnv(env: NodeJS.ProcessEnv, cwd: string | undefined): NodeJS.ProcessEnv {
   const found = cwd === undefined ? null : HARNESS_WORKTREE.exec(cwd);
-  if (found === null || env.PATH === undefined) {
+  if (found === null) {
     return env;
+  }
+  const { INIT_CWD: _initCwd, ...kept } = env;
+  if (env.PATH === undefined) {
+    return kept;
   }
   const [worktree, main = ''] = found;
   const mainPath = realPath(main);
   const entries = env.PATH.split(delimiter).map((entry) => inWorktree(entry, mainPath, worktree));
-  return { ...env, PATH: entries.join(delimiter) };
+  return { ...kept, PATH: entries.join(delimiter) };
 }
