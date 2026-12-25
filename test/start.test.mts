@@ -308,6 +308,18 @@ for (const [outdated, sibling] of [
   });
 }
 
+test('a user with an outdated next-issue copy of set-up-repository who runs start gets it replaced with the shipped skill and sees updated with its folder', async (t) => {
+  const root = await repository(ORIGIN);
+  const home = await tempDir();
+  const project = join(root, '.claude', 'skills', 'set-up-repository');
+  await mkdir(project, { recursive: true });
+  await writeFile(join(project, OWNERSHIP_MARKER), 'next-issue\n');
+  await writeFile(join(project, 'SKILL.md'), 'outdated');
+  const stderr = await startWithSkills(t, root, home);
+  await assertShipped(project, 'set-up-repository');
+  expect(stderr).toMatch(new RegExp(`^updated ${project}$`, 'm'));
+});
+
 test('a user with an unmodified shipped copy from before the ownership marker who runs start gets it replaced with the shipped skill and sees updated with its folder', async (t) => {
   const root = await repository(ORIGIN);
   const home = await tempDir();
@@ -324,7 +336,7 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   const home = await tempDir();
   const removed: string[] = [];
   for (const parent of ['.claude', '.agents']) {
-    for (const name of ['create-issue', 'answer-hand-over']) {
+    for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
       const folder = join(home, parent, 'skills', name);
       await cp(join(SKILLS, name), folder, { recursive: true });
       removed.push(folder);
@@ -340,7 +352,7 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   expect(await readdir(join(home, '.claude', 'skills'))).toStrictEqual([]);
   expect(await readdir(join(home, '.agents', 'skills'))).toStrictEqual(['mine']);
   for (const parent of ['.claude', '.agents']) {
-    for (const name of ['create-issue', 'answer-hand-over']) {
+    for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
       await assertShipped(join(root, parent, 'skills', name), name);
     }
   }
@@ -374,7 +386,7 @@ test('a user with neither copy of a skill who runs start gets it installed in .c
   const root = await repository(ORIGIN);
   const home = await tempDir();
   const stderr = await startWithSkills(t, root, home);
-  for (const name of ['create-issue', 'answer-hand-over']) {
+  for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
     for (const parent of ['.claude', '.agents']) {
       const folder = join(root, parent, 'skills', name);
       await assertShipped(folder, name);
@@ -419,7 +431,7 @@ for (const scope of ['user', 'project']) {
     const home = await tempDir();
     const base = scope === 'user' ? home : root;
     const skills = new Map<string, string>();
-    for (const name of ['create-issue', 'answer-hand-over']) {
+    for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
       for (const parent of ['.claude', '.agents']) {
         const folder = join(base, parent, 'skills', name);
         const skill = `---\nname: ${name}\ndescription: A custom ${name} skill that works with next-issue.\n---\n\n# Custom ${name}\n`;
@@ -702,7 +714,7 @@ test('a user who runs start in a terminal in a repository that tracks no next-is
 async function shippedInEveryFolder(root: string): Promise<string[]> {
   const folders = [];
   for (const parent of ['.claude', '.agents']) {
-    for (const name of ['create-issue', 'answer-hand-over']) {
+    for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
       const folder = join(root, parent, 'skills', name);
       await cp(join(SKILLS, name), folder, { recursive: true });
       folders.push(folder);

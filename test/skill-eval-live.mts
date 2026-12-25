@@ -12,7 +12,7 @@ import {
 } from './skill-eval.mts';
 import { tempDir } from './temp-dir.mts';
 
-const SKILLS = ['create-issue', 'answer-hand-over'];
+const SKILLS = ['create-issue', 'answer-hand-over', 'set-up-repository'];
 const REAL_BASH = existsSync('/bin/bash') ? '/bin/bash' : '/usr/bin/bash';
 
 type Selection = { skill: string; scenario: Scenario };

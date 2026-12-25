@@ -106,6 +106,61 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
       /Once the issue exists, do not implement it in this session/,
     ],
   ],
+  'set-up-repository': [
+    [
+      'inspect the languages, existing tools, scripts, CI and saved commands first',
+      /\binspect\b(?=[\s\S]{0,300}\blanguages?\b)(?=[\s\S]{0,300}\btools?\b)(?=[\s\S]{0,300}\bscripts?\b)(?=[\s\S]{0,300}\bCI\b)(?=[\s\S]{0,300}\bsaved commands\b)/i,
+    ],
+    ['keep the tools that already work', /\bkeep\b[\s\S]{0,120}\btools?\b[\s\S]{0,80}\bwork/i],
+    ['propose only what is missing', /\bonly\b[\s\S]{0,60}\bmissing\b/i],
+    [
+      'cover formatter, typechecker, linter, test runner, changed tests and full CI',
+      /^(?=[\s\S]*\bformatter\b)(?=[\s\S]*\btype ?checker\b)(?=[\s\S]*\blinter\b)(?=[\s\S]*\btest runner\b)(?=[\s\S]*\b(?:testChanged|changed[- ]tests?)\b)(?=[\s\S]*\bCI\b[\s\S]{0,80}\bfull (?:test )?suite\b)/i,
+    ],
+    [
+      'offer options with trade-offs and one recommendation',
+      /\boptions?\b[\s\S]{0,200}\btrade-offs?\b[\s\S]{0,200}\b(?:one recommendation|recommend one)\b/i,
+    ],
+    [
+      'change nothing before the user chooses',
+      /(?:\b(?:change|edit|install|add|write) nothing\b|\b(?:do not|never) (?:change|edit|install|add|write)\b)[\s\S]{0,120}\b(?:before|until)\b[\s\S]{0,60}\b(?:chooses?|chosen|choice)\b/i,
+    ],
+    [
+      'ask about many existing errors and recommend lenient rules plus follow-up issues',
+      /(?=[\s\S]*\bask\b)\b(?:many|large number of)\b[\s\S]{0,60}\b(?:errors|problems|violations)\b[\s\S]{0,300}\blenient\b[\s\S]{0,200}\bfollow-up issues?\b/i,
+    ],
+    [
+      'never save an always-passing command unless the user explicitly chooses it',
+      /\b(?:never|do not) save\b[\s\S]{0,200}`true`[\s\S]{0,300}\bexplicitly\b/i,
+    ],
+    [
+      'offer to format the whole base branch once',
+      /\boffer\b[\s\S]{0,160}\bformat\b[\s\S]{0,160}\bbase branch\b/i,
+    ],
+    ['run every command', /\brun every\b[\s\S]{0,40}\bcommand\b/i],
+    [
+      'confirm the checks fail on a deliberate error and remove it',
+      /(?=[\s\S]*\bdeliberate error\b)[\s\S]*\bremove\b[\s\S]{0,80}\berrors?\b/i,
+    ],
+    ['save the commands with the set command', /npx -y next-issue@latest set commands\./],
+    [
+      'offer a different reviewer model and set it only when the user agrees',
+      /^(?=[\s\S]*\breviewer\b)(?=[\s\S]*\bdiffer)(?=[\s\S]*\bimplementer\b)(?=[\s\S]*\bfixer\b)(?=[\s\S]*\bmodels\.reviewer\b)(?=[\s\S]*\b(?:only (?:when|if|after)[\s\S]{0,40}\bagrees?))/i,
+    ],
+    [
+      'ask before committing or pushing',
+      /\bask\b[\s\S]{0,80}\bbefore\b[\s\S]{0,80}\bcommit[\s\S]{0,40}\bpush/i,
+    ],
+    [
+      'finish with a summary of tools, commands and what is left',
+      /\bsummary\b(?=[\s\S]{0,240}\btools\b)(?=[\s\S]{0,240}\bcommands\b)(?=[\s\S]{0,240}\b(?:undone|left)\b)/i,
+    ],
+    [
+      'make the setup changes directly instead of filing an issue',
+      /\bdirectly\b[\s\S]{0,160}\b(?:not|never|instead of|without)\b[\s\S]{0,80}\b(?:issues?|fil(?:e|ing))\b/i,
+    ],
+    ['do not start a run', /\b(?:do not|never|does not) start (?:a |the )?run\b/i],
+  ],
   'answer-hand-over': [
     ['resolve context with the shared context command', /npx -y next-issue@latest context/],
     EVIDENCE_ANCHOR,

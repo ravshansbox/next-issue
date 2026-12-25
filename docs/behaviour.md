@@ -67,7 +67,7 @@ The harness does not reject an issue without this format. The `no-failing-test` 
 
 `npx -y next-issue@latest init` asks for your commands, writes `.next-issue/config.json` and installs the skills. Run it in a terminal. It replaces an existing config file with the defaults and your answers.
 
-When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
+When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills, and the [`set-up-repository`](#skills) skill can add the missing tools. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
 
 The [README](../README.md#configuration) lists the config fields. Read or change one with `get` and `set`. An unknown field or a wrong value stops the run. A change applies during a going run, with no restart: the worker rereads the file before each claim, hunt and watch pass. An issue in progress keeps the config it was claimed with. A lower `concurrency` stops no issue in progress. A change to `remote` or `keepRunDays` applies from the next run. A value given with `--cli`, `--hunt-severity` or a later switch stays over the config. When the changed file is invalid, the run logs a `config.invalid` warning with the error and keeps the last valid config.
 
@@ -199,10 +199,11 @@ Some failures leave a commit on the base branch whose checks nobody has seen pas
 
 ## Skills
 
-`init` and `start` install two skills in the main worktree, for this project only:
+`init` and `start` install three skills in the main worktree, for this project only:
 
 - `create-issue` writes an issue that the harness can claim, then starts a run. Once you decide on a change, your agent files an issue and does not edit files, unless you ask it to implement the change in that session. When it fails part way, run it again with the same plan: it keeps the issues it created, even if you created issues from another plan in between.
 - `answer-hand-over` helps you answer a hand-over.
+- `set-up-repository` adds what next-issue needs and the repository lacks: a formatter, typechecker, linter, test runner, changed-tests command or CI that runs the full test suite. Use it when `init` leaves a command out, or to set up a repository for next-issue. It asks you to choose before it changes anything, keeps the tools that work, saves the commands, and asks before it commits or pushes. It makes its changes in your session, files no issue for the setup and starts no run.
 
 Use them from the main worktree. A linked worktree may not load them; with Claude Code, use `claude --add-dir <main-worktree>`.
 

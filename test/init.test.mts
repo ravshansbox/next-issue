@@ -56,6 +56,7 @@ async function assertInstalled(folder: string): Promise<void> {
     'create-issue/SKILL.md',
     'create-issue/template.md',
     'answer-hand-over/SKILL.md',
+    'set-up-repository/SKILL.md',
   ]) {
     expect(await readFile(join(folder, file), 'utf8'), file).toBe(
       await readFile(join(SKILLS, file), 'utf8'),
@@ -79,13 +80,14 @@ test('a user who runs init gets the config file, the exclude lines and the skill
   expect(await readdir(home)).toStrictEqual([]);
   expect(stdout).toMatch(/wrote .*\.next-issue\/config\.json\n/);
   expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
-  for (const name of ['create-issue', 'answer-hand-over']) {
+  for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
     expect(stdout).toMatch(new RegExp(`added \\.agents/skills/${name}/ to .*info/exclude`));
   }
   for (const folder of [join(root, '.claude', 'skills'), join(root, '.agents', 'skills')]) {
     await assertInstalled(folder);
     expect(stdout).toMatch(new RegExp(`wrote ${join(folder, 'create-issue')}\n`));
     expect(stdout).toMatch(new RegExp(`wrote ${join(folder, 'answer-hand-over')}\n`));
+    expect(stdout).toMatch(new RegExp(`wrote ${join(folder, 'set-up-repository')}\n`));
   }
 });
 
@@ -147,6 +149,35 @@ test('a user who gives an empty answer to every command question of init gets ex
   assertNamesMissing(stdout, ['setup', 'format', 'typecheck', 'lint', 'test']);
 });
 
+function skillAdvice(stdout: string): string | undefined {
+  return stdout
+    .split('\n')
+    .find(
+      (line) =>
+        /\brun\b/i.test(line) &&
+        /\bset-up-repository\b.*\bskill\b|\bskill\b.*\bset-up-repository\b/.test(line),
+    );
+}
+
+test('a user who leaves a required command out of init is told to run the set-up-repository skill in their agent', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(
+    root,
+    home,
+    [],
+    'true\ncargo fmt --check\n\ncargo clippy\ncargo test\n\n',
+  );
+  expect(skillAdvice(stdout), stdout).toMatch(/\bagent\b/);
+});
+
+test('a user who answers every required command of init is not told to run the set-up-repository skill', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  const { stdout } = await init(root, home, []);
+  expect(skillAdvice(stdout), stdout).toBeUndefined();
+});
+
 test('a user with no command suggestion who runs init reads at each required question that an empty answer leaves the command for later', async () => {
   const home = await tempDir();
   const root = await repository();
@@ -164,6 +195,7 @@ test('a user who runs init again after leaving a command out gets the outdated n
   const folders = [join(root, '.claude', 'skills'), join(root, '.agents', 'skills')];
   for (const folder of folders) {
     await writeFile(join(folder, 'create-issue', 'SKILL.md'), 'outdated');
+    await writeFile(join(folder, 'set-up-repository', 'SKILL.md'), 'outdated');
   }
   await init(root, home, [], input);
   for (const folder of folders) {
@@ -273,6 +305,7 @@ test('a user who runs init over unmodified shipped copies from before the owners
     'answer-hand-over',
     'create-issue',
     'mine',
+    'set-up-repository',
   ]);
 });
 
@@ -283,7 +316,7 @@ test('a user with custom create-issue and answer-hand-over skills whose descript
     const base = scope === 'user' ? home : root;
     const skills = new Map<string, string>();
     for (const parent of ['.claude', '.agents']) {
-      for (const name of ['create-issue', 'answer-hand-over']) {
+      for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
         const folder = join(base, parent, 'skills', name);
         const skill = `---\nname: ${name}\ndescription: A custom ${name} skill that works with next-issue.\n---\n\nmine\n`;
         await mkdir(folder, { recursive: true });
@@ -310,7 +343,7 @@ test('a user with next-issue copies of the skills in ~/.claude/skills and ~/.age
   const root = await repository();
   const removed: string[] = [];
   for (const parent of ['.claude', '.agents']) {
-    for (const name of ['create-issue', 'answer-hand-over']) {
+    for (const name of ['create-issue', 'answer-hand-over', 'set-up-repository']) {
       const folder = join(home, parent, 'skills', name);
       await cp(join(SKILLS, name), folder, { recursive: true });
       removed.push(folder);

@@ -94,9 +94,14 @@ test('two users who run init at the same time in one repository get exit code 0 
   expect(await second.exited, second.stderr()).toBe(0);
   for (const parent of ['.claude', '.agents']) {
     const folder = join(root, parent, 'skills');
-    expect((await readdir(folder)).sort()).toStrictEqual(['answer-hand-over', 'create-issue']);
+    expect((await readdir(folder)).sort()).toStrictEqual([
+      'answer-hand-over',
+      'create-issue',
+      'set-up-repository',
+    ]);
     await assertShipped(join(folder, 'create-issue'), 'create-issue');
     await assertShipped(join(folder, 'answer-hand-over'), 'answer-hand-over');
+    await assertShipped(join(folder, 'set-up-repository'), 'set-up-repository');
   }
   for (const parent of ['.claude', '.agents']) {
     expect(await readdir(join(root, parent))).toStrictEqual(['skills']);

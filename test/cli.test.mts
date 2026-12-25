@@ -43,6 +43,8 @@ const EXCLUDED = [
   '.claude/skills/answer-hand-over/',
   '.agents/skills/create-issue/',
   '.agents/skills/answer-hand-over/',
+  '.claude/skills/set-up-repository/',
+  '.agents/skills/set-up-repository/',
 ] as const;
 
 process.env.HOME = await tempDir();

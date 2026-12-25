@@ -25,7 +25,7 @@ const ENGINEERING_RULES = [
 
 const OTHER_RULES = [
   'The other rules of the project instructions, such as code conventions and test style, still apply.',
-  'Do not use the `create-issue` or `answer-hand-over` skills.',
+  'Do not use the `create-issue`, `answer-hand-over` or `set-up-repository` skills.',
 ].join('\n');
 
 const HARNESS_RULES = [

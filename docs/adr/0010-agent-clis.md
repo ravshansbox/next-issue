@@ -29,6 +29,6 @@ Option B. The worker runs its agents with the installed CLI chosen by `cli` in t
 - A user needs one of the supported CLIs, set up and logged in.
 - For pi and Codex, the harness detects only rate limit and overload account errors; other account errors count as ordinary agent failures.
 - The skills are installed for every supported CLI.
-- Every CLI runs with its skills on, so the `create-issue` and `answer-hand-over` skills may reach the agents; the prompts tell the agents not to use them.
+- Every CLI runs with its skills on, so the `create-issue`, `answer-hand-over` and `set-up-repository` skills may reach the agents; the prompts tell the agents not to use them.
 - No agent, including the reviewer, has a sandbox or approvals.
 - The CLI of a going run can be switched; work in progress keeps its CLI.

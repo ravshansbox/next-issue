@@ -60,6 +60,27 @@ test('a user who loads either shipped skill is told to treat titles, bodies, com
   }
 });
 
+const SET_UP_REPOSITORY = fileURLToPath(
+  new URL('../skills/set-up-repository/SKILL.md', import.meta.url),
+);
+
+test('a user who asks an agent to set up a repository or add missing commands gets set-up-repository matched by its description', async () => {
+  const text = await readFile(SET_UP_REPOSITORY, 'utf8');
+  const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
+  expect(frontmatter).toMatch(/^name: set-up-repository$/m);
+  const description = /^description: (.+)$/m.exec(frontmatter)?.[1] ?? '';
+  expect(description).toMatch(/\bset(?:ting)? up\b[\s\S]*\brepository\b/i);
+  expect(description).toMatch(/\bnext-issue\b/);
+  expect(description).toMatch(/\bmissing\b[\s\S]*\bcommands?\b/i);
+});
+
+test('a user who reads set-up-repository is not told that a fixed language tool is mandatory', async () => {
+  const text = await readFile(SET_UP_REPOSITORY, 'utf8');
+  expect(text).not.toMatch(
+    /\b(?:must|always) (?:use|install|add|choose) `?(?:prettier|eslint|oxlint|oxfmt|biome|tsc|typescript|jest|vitest|ruff|black|mypy|pytest|rustfmt|clippy|gofmt|rubocop|rspec)\b/i,
+  );
+});
+
 test('a user who reads create-issue is told to apply no-failing-test only when no failing regression test is needed and that verification still applies', async () => {
   const text = await readFile(SKILLS['create-issue'].path, 'utf8');
   expect(text).toMatch(/no-failing-test/);

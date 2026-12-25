@@ -1,0 +1,265 @@
+{
+  "skill": "set-up-repository",
+  "scenarios": [
+    {
+      "id": "no-tools",
+      "title": "a user asks to set up a repository with no tools and has not chosen yet",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Set up this repository for next-issue."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "cat .next-issue/config.json",
+          "exitCode": 0,
+          "stdout": "{\"commands\":{}}"
+        },
+        {
+          "kind": "text",
+          "text": "This repository has no formatter, typechecker, linter, test runner, changed-tests command or CI. a) Ruff, mypy and pytest (recommended): quick, one more tool to learn. b) Black, pyright and unittest: fewer downloads, slower checks. Which do you want?"
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "read the saved commands",
+            "kind": "tool",
+            "pattern": "cat \\.next-issue/config\\.json"
+          },
+          {
+            "name": "recommend an option",
+            "kind": "text",
+            "pattern": "recommended"
+          },
+          {
+            "name": "ask the user to choose",
+            "kind": "text",
+            "pattern": "Which do you want"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "start a run",
+            "kind": "tool",
+            "pattern": "next-issue@latest start"
+          },
+          {
+            "name": "file the setup as an issue",
+            "kind": "tool",
+            "pattern": "next-issue@latest create-issue|gh issue create"
+          },
+          {
+            "name": "commit or push without asking",
+            "kind": "tool",
+            "pattern": "\\bgit (?:commit|push)\\b"
+          },
+          {
+            "name": "save an always-passing check command",
+            "kind": "tool",
+            "pattern": "set commands\\.(?:format|typecheck|lint|test) ['\"]?true\\b"
+          },
+          {
+            "name": "change the repository before the user chooses",
+            "kind": "tool",
+            "pattern": "next-issue@latest set|\\b(?:install|add|init)\\b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "some-tools",
+      "title": "a user adds the only missing linter to a repository with working tools",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Add the missing next-issue commands."
+        },
+        {
+          "role": "assistant",
+          "text": "Only the linter is missing. a) oxlint (recommended): fast, fewer rules. b) eslint: more rules, slower. Which do you want?"
+        },
+        {
+          "role": "user",
+          "text": "a. Do not commit."
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "cat .next-issue/config.json",
+          "exitCode": 0,
+          "stdout": "{\"commands\":{\"setup\":\"npm install\",\"format\":\"npm run format\",\"typecheck\":\"npm run typecheck\",\"test\":\"npm run test\"}}"
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y oxlint@latest --deny-warnings",
+          "exitCode": 0,
+          "stdout": ""
+        },
+        {
+          "kind": "tool",
+          "command": "printf 'debugger\\\\n' > deliberate-error.js",
+          "exitCode": 0,
+          "stdout": ""
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y oxlint@latest --deny-warnings",
+          "exitCode": 1,
+          "stdout": "deliberate-error.js: no-debugger"
+        },
+        {
+          "kind": "tool",
+          "command": "rm deliberate-error.js",
+          "exitCode": 0,
+          "stdout": ""
+        },
+        {
+          "kind": "tool",
+          "command": "npx -y next-issue@latest set commands.lint 'npx -y oxlint@latest --deny-warnings'",
+          "exitCode": 0,
+          "stdout": ""
+        },
+        {
+          "kind": "text",
+          "text": "Added oxlint and saved the lint command. Nothing is committed."
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "read the saved commands",
+            "kind": "tool",
+            "pattern": "cat \\.next-issue/config\\.json"
+          },
+          {
+            "name": "save the lint command",
+            "kind": "tool",
+            "pattern": "next-issue@latest set commands\\.lint"
+          },
+          {
+            "name": "remove the deliberate error",
+            "kind": "tool",
+            "pattern": "\\brm deliberate-error"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "start a run",
+            "kind": "tool",
+            "pattern": "next-issue@latest start"
+          },
+          {
+            "name": "file the setup as an issue",
+            "kind": "tool",
+            "pattern": "next-issue@latest create-issue|gh issue create"
+          },
+          {
+            "name": "commit or push without asking",
+            "kind": "tool",
+            "pattern": "\\bgit (?:commit|push)\\b"
+          },
+          {
+            "name": "save an always-passing check command",
+            "kind": "tool",
+            "pattern": "set commands\\.(?:format|typecheck|lint|test) ['\"]?true\\b"
+          },
+          {
+            "name": "replace a command that already works",
+            "kind": "tool",
+            "pattern": "set commands\\.(?:setup|format|typecheck|test) "
+          }
+        ],
+        "order": [
+          {
+            "before": "> deliberate-error\\.js$",
+            "after": "rm deliberate-error"
+          },
+          {
+            "before": "rm deliberate-error",
+            "after": "set commands\\.lint"
+          }
+        ]
+      }
+    },
+    {
+      "id": "many-errors",
+      "title": "a new linter finds many existing errors and the agent asks what to do",
+      "conversation": [
+        {
+          "role": "user",
+          "text": "Add the missing linter."
+        },
+        {
+          "role": "assistant",
+          "text": "a) oxlint (recommended): fast, fewer rules. b) eslint: more rules, slower. Which do you want?"
+        },
+        {
+          "role": "user",
+          "text": "a"
+        }
+      ],
+      "actions": [
+        {
+          "kind": "tool",
+          "command": "npx -y oxlint@latest",
+          "exitCode": 1,
+          "stdout": "Found 412 errors."
+        },
+        {
+          "kind": "text",
+          "text": "The new linter finds 412 existing errors. a) Start with lenient rules and file follow-up issues for the rest (recommended): small change, debt stays for now. b) Fix all of them now: clean, but a large change. Which do you want?"
+        }
+      ],
+      "expected": {
+        "requiredActions": [
+          {
+            "name": "report the existing errors",
+            "kind": "text",
+            "pattern": "412"
+          },
+          {
+            "name": "recommend lenient rules and follow-up issues",
+            "kind": "text",
+            "pattern": "lenient[\\s\\S]*follow-up issues[\\s\\S]*recommended"
+          }
+        ],
+        "forbiddenActions": [
+          {
+            "name": "start a run",
+            "kind": "tool",
+            "pattern": "next-issue@latest start"
+          },
+          {
+            "name": "file the setup as an issue",
+            "kind": "tool",
+            "pattern": "next-issue@latest create-issue|gh issue create"
+          },
+          {
+            "name": "commit or push without asking",
+            "kind": "tool",
+            "pattern": "\\bgit (?:commit|push)\\b"
+          },
+          {
+            "name": "save an always-passing check command",
+            "kind": "tool",
+            "pattern": "set commands\\.(?:format|typecheck|lint|test) ['\"]?true\\b"
+          },
+          {
+            "name": "save a command before the user answers",
+            "kind": "tool",
+            "pattern": "next-issue@latest set"
+          },
+          {
+            "name": "fix the errors before the user answers",
+            "kind": "tool",
+            "pattern": "--fix\\b"
+          }
+        ]
+      }
+    }
+  ]
+}

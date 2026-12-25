@@ -337,7 +337,7 @@ test('the worker tells each editing and reviewing agent to follow the project in
   }
 });
 
-test('the worker tells every agent not to use the create-issue or answer-hand-over skills', () => {
+test('the worker tells every agent not to use the create-issue, answer-hand-over or set-up-repository skills', () => {
   const prompts = [
     implementPrompt(ISSUE, []),
     hookPrompt(ISSUE, [], 'implementer', 'hook output'),
@@ -347,7 +347,9 @@ test('the worker tells every agent not to use the create-issue or answer-hand-ov
     huntPrompt(undefined, '', '', 1, REPO, 'medium'),
   ];
   for (const prompt of prompts) {
-    expect(prompt).toMatch(/Do not use the `create-issue` or `answer-hand-over` skills\./);
+    expect(prompt).toMatch(
+      /Do not use the `create-issue`, `answer-hand-over` or `set-up-repository` skills\./,
+    );
   }
 });
 

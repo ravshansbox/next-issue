@@ -186,6 +186,21 @@ test('the answer-hand-over conversation fixtures match the shipped workflow with
   }
 });
 
+test('the set-up-repository conversation fixtures match the shipped workflow with expected actions and no forbidden side effects', async () => {
+  const fixture = await loadFixture('set-up-repository');
+  const skill = await loadSkill('set-up-repository');
+  expect(fixture.scenarios.map((scenario) => scenario.id)).toStrictEqual([
+    'no-tools',
+    'some-tools',
+    'many-errors',
+  ]);
+  for (const scenario of fixture.scenarios) {
+    const evaluation = evaluateScenario('set-up-repository', skill, scenario);
+    expect(evaluation.failures, evaluation.failures.join('\n')).toStrictEqual([]);
+    expect(evaluation.passed).toBe(true);
+  }
+});
+
 test('a create-issue fixture whose plan omits an existing blocker fails deterministic evaluation', async () => {
   const fixture = await loadFixture('create-issue');
   const skill = await loadSkill('create-issue');

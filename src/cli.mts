@@ -163,6 +163,10 @@ async function init(root: string): Promise<number> {
       process.stdout,
       `\`start\` needs the ${missing.length === 1 ? 'command' : 'commands'} ${allOf(missing)}: set each with \`npx -y next-issue@latest set commands.<name> <value>\`\n`,
     );
+    await write(
+      process.stdout,
+      'to add the missing tools, run the set-up-repository skill in your agent\n',
+    );
   }
   return 0;
 }
