@@ -54,12 +54,7 @@ test('a user with concurrency 1 who files an issue while the only other issue is
     [7, 'done'],
     [8, 'done'],
   ]);
-  expect(order.slice(0, 5)).toStrictEqual([
-    'qa #7',
-    'implementer #7',
-    'reviewer #7',
-    'qa #8',
-    'checks of #7 end',
-  ]);
+  expect(order.slice(0, 4)).toStrictEqual(['qa #7', 'implementer #7', 'reviewer #7', 'qa #8']);
+  expect(order).toContain('checks of #7 end');
   expect(most).toBe(1);
 });

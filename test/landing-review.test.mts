@@ -31,7 +31,7 @@ function failSquashHookOnce(target: Harness): void {
 }
 
 const REPAIRS: Array<[string, Plan, (target: Harness) => void]> = [
-  ['fails a local check', { checkCodes: [1] }, () => undefined],
+  ['fails a local check', { checkCodes: [0, 1] }, () => undefined],
   ['conflicts with the base', { merges: [['src/a.ts']] }, () => undefined],
   ['fails the format command', { formatCodes: [0, 1] }, () => undefined],
   ['fails a git hook', {}, failSquashHookOnce],
@@ -52,7 +52,7 @@ test('a user whose fixer changes an approved change after the last review round 
   const target = await harness(t, {
     config: { maxReviewRounds: 1 },
     verdicts: [APPROVE],
-    checkCodes: [1],
+    checkCodes: [0, 1],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
@@ -62,7 +62,7 @@ test('a user whose fixer changes an approved change after the last review round 
 });
 
 test('a user who stops the run after a fixer commits to an approved change gets that change reviewed by the next run before it lands', async (t) => {
-  const first = await harness(t, { checkCodes: [1] });
+  const first = await harness(t, { checkCodes: [0, 1] });
   const commentOnIssue = first.context.ports.commentOnIssue;
   first.context.ports.commentOnIssue = async (repo, issue, body) => {
     if (body.includes('fixed local checks')) {

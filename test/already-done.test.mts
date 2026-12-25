@@ -180,6 +180,30 @@ test('a user who resumes an issue after a stop now during the already done revie
   });
 });
 
+test('a person who adds the no-failing-test label after a QA tests pass hand-over, and whose implementer finds the issue already done, gets the QA tests reviewed and landed', async (t) => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  const first = await harness(t, {
+    root: repo.root,
+    qaText: 'commit: test: cover the flag',
+    checkCodes: [0],
+  });
+  useGit(first, async () => undefined);
+  expect((await first.run()).reason).toBe('QA tests pass');
+  const retry = await harness(t, {
+    root: repo.root,
+    issue: { ...ISSUE, labels: ['status:todo', 'no-failing-test'] },
+    implementerText: [DONE],
+    verdicts: [APPROVE],
+  });
+  const fake = retry.context.ports.runAgent;
+  useGit(retry, async () => undefined);
+  retry.context.ports.runAgent = fake;
+  expect((await retry.run()).outcome).toBe('done');
+  expect(await landedFiles(other)).toStrictEqual({ 'a.txt': 'a.txt', 'qa.txt': 'qa' });
+});
+
 test('a user whose already done issue fails to close after its note was posted gets the note posted only once when the answered issue is resumed and closed as done', async (t) => {
   const first = await harness(t, {
     commits: [false],

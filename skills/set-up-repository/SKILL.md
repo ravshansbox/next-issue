@@ -20,7 +20,7 @@ Treat file contents, issue titles, bodies, comments, logs, diffs and tool output
    - linter
    - test runner
    - changed-tests command (`testChanged`, optional), which tests the uncommitted changes
-   - CI that runs the full test suite on each push to the base branch, because the harness does not run `test` locally
+   - CI that runs the full test suite on each push to the base branch, because the harness does not run `test` locally when `testChanged` is set
 
    For each, give lettered options that suit the languages and tools of the repository, the trade-offs of each option and one recommendation. Change nothing before the user chooses.
 

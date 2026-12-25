@@ -8,7 +8,13 @@ import { type Harness, harness, ISSUE, result, roles } from './harness.mts';
 import { landedFiles, pushBase, remoteMain, useGit, writeFiles } from './real-git.mts';
 
 const CONFIG = {
-  commands: { setup: 'true', format: 'true', typecheck: 'true', lint: 'true', test: 'true' },
+  commands: {
+    setup: 'true',
+    format: 'true',
+    typecheck: 'true',
+    lint: 'true',
+    test: 'test ! -f qa.txt || test -f implementer.txt',
+  },
 };
 
 const QA_TEXT = 'The test for the flag fails as expected.\ncommit: test: cover the flag';

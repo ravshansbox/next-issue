@@ -171,31 +171,11 @@ test('the QA prompt names the configured testChanged command when commands.testC
 test('the implementer and the review fixer are not asked to run testChanged before the change or to quote a failing run when commands.testChanged is set', () => {
   const prompts = [
     implementPrompt(ISSUE, [], [], [], undefined, TEST_CHANGED),
-    fixPrompt(
-      ISSUE,
-      [],
-      'The reviewer requested changes.',
-      'the findings',
-      [],
-      'review',
-      [],
-      TEST_CHANGED,
-    ),
+    fixPrompt(ISSUE, [], 'The reviewer requested changes.', 'the findings', [], 'review'),
   ];
   for (const prompt of prompts) {
     expect(prompt).not.toMatch(/before the change and quote/i);
     expect(prompt).not.toMatch(/quote its failing output/i);
-  }
-});
-
-test('the QA, implementer and review fixer prompts tell the agent not to run tests locally when commands.testChanged is not set', () => {
-  const prompts = [
-    qaPrompt(ISSUE, []),
-    implementPrompt(ISSUE, []),
-    fixPrompt(ISSUE, [], 'The reviewer requested changes.', 'the findings', [], 'review'),
-  ];
-  for (const prompt of prompts) {
-    expect(prompt).toMatch(/do not run tests locally/i);
   }
 });
 
@@ -453,17 +433,11 @@ test('a later reviewer and fixer get the earlier findings and the dispute inside
 });
 
 test('the QA prompt writes only tests and fixtures and offers the no-tests reply for a change with no behaviour to test', () => {
-  const prompt = qaPrompt(ISSUE, []);
+  const prompt = qaPrompt(ISSUE, [], [], TEST_CHANGED);
   expect(prompt).toMatch(/You are the QA agent\./);
   expect(prompt).toMatch(/Write only tests and test fixtures\. Do not change production code\./);
-  expect(prompt).toMatch(/do not run tests locally/i);
   expect(prompt).toMatch(/no-tests: <reason>/);
   expect(prompt).toMatch(/name the test you expect to fail/);
-});
-
-test('the QA prompt tells the agent not to run tests locally', () => {
-  const prompt = qaPrompt(ISSUE, []);
-  expect(prompt).toMatch(/do not run tests locally/i);
 });
 
 test('the first reviewer judges a no-tests exemption from the diff and still flags a behaviour change that lacks tests', () => {
@@ -538,7 +512,7 @@ test('the implementer of a no-tests issue is told QA made no change and verifica
 });
 
 test('the QA prompt offers the no-tests fallback when no failing regression test is needed, including test maintenance, and keeps verification', () => {
-  const prompt = qaPrompt(ISSUE, []);
+  const prompt = qaPrompt(ISSUE, [], [], TEST_CHANGED);
   expect(prompt).toMatch(/no failing regression test/i);
   expect(prompt).toMatch(/test maintenance|tests themselves are the deliverable/i);
   expect(prompt).toMatch(/verification/i);

@@ -26,7 +26,7 @@ The earlier design required a root `package.json` with the scripts `format`, `li
 Option B.
 
 - A required `commands` field holds `setup`, `format`, `typecheck`, `lint` and `test`, with no defaults. A missing or unknown command stops the run when the config is read.
-- The harness runs `setup` before the agents and checks need the dependencies, `format` before each commit that can reach the base (ADR 13), and `typecheck`, `lint` and, when set, `testChanged` before each push. Without `testChanged`, `test` is left to CI.
+- The harness runs `setup` before the agents and checks need the dependencies, `format` before each commit that can reach the base (ADR 13), and `typecheck`, `lint` and `testChanged`, or `test` when `testChanged` is not set, before each push.
 - `init` asks for each command in the terminal.
 - `setupCommand` is removed; the harness no longer reads `package.json` or lock files.
 

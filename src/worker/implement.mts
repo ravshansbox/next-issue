@@ -18,6 +18,7 @@ import { donePrompt, implementPrompt } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { undoingReview } from './review.mts';
 import { writeState } from '../shared/state.mts';
+import { testCommand } from '../shared/config.mts';
 import { agentHeading } from '../shared/text.mts';
 import { blockingFindings, formatFindings, parseVerdict } from './verdict.mts';
 
@@ -35,7 +36,7 @@ export async function implement(job: Run): Promise<Round> {
         reply,
         state.unpostedQuestions,
         state.qaReply,
-        context.config.commands.testChanged,
+        testCommand(context.config.commands),
         qaRedOutput(job),
       ),
     ),
@@ -152,7 +153,7 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
           issue,
           comments,
           evidence,
-          context.config.commands.testChanged,
+          testCommand(context.config.commands),
           qaRedOutput(job),
           ignored,
           state.qaRed === true,

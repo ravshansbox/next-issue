@@ -142,20 +142,28 @@ test('a user with commands in the config and no package.json gets the setup run 
   expect(report.ciFixes).toBe(0);
 });
 
-test('a user whose config has no commands.testChanged sees a local lint failure block landing while no local test runs', async (t) => {
-  const target = await harness(t, {
-    config: { maxCiFixes: 0 },
-    checkCodes: [0, 1],
+for (const [problem, code, note] of [
+  ['fails', 1, /`npm run test` failed with code 1/],
+  ['times out', 'timeout', /`npm run test` did not finish in 7 minutes/],
+] as const) {
+  test(`a user whose config has no commands.testChanged and whose commands.test ${problem} before the push gets nothing pushed`, async (t) => {
+    const target = await harness(t, {
+      config: { maxCiFixes: 0, checksTimeoutMinutes: 7 },
+      checkCodes: [0, 0, 0, code],
+    });
+    const report = await target.run();
+    expect(report.outcome).toBe('needs-human');
+    expect(report.reason).toBe('local checks failed: npm run test');
+    expect(target.landed).toStrictEqual([]);
+    expect(target.checks.map((entry) => entry.command)).toStrictEqual([
+      HARNESS_COMMANDS.test,
+      HARNESS_COMMANDS.typecheck,
+      HARNESS_COMMANDS.lint,
+      HARNESS_COMMANDS.test,
+    ]);
+    expect(target.comments.at(-1)!).toMatch(note);
   });
-  const report = await target.run();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('local checks failed: npm run lint');
-  expect(target.landed).toStrictEqual([]);
-  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
-    'npm run typecheck',
-    'npm run lint',
-  ]);
-});
+}
 
 test('a user whose config sets commands.testChanged gets testChanged run as the test check instead of commands.test', async (t) => {
   const commands = {
@@ -246,7 +254,7 @@ test('a user whose configured commands.testChanged fails gets that command named
 test('a user whose check does not finish in time gets the issue handed over with the timeout named once the budget runs out, and nothing pushed', async (t) => {
   const target = await harness(t, {
     config: { maxCiFixes: 0, checksTimeoutMinutes: 7 },
-    checkCodes: ['timeout'],
+    checkCodes: [0, 'timeout'],
   });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
@@ -259,7 +267,7 @@ test('a user whose check does not finish in time gets the issue handed over with
 
 test('a user whose fixer calls the failed check unrelated gets the issue handed over and nothing pushed', async (t) => {
   const target = await harness(t, {
-    checkCodes: [1],
+    checkCodes: [0, 1],
     fixerText: 'unrelated: the test is broken on main',
   });
   const report = await target.run();
@@ -293,7 +301,7 @@ test('a user who stops the run while a check runs gets nothing pushed, and the n
   });
   expect((await next.run()).outcome).toBe('done');
   expect(roles(next)).toStrictEqual([]);
-  expect(next.checks.length).toBe(2);
+  expect(next.checks.length).toBe(3);
   expect(next.landed).toStrictEqual([next.checks[0]!.head]);
 });
 

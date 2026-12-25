@@ -87,12 +87,12 @@ function replyBlock(reply: string[], questions: string[] = []): string {
   ]);
 }
 
-function redRunBlock(testChanged: string | undefined, redOutput: string | undefined): string {
-  return testChanged === undefined || redOutput === undefined
+function redRunBlock(testCommand: string | undefined, redOutput: string | undefined): string {
+  return testCommand === undefined || redOutput === undefined
     ? ''
     : paragraphs([
         '## Failing test run of the harness',
-        `The harness ran \`${testChanged}\` after QA added the tests and saw it fail. The end of its output:`,
+        `The harness ran \`${testCommand}\` after QA added the tests and saw it fail. The end of its output:`,
         untrusted(redOutput),
       ]);
 }
@@ -103,7 +103,7 @@ export function implementPrompt(
   reply: string[] = [],
   questions: string[] = [],
   qaReply?: string,
-  testChanged?: string,
+  testCommand?: string,
   redOutput?: string,
 ): string {
   const noFailingTest = hasLabel(issue.labels, NO_FAILING_TEST_LABEL);
@@ -116,14 +116,11 @@ export function implementPrompt(
       : 'The QA agent replied `no-tests` and made no change.';
     testsLine = `${reason} That skips only the failing-test prerequisite before you start, not verification. Add or update tests when a behaviour change needs them.`;
   }
-  if (testChanged === undefined) {
-    testsLine += ' Do not run tests locally and leave the test result to CI.';
-  }
   return paragraphs([
     'You are the implementer. Solve the issue below in this worktree.',
     issueBlock(issue, comments),
     replyBlock(reply, questions),
-    redRunBlock(testChanged, redOutput),
+    redRunBlock(testCommand, redOutput),
     '## Rules',
     'Read the repository conventions first. Keep the change minimal and focused on the issue.',
     QUESTION_RULES,
@@ -139,7 +136,8 @@ export function qaPrompt(
   issue: Issue,
   comments: string[],
   reply: string[] = [],
-  testChanged?: string,
+  testCommand: string,
+  fullSuite = false,
 ): string {
   return paragraphs([
     'You are the QA agent. Prepare the tests that reproduce the issue below in this worktree before the implementer writes the fix.',
@@ -153,9 +151,13 @@ export function qaPrompt(
     'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
     'Report only results you have observed.',
     'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
-    testChanged === undefined
-      ? 'Do not run tests locally and name the test you expect to fail in your final message.'
-      : `Run \`${testChanged}\` and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. Do not run the full test suite locally.`,
+    joinFilled(
+      [
+        `Run \`${testCommand}\` and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output.`,
+        fullSuite ? '' : 'Do not run the full test suite locally.',
+      ],
+      ' ',
+    ),
     'When the issue needs no failing regression test, such as a documentation or config change, or test maintenance where the tests themselves are the deliverable, make no change and end your final message with one line in the form `no-tests: <reason>`. That reply skips only the failing-test prerequisite, not verification, and the reviewer checks the diff. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);
@@ -370,7 +372,7 @@ export function reviewPrompt(
   role: 'implementer' | 'fixer',
   reply?: string,
   qaReply?: string,
-  testChanged?: string,
+  testCommand?: string,
   cut?: CutDiff,
   redOutput?: string,
   ignored: string[] = [],
@@ -383,7 +385,7 @@ export function reviewPrompt(
     ignoredBlock(ignored),
     `## Reply of the ${role}\n${untrusted(reply ?? '(no reply)')}`,
     qaReply === undefined ? '' : `## Reply of the QA agent\n${untrusted(qaReply)}`,
-    redRunBlock(testChanged, redOutput),
+    redRunBlock(testCommand, redOutput),
     '## Rules',
     'Inspect only the diff, including changes to tests.',
     'Do not run tests, including targeted tests, or coverage, typechecking or linting commands.',
@@ -395,7 +397,7 @@ export function reviewPrompt(
       earlier,
       qaReply,
       hasLabel(issue.labels, NO_FAILING_TEST_LABEL),
-      testChanged !== undefined && redOutput !== undefined,
+      testCommand !== undefined && redOutput !== undefined,
     ),
     'Give the file and line, or the command output, that supports each finding. A guess is not a finding.',
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
@@ -408,7 +410,7 @@ export function donePrompt(
   issue: Issue,
   comments: string[],
   evidence: string,
-  testChanged?: string,
+  testCommand?: string,
   redOutput?: string,
   ignored: string[] = [],
   qaCommit = false,
@@ -418,14 +420,14 @@ export function donePrompt(
     issueBlock(issue, comments),
     `## Evidence of the implementer\n${untrusted(evidence)}`,
     ignoredBlock(ignored),
-    redRunBlock(testChanged, redOutput),
+    redRunBlock(testCommand, redOutput),
     '## Rules',
     qaCommit
       ? 'The worktree holds the base branch plus the commit of the QA agent, which does not land. Check each part of the issue against the base branch, without what that commit adds. Read files and run commands to prove what you say.'
       : 'The worktree holds the base branch. Check each part of the issue against it. Read files and run commands to prove what you say.',
     'Do not change a file. Do not write with git or gh, and do not check out another commit or branch.',
     HARNESS_RULES,
-    testChanged === undefined || redOutput === undefined
+    testCommand === undefined || redOutput === undefined
       ? ''
       : 'Check whether the failure in the test run of the harness comes from the tests of this issue.',
     'Raise a blocking finding for each part of the issue that the base branch does not do. Give the file and line, or the command output, that supports each finding.',
@@ -469,17 +471,8 @@ const KIND_RULES: Record<Exclude<FixKind, 'review'>, string> = {
   conflict: CONFLICT_RULE,
 };
 
-function kindRules(kind: FixKind, testChanged: string | undefined): string {
-  if (kind !== 'review') {
-    return KIND_RULES[kind];
-  }
-  return joinFilled(
-    [
-      DISPUTE_RULE,
-      testChanged === undefined ? 'For a behaviour change, do not run tests locally.' : '',
-    ],
-    '\n',
-  );
+function kindRules(kind: FixKind): string {
+  return kind === 'review' ? DISPUTE_RULE : KIND_RULES[kind];
 }
 
 function earlierBlock(earlier: string[]): string {
@@ -500,7 +493,6 @@ export function fixPrompt(
   earlier: string[],
   kind: FixKind,
   reply: string[] = [],
-  testChanged?: string,
 ): string {
   return paragraphs([
     'You are the fixer. Correct the work for the issue below.',
@@ -512,7 +504,7 @@ export function fixPrompt(
     '## Rules',
     'Fix the cause, not the symptom. Keep the change minimal.',
     ENGINEERING_RULES,
-    kindRules(kind, testChanged),
+    kindRules(kind),
     COMMIT_RULES,
   ]);
 }

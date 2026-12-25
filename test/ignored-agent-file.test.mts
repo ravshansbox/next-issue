@@ -40,6 +40,7 @@ async function realRun(
         format: 'true',
         typecheck: 'true',
         lint: 'true',
+        test: 'test ! -f qa.txt || test -f implementer.txt',
         ...commands,
       },
     },

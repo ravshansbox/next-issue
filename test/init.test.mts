@@ -439,7 +439,7 @@ function assertAsksTestChangedWithoutPrefill(stdout: string): void {
   expect(asked).toMatch(/\(testChanged\)/);
   expect(asked).not.toMatch(/\(testChanged\).*\[/);
   expect(asked).toMatch(/optional/i);
-  expect(asked).toMatch(/no (tests? locally|local tests?)/i);
+  expect(asked).toMatch(/the test command runs instead/i);
 }
 
 async function assertFailsUnwritten(
@@ -624,7 +624,7 @@ test('a user whose package.json has a test:changed script runs init, accepts eve
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   expect(stdout).toMatch(/\(testChanged\) \[pnpm run test:changed\]/);
-  expect(stdout).not.toMatch(/no (tests? locally|local tests?)/i);
+  expect(stdout).not.toMatch(/the test command runs instead/i);
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'pnpm install',
     format: 'pnpm run format',

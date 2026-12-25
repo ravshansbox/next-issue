@@ -289,6 +289,10 @@ export function parseConfig(
   return config;
 }
 
+export function testCommand(commands: Commands): string {
+  return commands.testChanged ?? commands.test;
+}
+
 function parseCommands(value: unknown, options: { allowMissingCommands?: boolean }): Commands {
   const commands = value === undefined ? {} : record(value, 'commands');
   rejectUnknown(commands, CONFIG_COMMAND_NAMES, 'command');

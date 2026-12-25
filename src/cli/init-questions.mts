@@ -18,7 +18,7 @@ const TEST_CHANGED_QUESTION =
 
 const LEFT_FOR_LATER = ', where an empty answer leaves the command for later';
 
-const NO_TEST_CHANGED = ', where an empty answer means no local test runs';
+const NO_TEST_CHANGED = ', where an empty answer means the test command runs instead';
 
 const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
 

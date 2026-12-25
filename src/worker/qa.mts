@@ -11,6 +11,7 @@ import { qaPrompt } from './prompts.mts';
 import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { outputBlock } from '../shared/text.mts';
 import { writeState } from '../shared/state.mts';
+import { testCommand } from '../shared/config.mts';
 
 type TestRun = CheckResult & { command: string };
 
@@ -24,14 +25,24 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     if (parseNoTests(state.qaReply) !== undefined || state.qaRed === true) {
       return undefined;
     }
-    if (reply.length === 0 || context.config.commands.testChanged === undefined) {
+    if (reply.length === 0) {
       return requireRed(job);
     }
   }
   const before = await ports.revision(worktree);
   const undoAgent = await holdFiles(job, before);
   const result = await log.step('qa', {}, () =>
-    runRole(job, 'qa', qaPrompt(issue, comments, reply, context.config.commands.testChanged)),
+    runRole(
+      job,
+      'qa',
+      qaPrompt(
+        issue,
+        comments,
+        reply,
+        testCommand(context.config.commands),
+        context.config.commands.testChanged === undefined,
+      ),
+    ),
   );
   if (parseNoTests(result.text) !== undefined) {
     await evenWhenStopped(undoAgent);
@@ -61,11 +72,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
 async function requireRed(job: Run): Promise<Finished | undefined> {
   const { context, log, state } = job;
   const { config } = context;
-  const command = config.commands.testChanged;
-  if (command === undefined) {
-    return undefined;
-  }
-  const result = await runTest(job, 'qa', command);
+  const result = await runTest(job, 'qa', testCommand(config.commands));
   if (result.timedOut) {
     return escalateAndFinish(
       job,
@@ -94,10 +101,7 @@ export function qaRedOutput(job: Run): string | undefined {
 export async function verifyImplementer(job: Run): Promise<Finished | undefined> {
   const { context, state, worktree } = job;
   const { ports, config } = context;
-  const command = config.commands.testChanged;
-  if (command === undefined) {
-    return undefined;
-  }
+  const command = testCommand(config.commands);
   if (state.testedHead === (await ports.revision(worktree))) {
     return undefined;
   }

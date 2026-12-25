@@ -132,20 +132,7 @@ export async function runFixer(
 ): Promise<string> {
   const { issue, log } = job;
   const result = await log.step('fix', { reason, cause: kind, ...fixBudget(job, kind) }, () =>
-    runRole(
-      job,
-      'fixer',
-      fixPrompt(
-        issue,
-        job.comments,
-        reason,
-        detail,
-        earlier,
-        kind,
-        job.reply,
-        job.context.config.commands.testChanged,
-      ),
-    ),
+    runRole(job, 'fixer', fixPrompt(issue, job.comments, reason, detail, earlier, kind, job.reply)),
   );
   return result.text;
 }

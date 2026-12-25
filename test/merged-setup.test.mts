@@ -144,7 +144,7 @@ for (const [failing, when] of [
       expect(report.reason).toBe(reason);
       expect(setups).toBe(failing);
       expect(target.mergeAborts).toStrictEqual([]);
-      expect(target.checks).toStrictEqual([]);
+      expect(target.checks).toStrictEqual([{ command: 'npm run test', head: '1' }]);
       expect(target.landed).toStrictEqual([]);
       expect((target.comments.at(-1) ?? '').includes(`${note} ${when}.`)).toBeTruthy();
       expect(roles(target).includes('implementer')).toBeTruthy();

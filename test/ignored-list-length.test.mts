@@ -21,7 +21,7 @@ test('a user whose agents rebuild into an ignored build folder gets the issue do
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
   await pushBase(repo.root, { '.gitignore': 'target/\n' });
-  const target = await harness(t, { root: repo.root });
+  const target = await harness(t, { root: repo.root, checkCodes: [1] });
   useGit(target, async () => undefined);
   const { ports } = target.context;
   const agent = ports.runAgent;
