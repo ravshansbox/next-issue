@@ -125,6 +125,8 @@ The `labels` field renames these labels. An empty `labels.ready` makes the harne
 
 `npx -y next-issue@latest start` starts a run and exits. The run goes on in a background worker, one per repository. When a run is going already, `start` updates its settings and starts no second run.
 
+A worker with no run exits once 30 seconds have passed since it started or its last client disconnected. A worker that must restart for a newer version does not wait.
+
 Follow a run with `logs`, and check it with `status`. `workers` lists the workers of all your repositories.
 
 When npm has a newer version, the worker moves the run to it between issues. A run that halts ends instead, and the new version does not start it again.

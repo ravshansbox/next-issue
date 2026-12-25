@@ -393,6 +393,51 @@ test('a person whose watching run stops for a newer client sees it come back on 
   await fresh.next((value) => runOf(root, value)?.status === 'stopped');
 });
 
+test('a person whose watching run stops for a newer client sees it come back on the newer worker after another client connected to that worker and left before the resume', async (t) => {
+  let log = '';
+  let visited = false;
+  const { root, fake, started, socketPath } = await oldWorker(t, {
+    log: (text) => (log += text),
+    successorClock: {
+      now: Date.now,
+      sleep: async (ms) => {
+        if (!visited) {
+          await vi.waitFor(
+            async () => {
+              const visitor = await connect(t, socketPath);
+              await visitor.next((value) => value.type === 'runs');
+              await visitor.close();
+            },
+            { timeout: 30_000, interval: 50 },
+          );
+          visited = true;
+        }
+        await delay(ms);
+      },
+    },
+  });
+  const client = await connect(t, socketPath);
+  client.send({ type: 'start', root, args: ['--watch', 'on'] });
+  await client.next((value) => runOf(root, value)?.watching === true);
+  client.send({
+    type: 'hello',
+    version: '2.1.0',
+    launch: { command: process.execPath, args: [SUCCESSOR] },
+  });
+  await client.next((value) => runOf(root, value)?.upgrade !== undefined);
+  await client.close();
+  fake.finish();
+  expect(await started.closed).toBe(0);
+  expect(visited).toBe(true);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=hand-over code=0\n$/m);
+  const fresh = await connect(t, socketPath);
+  const resumed = runOf(root, await fresh.next((value) => value.type === 'runs'));
+  expect(resumed?.status).toBe('running');
+  expect(resumed?.watching).toBe(true);
+  fresh.send({ type: 'stop', root });
+  await fresh.next((value) => runOf(root, value)?.status === 'stopped');
+});
+
 test('a client of a watching run whose worker cannot start the newer worker sees the run fail with the reason', async (t) => {
   const { root, fake, started, socketPath } = await oldWorker(t);
   const client = await connect(t, socketPath);

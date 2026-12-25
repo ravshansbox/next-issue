@@ -617,6 +617,7 @@ test('a worker that closes for a newer client writes worker.exit with reason upg
     lockPath: join(dir, 'w.lock'),
     version: '2.0.0',
     runRepo: fakeRuns().runRepo,
+    idleMs: 120_000,
     log: (text) => (log += text),
   }))!;
   expect(started).toBeTruthy();
@@ -2404,17 +2405,54 @@ test('a worker that meets an older or equal client keeps running', async (t) => 
   expect(fake.calls.length).toBe(1);
 });
 
-test('a worker closes and removes its socket and lock once the last client leaves and no run is going', async (t) => {
-  const { socketPath, dir, worker: started } = await worker(t, fakeRuns());
+async function idleWorker(t: TestContext, idleMs: number, log?: (text: string) => void) {
+  const dir = await tempDir();
+  const socketPath = join(dir, 'w.sock');
+  const fake = fakeRuns();
+  const started = (await startWorker({
+    root: '/repo',
+    socketPath,
+    lockPath: join(dir, 'w.lock'),
+    version: '2.0.0',
+    runRepo: fake.runRepo,
+    idleMs,
+    ...(log === undefined ? {} : { log }),
+  }))!;
+  expect(started).toBeTruthy();
+  t.onTestFinished(async () => {
+    await started.close();
+  });
+  return { dir, socketPath, fake, started };
+}
+
+test('a client that connects within the idle time after another client left keeps the worker open past the idle time and can start a run', async (t) => {
+  const { socketPath, fake } = await idleWorker(t, 1_000);
+  const first = await connect(t, socketPath);
+  await first.next(runsOf);
+  await first.close();
+  await sleep(50);
+  const second = await connect(t, socketPath);
+  await sleep(1_500);
+  second.send({ type: 'start', root: '/repo' });
+  await second.next((value) => value.type === 'runs' && value.runs['/repo']?.status === 'running');
+  expect(fake.calls.length).toBe(1);
+});
+
+test('a worker with no run whose last client leaves closes with reason idle only once the idle time has passed since then, and removes its socket and lock', async (t) => {
+  let log = '';
+  const { dir, socketPath, started } = await idleWorker(t, 1_000, (text) => (log += text));
   const first = await connect(t, socketPath);
   const second = await connect(t, socketPath);
   await first.next(runsOf);
   await second.next(runsOf);
   await first.close();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(600);
   expect((await readdir(dir)).sort()).toStrictEqual(['w.lock', 'w.sock']);
+  const left = performance.now();
   await second.close();
   await started.closed;
+  expect(performance.now() - left).toBeGreaterThanOrEqual(990);
+  expect(log).toMatch(/^\d\d:\d\d:\d\d worker\.exit reason=idle code=0\n$/m);
   expect(await readdir(dir)).toStrictEqual([]);
 });
 

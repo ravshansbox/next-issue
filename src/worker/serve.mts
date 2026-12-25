@@ -219,6 +219,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
       void close();
     }
   };
+  const startIdleTime = (): void => {
+    clearTimeout(idleTimer);
+    if (!closing) {
+      idleTimer = setTimeout(closeWhenIdle, idleMs);
+    }
+  };
 
   const ownsSocket = (): boolean =>
     owned.socket !== '' && fileId(owned.socketPath) === owned.socket;
@@ -527,7 +533,13 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   sockets.on('connection', (socket) => {
     send(socket, { type: 'hello', version: options.version });
     send(socket, currentRuns());
-    socket.on('close', closeWhenIdle);
+    socket.on('close', () => {
+      if (restart === undefined && sockets.clients.size === 0) {
+        startIdleTime();
+      } else {
+        closeWhenIdle();
+      }
+    });
     socket.on('error', () => socket.terminate());
     socket.on('message', (data) => {
       const value = parseMessage(String(data));
@@ -552,7 +564,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     log(render({ ts: new Date().toISOString(), kind: 'worker.error', error: message(error) }));
   });
   await listenInPlace(server, sockets, owned);
-  idleTimer = setTimeout(closeWhenIdle, idleMs);
+  startIdleTime();
   if (options.daemonLaunch !== undefined) {
     daemon = linkToDaemon({
       root: options.root,
