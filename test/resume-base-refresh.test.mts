@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
@@ -784,4 +785,91 @@ test('a user who resumes a handed-over issue with no new commit from a person af
   const files = await landedFiles(other);
   expect(files['framework.txt']?.trim()).toBe('a');
   expect(files['implementer.txt']?.trim()).toBe('implementer');
+});
+
+test('a user who resumes an issue with a moved base where the fixer commits during the merge gets a hand-over with the agent-changed-HEAD reason, the needs-human label and the worktree kept', async (t) => {
+  const { repo, other } = await initClones();
+  const first = await harness(t, {
+    root: repo.root,
+    config: CONFIG,
+    stopNowDuring: 'reviewer',
+  });
+  useRealGit(first);
+  const firstAgent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await writeFile(join(request.cwd, 'a.txt'), 'issue\n');
+    }
+    return firstAgent(recorder, request);
+  };
+  expect((await first.run()).outcome).toBe('stopped');
+
+  await pushBase(other, { 'a.txt': 'base\n' });
+  const base = await remoteMain(other);
+  const resumed = await harness(t, {
+    root: repo.root,
+    saved: (await first.state())!,
+    issue: ISSUE,
+    config: CONFIG,
+  });
+  useRealGit(resumed);
+  const agent = resumed.context.ports.runAgent;
+  resumed.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'fixer') {
+      await writeFile(join(request.cwd, 'a.txt'), 'resolved\n');
+      await git(request.cwd, 'add', 'a.txt');
+      await git(request.cwd, 'commit', '-q', '-m', 'merge');
+    }
+    return agent(recorder, request);
+  };
+
+  const worktree = join(repo.root, '.worktrees', 'next-issue-7');
+  const report = await resumed.run();
+
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('agent changed HEAD');
+  expect(resumed.labels.some(({ label }) => label === 'status:needs-human')).toBe(true);
+  expect(existsSync(worktree)).toBe(true);
+  expect(await remoteMain(other)).toBe(base);
+});
+
+test('a user who resumes an issue with a landed commit and a moved base where the fixer commits during the merge keeps the halt and gets a hand-over with the agent-changed-HEAD reason and the unverified-base note', async (t) => {
+  const { root, other, saved } = await stoppedDuringLandedChecks(t);
+  const worktree = join(root, '.worktrees', 'next-issue-7');
+  await writeFile(join(worktree, 'fixer.txt'), 'branch\n');
+  await git(worktree, 'add', 'fixer.txt');
+  await git(worktree, 'commit', '-q', '-m', 'fix: branch work');
+  await pushBase(other, { 'fixer.txt': 'base\n' });
+  const base = await remoteMain(other);
+  const resumed = await harness(t, {
+    root,
+    saved,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    config: CONFIG,
+  });
+  useRealGit(resumed);
+  const agent = resumed.context.ports.runAgent;
+  resumed.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'fixer') {
+      await writeFile(join(request.cwd, 'fixer.txt'), 'resolved\n');
+      await git(request.cwd, 'add', 'fixer.txt');
+      await git(request.cwd, 'commit', '-q', '-m', 'merge');
+    }
+    return agent(recorder, request);
+  };
+
+  const report = await resumed.run();
+
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('agent changed HEAD');
+  expect(report.halt).toBe(true);
+  expect(resumed.context.halted).toBe(true);
+  expect((await resumed.state())?.halted).toBe(true);
+  expect(resumed.labels.some(({ label }) => label === 'status:needs-human')).toBe(true);
+  expect(existsSync(worktree)).toBe(true);
+  expect(await remoteMain(other)).toBe(base);
+  const comment = resumed.comments.at(-1) ?? '';
+  expect(comment).toMatch(/changed HEAD/);
+  expect(comment).toMatch(/landed commit is on `main`/);
+  expect(comment).toMatch(/checks were not awaited/);
 });

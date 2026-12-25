@@ -35,7 +35,7 @@ import {
   writeState,
 } from '../shared/state.mts';
 import type { IssueReport } from '../shared/summary.mts';
-import { beforeBaseSettled } from './unsettled.mts';
+import { beforeBaseSettled, UnsettledBase } from './unsettled.mts';
 import type { Slot } from './slots.mts';
 import { BranchFastForwardError } from '../shared/worktree.mts';
 import { setUp } from './worktree-setup.mts';
@@ -201,12 +201,11 @@ async function work(
   if (reverted !== undefined) {
     return reverted.report;
   }
-  const refreshed = await beforeBaseSettled(state, context.base, () => refreshBase(job));
-  if (refreshed !== undefined) {
-    return refreshed.report;
-  }
-
   try {
+    const refreshed = await beforeBaseSettled(state, context.base, () => refreshBase(job));
+    if (refreshed !== undefined) {
+      return refreshed.report;
+    }
     if (state.phase === 'claimed') {
       const prepared = await prepareQa(job);
       if (prepared !== undefined) {
@@ -234,11 +233,30 @@ async function work(
 
     return await reviewLoop(job);
   } catch (error) {
-    if (!(error instanceof AgentChangedHead) || runStopped()) {
+    if (runStopped()) {
       throw error;
     }
-    return (await escalateAndFinish(job, error.message, 'agent changed HEAD', true)).report;
+    const changedHead = agentChangedHead(error);
+    if (changedHead === undefined) {
+      throw error;
+    }
+    if (error instanceof UnsettledBase) {
+      job.mainBroken = true;
+      job.state.halted = true;
+    }
+    const note = `${changedHead.message}${error instanceof UnsettledBase ? error.note : ''}`;
+    return (await escalateAndFinish(job, note, 'agent changed HEAD', true)).report;
   }
+}
+
+function agentChangedHead(error: unknown): AgentChangedHead | undefined {
+  if (error instanceof AgentChangedHead) {
+    return error;
+  }
+  if (error instanceof UnsettledBase && error.cause instanceof AgentChangedHead) {
+    return error.cause;
+  }
+  return undefined;
 }
 
 async function reviewLoop(job: Run): Promise<IssueReport> {
