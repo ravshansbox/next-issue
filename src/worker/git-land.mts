@@ -3,6 +3,7 @@ import { run, succeeded } from '../shared/exec.mts';
 import {
   fetchBase,
   git,
+  gitWithoutHooks,
   isAncestor,
   isDirty,
   isLanded,
@@ -117,7 +118,7 @@ function putBranchBack(cwd: string, branch: string): Promise<void> {
     await succeeds(cwd, ['revert', '--abort']);
     await succeeds(cwd, ['cherry-pick', '--abort']);
     await succeeds(cwd, ['merge', '--abort']);
-    await git(cwd, ['checkout', '--force', branch]);
+    await gitWithoutHooks(cwd, ['checkout', '--force', branch]);
   });
 }
 
@@ -134,7 +135,7 @@ async function reapplyOnBranch(cwd: string, reapply: Reapply): Promise<boolean> 
   if ((await isAncestor(cwd, reverted, 'HEAD')) && !(await isLanded(cwd, base, remote))) {
     return false;
   }
-  await git(cwd, ['checkout', '--force', '--detach', reverted]);
+  await gitWithoutHooks(cwd, ['checkout', '--force', '--detach', reverted]);
   await git(cwd, ['clean', '-fd']);
   try {
     await commitReapply(cwd, reverted, reapply.reapply, branch);
@@ -160,10 +161,10 @@ async function commitOnBranch(cwd: string, message: string, branch: string): Pro
   const reapply = await revision(cwd);
   const existing = await existingHead(cwd, branch);
   if (existing === undefined || (await isAncestor(cwd, existing, reapply))) {
-    await git(cwd, ['checkout', '-B', branch]);
+    await gitWithoutHooks(cwd, ['checkout', '-B', branch]);
     return;
   }
-  await git(cwd, ['checkout', branch]);
+  await gitWithoutHooks(cwd, ['checkout', branch]);
   if (await isAncestor(cwd, reapply, existing)) {
     return;
   }
@@ -202,7 +203,7 @@ export function isRevertedOnBase(
 }
 
 async function stageRevert(cwd: string, target: string, shas: string[]): Promise<boolean> {
-  await git(cwd, ['checkout', '--force', '--detach', target]);
+  await gitWithoutHooks(cwd, ['checkout', '--force', '--detach', target]);
   await git(cwd, ['clean', '-fd']);
   return succeeds(cwd, ['revert', '--no-commit', ...shas.toReversed()]);
 }

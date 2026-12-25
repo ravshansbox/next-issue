@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { cp, lstat, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evenWhenStopped } from './children.mts';
 import { failedWith, must, run, succeeded } from './exec.mts';
@@ -234,7 +234,7 @@ export async function discardChanges(
     (await succeeds(cwd, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) ||
     (await revision(cwd)) !== target;
   if (moved) {
-    await git(cwd, ['checkout', '--force', '-B', branch, target]);
+    await gitWithoutHooks(cwd, ['checkout', '--force', '-B', branch, target]);
   }
   if (reset) {
     await resetHard(cwd, target);
@@ -662,4 +662,8 @@ export async function succeeds(cwd: string, args: string[]): Promise<boolean> {
 
 export async function git(cwd: string, args: string[]): Promise<string> {
   return must('git', args, { cwd });
+}
+
+export function gitWithoutHooks(cwd: string, args: string[]): Promise<string> {
+  return git(cwd, ['-c', `core.hooksPath=${devNull}`, ...args]);
 }

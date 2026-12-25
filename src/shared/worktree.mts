@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { message } from './errors.mts';
 import { commitAll } from './git-commit.mts';
@@ -11,6 +10,7 @@ import {
   fetchBase,
   git,
   gitFetch,
+  gitWithoutHooks,
   isAncestor,
   oneFetchAtATime,
   remoteBranchHead,
@@ -111,10 +111,6 @@ async function checkoutIssueBranch(path: string, args: string[]): Promise<void> 
   await keepingIndexCase(path, () =>
     gitWithoutHooks(path, ['checkout', '--no-overwrite-ignore', ...args]),
   );
-}
-
-export function gitWithoutHooks(cwd: string, args: string[]): Promise<string> {
-  return git(cwd, ['-c', `core.hooksPath=${devNull}`, ...args]);
 }
 
 async function keepDetachedEdits(repo: Repo, path: string, branch: string): Promise<void> {
@@ -228,7 +224,7 @@ export async function restoreSquashWorktree(
     await keepDetachedEdits(repo, path, branch);
   }
   await resetHard(path, sha);
-  await git(path, ['checkout', '--force', branch]);
+  await gitWithoutHooks(path, ['checkout', '--force', branch]);
 }
 
 export async function findWorktree(

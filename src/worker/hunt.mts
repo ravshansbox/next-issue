@@ -7,7 +7,7 @@ import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
-import { fetchBase, git, type Repo, resetHard, revision } from '../shared/git.mts';
+import { fetchBase, git, gitWithoutHooks, type Repo, resetHard, revision } from '../shared/git.mts';
 import { type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
@@ -25,7 +25,7 @@ import {
   writeHuntCheckpoint,
 } from '../shared/state.mts';
 import type { Hunter } from './watch.mts';
-import { gitWithoutHooks, huntPath } from '../shared/worktree.mts';
+import { huntPath } from '../shared/worktree.mts';
 
 type HuntWorktree = { path: string; commit: string };
 

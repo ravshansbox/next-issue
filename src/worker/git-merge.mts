@@ -7,6 +7,7 @@ import {
   currentBranch,
   fetchBase,
   git,
+  gitWithoutHooks,
   isAncestor,
   keepingIndexCase,
   matchIndexCase,
@@ -161,7 +162,7 @@ export type Merge = { before: string; target: string; files: string[]; branch: s
 
 export async function commitMerge(cwd: string, merge: Merge, message: string): Promise<boolean> {
   if ((await currentBranch(cwd)) !== merge.branch) {
-    await keepingIndexCase(cwd, () => git(cwd, ['checkout', '--force', merge.branch]));
+    await keepingIndexCase(cwd, () => gitWithoutHooks(cwd, ['checkout', '--force', merge.branch]));
   }
   if (!(await merging(cwd))) {
     await refuseUnmerged(cwd, merge);
@@ -198,7 +199,7 @@ async function hasConflictMarkers(cwd: string, files: string[], before: string):
 
 export async function abortMerge(cwd: string, target: string, branch: string): Promise<void> {
   if ((await currentBranch(cwd)) !== branch) {
-    await git(cwd, ['checkout', '--force', branch]);
+    await gitWithoutHooks(cwd, ['checkout', '--force', branch]);
   }
   await resetHard(cwd, target);
 }

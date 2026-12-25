@@ -227,7 +227,7 @@ test('a user who keeps .worktrees as a link to another folder and starts the har
   expect(await seen(join(seenBy, 'typecheck'))).toStrictEqual(['version 2']);
 });
 
-test('a user who keeps .worktrees as a link to another folder and resumes a squash after starting with npx has the checkout hook run the tool version of the issue worktree', async (t) => {
+test('a user who keeps .worktrees as a link to another folder and resumes a squash after starting with npx has a git hook run the tool version of the issue worktree', async (t) => {
   const { repo } = await versionClones();
   await symlink(await tempDir(), join(repo.root, '.worktrees'));
   const worktree = join(repo.root, '.worktrees', 'next-issue-7');
@@ -236,7 +236,7 @@ test('a user who keeps .worktrees as a link to another folder and resumes a squa
   await addTool(join(worktree, 'node_modules', '.bin', 'project-version'), 'echo version 2');
   const seenBy = await tempDir();
   await addTool(
-    join(repo.root, '.git', 'hooks', 'post-checkout'),
+    join(repo.root, '.git', 'hooks', 'reference-transaction'),
     `project-version > '${join(seenBy, 'hook')}'`,
   );
   await startWithNpx(t, repo);
