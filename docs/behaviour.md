@@ -65,11 +65,34 @@ The harness does not reject an issue without this format. The `no-failing-test` 
 
 ## Set up and configure
 
-`npx -y next-issue@latest init` asks for your commands, writes `.next-issue/config.json` and installs the skills. Run it in a terminal. It replaces an existing config file with the defaults and your answers.
+`npx -y next-issue@latest init` asks for your commands, writes `.next-issue/config.json` and installs the skills. Run it in a terminal. It replaces an existing config file with one that holds only your commands.
 
 `init` suggests no `test` command for the placeholder `test` script that `npm init` writes. When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills, and the [`set-up-repository`](#skills) skill can add the missing tools. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
 
 The [README](../README.md#configuration) lists the config fields. Read or change one with `get` and `set`. An unknown field or a wrong value stops the run. A change applies during a going run, with no restart: the worker rereads the file before each claim, hunt and watch pass. An issue in progress keeps the config it was claimed with. A lower `concurrency` stops no issue in progress. A change to `remote` or `keepRunDays` applies from the next run. A value given with `--cli`, `--hunt-severity` or a later switch stays over the config. When the changed file is invalid, the run logs a `config.invalid` warning with the error and keeps the last valid config.
+
+### Global preferences
+
+`~/.config/next-issue/config.json` is optional and holds settings for all your repositories, such as:
+
+```json
+{ "cli": "claude", "models": { "reviewer": "claude:opus:high" } }
+```
+
+It takes every field of the repository config except `commands`, `remote`, `labels` and `ignoredChecks`. It does not replace `init`: each repository still needs its own config with its commands.
+
+For each setting, the first of these wins:
+
+1. a run flag or switch, such as `--cli` or `hunt on --severity`
+2. the repository config
+3. the global file
+4. the built-in default
+
+`models` is merged role by role: a role set in the repository replaces only that role, and `null` there hides the global setting of that role. `get` prints the merged values and copies nothing into the repository config.
+
+A repository config that holds a key keeps that value, even when it equals the default. A config that an earlier `init` wrote holds every default, with `null` for each model role, so it inherits nothing until you remove the keys, such as with `npx -y next-issue@latest set cli --default`. `--default` removes the key from the repository config, so the global or built-in value applies. The required commands have no default.
+
+A global file that is not valid JSON, or holds an unknown field, a repository-only field or a wrong value, stops `start` with an error that names the file. During a run, the worker rereads it together with the repository config, under the same rules.
 
 ### Local checks
 

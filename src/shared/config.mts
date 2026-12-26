@@ -1,4 +1,5 @@
 import { mkdir, rename } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   CONFIG_FILE,
@@ -124,6 +125,8 @@ function defaults(): Defaults {
 
 const FIELDS: string[] = [...Object.keys(DEFAULTS), 'commands'];
 
+const REPOSITORY_FIELDS = ['commands', 'remote', 'labels', 'ignoredChecks'];
+
 const MAX_MINUTES = Math.floor(MAX_TIMER_MS / 60_000);
 const MAX_SECONDS = Math.floor(MAX_TIMER_MS / 1000);
 
@@ -175,7 +178,7 @@ export async function writeDefaultConfig(
 ): Promise<string> {
   const path = configFile(root);
   await mkdir(dirname(path), { recursive: true });
-  await writeJson(path, { ...FILE_DEFAULTS, commands });
+  await writeJson(path, { commands });
   return path;
 }
 
@@ -189,6 +192,41 @@ function readJson(raw: string): Record<string, unknown> {
     parseJson(raw, (error) => `${CONFIG_FILE} is not valid JSON: ${message(error)}`),
     'the file',
   );
+}
+
+async function readGlobalConfig(): Promise<Record<string, unknown>> {
+  const path = join(homedir(), '.config/next-issue/config.json');
+  let raw: string | undefined;
+  try {
+    raw = await readTextIfPresent(path);
+  } catch (error) {
+    throw new Error(`${path} cannot be read: ${message(error)}`);
+  }
+  if (raw === undefined) {
+    return {};
+  }
+  try {
+    const file = readJson(raw);
+    const field = REPOSITORY_FIELDS.find((name) => Object.hasOwn(file, name));
+    if (field !== undefined) {
+      throw new Error(`${CONFIG_FILE}: ${field} can be set only in a repository.`);
+    }
+    parseConfig(file, { allowMissingCommands: true });
+    return file;
+  } catch (error) {
+    throw new Error(message(error).replace(CONFIG_FILE, path));
+  }
+}
+
+function inherited(
+  global: Record<string, unknown>,
+  file: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...global,
+    ...file,
+    models: { ...(global.models as object | undefined), ...(file.models as object | undefined) },
+  };
 }
 
 export async function moveOldConfig(root: string): Promise<string | undefined> {
@@ -212,7 +250,7 @@ export async function rejectOldConfig(root: string): Promise<void> {
 
 export async function loadConfig(
   root: string,
-  options: { sortFile?: boolean; allowMissingCommands?: boolean } = {},
+  options: { sortFile?: boolean; allowMissingCommands?: boolean; skipGlobal?: boolean } = {},
 ): Promise<Config> {
   let raw: string | undefined;
   try {
@@ -220,13 +258,15 @@ export async function loadConfig(
   } catch (error) {
     throw new Error(`${CONFIG_FILE} cannot be read: ${message(error)}`);
   }
+  const global = options.skipGlobal === true ? {} : await readGlobalConfig();
   if (raw === undefined) {
     return parseConfig({});
   }
   const file = readJson(raw);
-  const config = parseConfig(file, options);
+  parseConfig(file, options);
+  const config = parseConfig(inherited(global, file), options);
   if (options.sortFile === true) {
-    await sortConfigFile(root, file as Record<string, unknown>);
+    await sortConfigFile(root, file);
   }
   return config;
 }
@@ -450,13 +490,17 @@ async function readConfigFile(root: string): Promise<Record<string, unknown>> {
   return record(readJson(raw), 'the file');
 }
 
-function filledConfig(file: Record<string, unknown>): Record<string, unknown> {
+function filledConfig(
+  global: Record<string, unknown>,
+  file: Record<string, unknown>,
+): Record<string, unknown> {
   parseConfig(file);
+  const values = inherited(global, file);
   return {
     ...FILE_DEFAULTS,
-    ...file,
-    labels: { ...FILE_DEFAULTS.labels, ...(file.labels as object | undefined) },
-    models: { ...FILE_DEFAULTS.models, ...(file.models as object | undefined) },
+    ...values,
+    labels: { ...FILE_DEFAULTS.labels, ...(values.labels as object | undefined) },
+    models: { ...FILE_DEFAULTS.models, ...(values.models as object) },
   };
 }
 
@@ -465,7 +509,7 @@ export async function configValueText(root: string, key?: string): Promise<strin
   const file = await readConfigFile(root);
   const value = path.reduce<unknown>(
     (group, name) => (group as Record<string, unknown>)[name],
-    filledConfig(file),
+    filledConfig(await readGlobalConfig(), file),
   );
   if (path.length > 0 && value === undefined) {
     throw new Error(`\`${key}\` is not set and has no default`);
@@ -483,9 +527,17 @@ export async function setConfigValue(
   const [field, name] = found.path as [string, string?];
   const group =
     name === undefined ? file : { ...(file[field] as Record<string, unknown> | undefined) };
-  const current = group[name ?? field];
-  group[name ?? field] = changedValue(key, found, current, change);
+  const leaf = name ?? field;
+  const value = changedValue(key, found, group[leaf], change);
+  if (value === undefined) {
+    delete group[leaf];
+  } else {
+    group[leaf] = value;
+  }
   const changed = name === undefined ? group : { ...file, [field]: group };
+  if (name !== undefined && Object.keys(group).length === 0) {
+    delete changed[field];
+  }
   parseConfig(changed, { allowMissingCommands: true });
   await replaceJson(configFile(root), changed);
 }
@@ -495,7 +547,7 @@ function changedValue(
   found: ConfigKey,
   current: unknown,
   change: ConfigChange,
-): ConfigValue {
+): ConfigValue | undefined {
   if (found.kind === 'group') {
     throw new Error(
       `\`${key}\` is a group of keys: set one inside it, such as \`${key}.${GROUPS[key]![0]}\``,
@@ -514,7 +566,7 @@ function changedValue(
     if (found.fallback === undefined) {
       throw new Error(`\`${key}\` has no default`);
     }
-    return found.fallback;
+    return undefined;
   }
   if (found.kind === 'list') {
     throw new Error(`\`${key}\` is a list: use \`--append <value>\` or \`--remove <value>\``);

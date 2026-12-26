@@ -91,6 +91,29 @@ test('a user who runs init gets the config file, the exclude lines and the skill
   }
 });
 
+test('a user with a global file who runs init gets a config file with only the commands', async () => {
+  const home = await tempDir();
+  await mkdir(join(home, '.config', 'next-issue'), { recursive: true });
+  await writeFile(join(home, '.config', 'next-issue', 'config.json'), '{ "cli": "codex" }\n');
+  const root = await repository();
+  await init(root, home, []);
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
+    commands: ANSWERED,
+  });
+});
+
+test('a user with a malformed global file who runs init gets the config file and the skills', async () => {
+  const home = await tempDir();
+  const root = await repository();
+  await mkdir(join(home, '.config/next-issue'), { recursive: true });
+  await writeFile(join(home, '.config/next-issue/config.json'), '{ oops');
+  await init(root, home, []);
+  expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
+    commands: ANSWERED,
+  });
+  await assertInstalled(join(root, '.claude/skills'));
+});
+
 test('a user who runs init in a terminal is asked for setup, format, typecheck, lint and test in that order and gets the answers in commands of the config file', async () => {
   const home = await tempDir();
   const root = await repository();
@@ -123,18 +146,14 @@ function question(stdout: string, name: string): string {
 
 const LEAVES_FOR_LATER = /empty answer.*\blater\b/i;
 
-test('a user who gives an empty answer to the typecheck and lint questions of init gets exit code 0, the other answers and the defaults in the config file, the skills and output that names typecheck and lint as needed by start', async () => {
+test('a user who gives an empty answer to the typecheck and lint questions of init gets exit code 0, a config file with only the other answers, the skills and output that names typecheck and lint as needed by start', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, [], 'true\ncargo fmt --check\n\n\ncargo test\n\n');
   const config = JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'));
-  expect(config.commands).toStrictEqual({
-    setup: 'true',
-    format: 'cargo fmt --check',
-    test: 'cargo test',
+  expect(config).toStrictEqual({
+    commands: { setup: 'true', format: 'cargo fmt --check', test: 'cargo test' },
   });
-  expect(config.maxCiFixes).toBe(5);
-  expect(config.labels.ready).toBe('status:todo');
   await assertInstalled(join(root, '.claude', 'skills'));
   await assertInstalled(join(root, '.agents', 'skills'));
   assertNamesMissing(stdout, ['typecheck', 'lint']);
@@ -241,14 +260,14 @@ test('a user who runs init with no terminal gets exit code 1, an error that says
   await untouched(root, home);
 });
 
-test('a user whose config file is not valid JSON runs init and gets the defaults in it, the skills and exit code 0', async () => {
+test('a user whose config file is not valid JSON runs init and gets only the commands in it, the skills and exit code 0', async () => {
   const home = await tempDir();
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": ');
   const { stdout } = await init(root, home, []);
-  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes).toBe(
-    5,
-  );
+  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8'))).toStrictEqual({
+    commands: ANSWERED,
+  });
   expect(stdout).toMatch(new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
   await assertInstalled(join(root, '.claude', 'skills'));
 });
@@ -263,14 +282,14 @@ test('a user who runs init in a linked worktree gets the skills in .claude/skill
   expect(await readdir(home)).toStrictEqual([]);
 });
 
-test('a user who runs init with a config file there already gets the defaults in it, sees wrote with its path, gets the skills and the exclude lines, and exit code 0', async () => {
+test('a user who runs init with a config file there already gets only the commands in it, sees wrote with its path, gets the skills and the exclude lines, and exit code 0', async () => {
   const home = await tempDir();
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "maxCiFixes": 9 }\n');
   const { stdout } = await init(root, home, []);
-  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8')).maxCiFixes).toBe(
-    5,
-  );
+  expect(JSON.parse(await readFile(join(root, '.next-issue/config.json'), 'utf8'))).toStrictEqual({
+    commands: ANSWERED,
+  });
   expect(stdout).toMatch(new RegExp(`wrote ${join(root, '.next-issue/config.json')}\n`));
   expect(stdout).toMatch(/added \.next-issue\/ to .*info\/exclude/);
   await assertInstalled(join(root, '.claude', 'skills'));

@@ -109,9 +109,9 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   context           print the repository, host, remote, main worktree root and effective labels as JSON
   create-issue      create one issue or a split from a JSON plan on standard input, set status and label, then start a run
   hand-over         list, read and answer hand-overs from JSON on standard input
-  get [key]         print the value of a config key, such as labels.ready, or the whole config with the defaults filled in
+  get [key]         print the value of a config key, such as labels.ready, or the whole config with the global preferences and defaults filled in
   set <key> <value>|--null|--default|--append <value>|--remove <value>
-                    change one key of ${CONFIG_FILE}: a value, null (models.* only), its default, or add or remove a value of a list
+                    change one key of ${CONFIG_FILE}: a value, null (models.* only), --default to remove it, or add or remove a value of a list
 
   --help            show this text
   --version         show the next-issue version

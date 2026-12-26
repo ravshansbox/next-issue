@@ -53,7 +53,9 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file. Read or change one key with `get` and `set`. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
+It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file with your commands only. Read or change one key with `get` and `set`; `set <key> --default` removes the key from the repository config. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
+
+Put personal settings, such as `cli` and `models`, in the optional `~/.config/next-issue/config.json` to use them in every repository. A run flag or switch wins over the repository config, which wins over this global file, which wins over the defaults below. `commands`, `remote`, `labels` and `ignoredChecks` belong only in the repository config. A key that the repository config holds, even with the default value, hides the global one.
 
 | Field                   | Default         | Effect                                                                                               |
 | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -90,7 +92,7 @@ It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `te
 | `start`                                       | Start a run: claim issues, fix them and push them to the base branch                           |
 | `watch on\|off`                               | Switch watching of the going run                                                               |
 | `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                           |
-| `init`                                        | Ask for the commands, write the config file with them and the defaults, and install the skills |
+| `init`                                        | Ask for the commands, write the config file with them, and install the skills                  |
 | `uninstall`                                   | Remove repository setup and ask before deleting the config                                     |
 | `clean`                                       | List the leftovers of closed issues, ask once and delete them                                  |
 | `stop`                                        | Stop the going run after its current issues                                                    |

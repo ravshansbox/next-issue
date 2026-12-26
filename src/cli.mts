@@ -152,7 +152,7 @@ async function init(root: string): Promise<number> {
     await setCommands(moved, commands);
     await write(process.stdout, `moved ${OLD_CONFIG_FILE} to ${moved}\n`);
   }
-  await loadConfig(root, { allowMissingCommands: true });
+  await loadConfig(root, { allowMissingCommands: true, skipGlobal: true });
   await excludeStateDirectories(root, process.stdout);
   for (const note of await installSkills(root)) {
     await write(process.stdout, `${note}\n`);

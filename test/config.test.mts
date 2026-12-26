@@ -323,46 +323,15 @@ test('the worker manages every status label of the default config', async () => 
   ]);
 });
 
-test('a user who runs init gets a config file that gives the defaults and the commands', async () => {
+test('a user who runs init gets a config file with only the commands, sorted', async () => {
   const dir = await root();
   const path = await writeDefaultConfig(dir, COMMANDS);
   expect(path).toBe(join(dir, CONFIG_FILE));
   expect(await loadConfig(dir)).toStrictEqual(await parse({}));
-  expect(JSON.parse(await readFile(path, 'utf8')).commands).toStrictEqual(COMMANDS);
-  expect(await readFile(path, 'utf8')).toMatch(/\n$/);
-  expect(JSON.parse(await readFile(path, 'utf8')).cli).toBe('pi');
-  expect(JSON.parse(await readFile(path, 'utf8')).notesMaxChars).toBe(10000);
-  expect(JSON.parse(await readFile(path, 'utf8')).models).toStrictEqual({
-    default: null,
-    implementer: null,
-    qa: null,
-    reviewer: null,
-    fixer: null,
-    hunter: null,
-  });
-});
-
-test('a user who runs init finds the keys of the config file sorted at every level', async () => {
-  const path = await writeDefaultConfig(await root(), COMMANDS);
-  const written = JSON.parse(await readFile(path, 'utf8'));
-  expect(keysSorted(written)).toBeTruthy();
-  expect(Object.keys(written.labels)).toStrictEqual([
-    'done',
-    'hunt',
-    'inProgress',
-    'inReview',
-    'needsHuman',
-    'ready',
-    'skip',
-  ]);
-  expect(Object.keys(written.models)).toStrictEqual([
-    'default',
-    'fixer',
-    'hunter',
-    'implementer',
-    'qa',
-    'reviewer',
-  ]);
+  const text = await readFile(path, 'utf8');
+  expect(JSON.parse(text)).toStrictEqual({ commands: COMMANDS });
+  expect(keysSorted(JSON.parse(text))).toBeTruthy();
+  expect(text).toMatch(/\n$/);
 });
 
 test('a user with no cli in the config file gets the CLI pi, and one who sets pi, claude or codex gets that CLI', async () => {
@@ -566,20 +535,20 @@ test('a user who sets a model role with --null writes null, and a key that does 
   }
 });
 
-test('a user who sets a key with --default writes its default, and a command gets an error that it has none', async () => {
+test('a user who sets a key with --default removes it from the file, and a command gets an error that it has none', async () => {
   const dir = await setRoot();
-  await setConfigValue(dir, 'concurrency', { kind: 'default' });
-  await setConfigValue(dir, 'models.fixer', { kind: 'default' });
-  await setConfigValue(dir, 'models.default', { kind: 'default' });
-  await setConfigValue(dir, 'labels.done', { kind: 'default' });
-  await setConfigValue(dir, 'ignoredChecks', { kind: 'default' });
-  expect(await fileOf(dir)).toStrictEqual({
-    commands: COMMANDS,
-    concurrency: 1,
-    ignoredChecks: [],
-    labels: { done: 'status:done' },
-    models: { default: null, fixer: null },
-  });
+  for (const key of [
+    'concurrency',
+    'models.fixer',
+    'models.default',
+    'labels.done',
+    'ignoredChecks',
+  ]) {
+    await setConfigValue(dir, key, { kind: 'default' });
+  }
+  for (const key of ['concurrency', 'models.fixer', 'labels.done', 'ignoredChecks']) {
+    expect(await fileOf(dir)).not.toHaveProperty(key);
+  }
   await refusedSet('commands.test', { kind: 'default' }, /`commands\.test` has no default/);
 });
 
