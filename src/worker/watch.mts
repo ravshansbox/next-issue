@@ -2,7 +2,7 @@ import { type AccountError, passesWithTime } from './agents.mts';
 import type { Issue } from '../shared/github.mts';
 import type { IssueReport } from '../shared/summary.mts';
 import { type Switch, onOff } from './switch.mts';
-import { handled, type Loop, type LoopResult, runIssues } from './loop.mts';
+import { aborted, handled, type Loop, type LoopResult, runIssues } from './loop.mts';
 
 export type Hunter = {
   cap: number;
@@ -20,7 +20,6 @@ export type Watch = Loop & {
   hunter?: Hunter;
   hunting?: Switch;
   watching?: Switch;
-  lookNow?: () => AbortSignal;
   beforeHunt?: () => Promise<void>;
   beforePass?: () => Promise<void>;
 };
@@ -65,16 +64,6 @@ export async function watchIssues(watch: Watch): Promise<LoopResult> {
     ended.abort();
     await hunting;
   }
-}
-
-function aborted(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-    } else {
-      signal.addEventListener('abort', () => resolve(), { once: true });
-    }
-  });
 }
 
 async function keepHunting(

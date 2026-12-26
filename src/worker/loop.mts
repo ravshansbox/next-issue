@@ -12,6 +12,7 @@ export type Loop = {
   stop: () => boolean;
   beforeClaim?: () => Promise<void>;
   concurrency?: number | (() => number);
+  lookNow?: () => AbortSignal;
 };
 
 export type LoopResult = {
@@ -37,12 +38,20 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
   let stopped = false;
   let unclaimed = true;
   let recount = false;
+  let joined: AbortSignal | undefined;
+  let woken: Promise<void> | undefined;
+  const ended = new AbortController();
   const tried: Tried = { ended: new Set(), labels: new Map(), blocked: new Set() };
   for (;;) {
     if (stopped && !loop.stop()) {
       stopped = false;
       stoppedAt = undefined;
       claiming = true;
+    }
+    const signal = loop.lookNow?.();
+    if (signal !== joined) {
+      joined = signal;
+      woken = signal && aborted(signal, ended.signal);
     }
     if (claiming && (recount || (unclaimed && slots.open()))) {
       recount = false;
@@ -57,7 +66,11 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
     if (running.size === 0) {
       break;
     }
-    const settled = await Promise.race([...running.values(), slots.freed()]);
+    const settled = await Promise.race([
+      ...running.values(),
+      slots.freed(),
+      ...(woken === undefined ? [] : [woken]),
+    ]);
     if (settled === undefined) {
       unclaimed = true;
       continue;
@@ -99,7 +112,21 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
       await loop.issues(new Set(running.keys())).catch(() => undefined);
     }
   }
+  ended.abort();
   return loopResult(reports, stoppedAt, error, crash);
+}
+
+export function aborted(signal: AbortSignal, unlisten?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+    } else {
+      signal.addEventListener('abort', () => resolve(), {
+        once: true,
+        ...(unlisten === undefined ? {} : { signal: unlisten }),
+      });
+    }
+  });
 }
 
 function loopResult(
