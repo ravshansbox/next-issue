@@ -53,10 +53,9 @@ export async function addWorktree(
   remote: string,
   start: boolean,
   rewrite?: BranchRewrite,
-  arrived?: () => Promise<void>,
 ): Promise<Worktree> {
   const remoteBase = remoteRef(remote, base);
-  const baseUpdated = await fastForwardBase(repo, base, remote, arrived);
+  const baseUpdated = await fastForwardBase(repo, base, remote);
   const baseHead = await git(repo.root, ['rev-parse', remoteBase]);
   await git(repo.root, ['worktree', 'prune']);
   await releaseFromHunt(repo, branch);
@@ -188,36 +187,14 @@ async function fetchIssueHead(repo: Repo, remote: string, branch: string): Promi
   });
 }
 
-export async function fastForwardBase(
-  repo: Repo,
-  base: string,
-  remote: string,
-  arrived?: () => Promise<void>,
-): Promise<boolean> {
+export async function fastForwardBase(repo: Repo, base: string, remote: string): Promise<boolean> {
   await fetchBase(repo.root, base, remote);
-  const { updated, broughtCommits } = await updateBase(repo, base, remote);
-  if (broughtCommits) {
-    await arrived?.();
-  }
-  return updated;
-}
-
-async function updateBase(
-  repo: Repo,
-  base: string,
-  remote: string,
-): Promise<{ updated: boolean; broughtCommits: boolean }> {
   const remoteBase = remoteRef(remote, base);
-  const checkedOut = (await currentBranch(repo.root)) === base;
-  const args = checkedOut
-    ? ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteBase]
-    : ['fetch', '.', `${remoteBase}:${base}`];
-  return oneFetchAtATime(async () => {
-    const before = checkedOut ? await revision(repo.root) : undefined;
-    const updated = await succeeds(repo.root, args);
-    const broughtCommits = before !== undefined && (await revision(repo.root)) !== before;
-    return { updated, broughtCommits };
-  });
+  const args =
+    (await currentBranch(repo.root)) === base
+      ? ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteBase]
+      : ['fetch', '.', `${remoteBase}:${base}`];
+  return oneFetchAtATime(() => succeeds(repo.root, args));
 }
 
 export async function linkedWorktree(repo: Repo, issue: number): Promise<string | undefined> {

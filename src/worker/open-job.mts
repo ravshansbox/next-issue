@@ -8,7 +8,6 @@ import { oneAtATime } from '../shared/lock.mts';
 import { restoreSquashWorktree } from '../shared/worktree.mts';
 import type { Recorder } from './observe.mts';
 import { type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
-import { setUpMain } from './worktree-setup.mts';
 
 type OpenedWorktree = { path: string; remoteHead: string; baseHead: string };
 
@@ -120,7 +119,6 @@ async function openWorktree(
         config.remote,
         start,
         state.branchRewrite,
-        () => setUpMain(context, log),
       ),
     ),
   );
