@@ -3,7 +3,7 @@ import { refundIfCut, spendBudget } from './budget.mts';
 import type { Format } from '../shared/git-commit.mts';
 import type { Merge } from './git-merge.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
-import { newerBaseResult } from './gate.mts';
+import { isLandedChangeReverted, newerBaseResult, revertedOnBase } from './gate.mts';
 import { escalateAndFinish, finishDone, landedNote } from './handover.mts';
 import { AgentChangedHead, fallbackTitle, type Finished, type Run } from './job.mts';
 import { writeState } from '../shared/state.mts';
@@ -69,6 +69,12 @@ export async function rebase(job: Run): Promise<Finished | undefined> {
       job,
       `The change holds nothing that ${config.remote}/${base} does not already hold.`,
       'empty change',
+    );
+  }
+  if (job.repairing && (await isLandedChangeReverted(job))) {
+    return revertedOnBase(
+      job,
+      `The change was reverted on ${base} while the fixer repaired its failed checks, so the harness did not push the repair.`,
     );
   }
   return undefined;

@@ -28,7 +28,7 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
   if (checks === 'cancelled') {
     const newer = await newerBaseResult(job, sha);
     if (newer === 'reverted') {
-      return revertedOnBase(job, 'newer head');
+      return revertedDuringChecks(job, 'newer head');
     }
     checks = newer ?? checks;
   } else if (checks === 'pass' || checks === 'none') {
@@ -42,7 +42,7 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
       return baseGone(job, sha);
     }
     if (standing === 'reverted') {
-      return revertedOnBase(job, 'landed commit');
+      return revertedDuringChecks(job, 'landed commit');
     }
   }
   if (checks === 'pass' || checks === 'none') {
@@ -119,13 +119,17 @@ async function waitForChecks(
   return checks;
 }
 
-async function revertedOnBase(job: Run, passed: string): Promise<Finished> {
-  const reverted = await revertOrReport(job);
-  return escalateAndFinish(
+function revertedDuringChecks(job: Run, passed: string): Promise<Finished> {
+  const { base } = job.context;
+  return revertedOnBase(
     job,
-    `The change was reverted on ${job.context.base} while its checks ran, and the checks of the ${passed} passed.${reverted}`,
-    'change reverted',
+    `The change was reverted on ${base} while its checks ran, and the checks of the ${passed} passed.`,
   );
+}
+
+export async function revertedOnBase(job: Run, note: string): Promise<Finished> {
+  const reverted = await revertOrReport(job);
+  return escalateAndFinish(job, `${note}${reverted}`, 'change reverted');
 }
 
 function baseGone(job: Run, sha: string): Promise<Finished> {
@@ -186,7 +190,7 @@ async function baseStandingAfterChecks(
   return (await isLandedChangeReverted(job)) ? 'reverted' : 'pass';
 }
 
-function isLandedChangeReverted(job: Run): Promise<boolean> {
+export function isLandedChangeReverted(job: Run): Promise<boolean> {
   const { context, state, branch, worktree } = job;
   const { config, ports, base } = context;
   const change = { base, remote: config.remote, branch, shas: state.landed ?? [] };
