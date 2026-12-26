@@ -10,6 +10,7 @@ import {
   fetchBase,
   git,
   gitFetch,
+  readRemote,
   isAncestor,
   isDirty,
   remoteDeleteFailure,
@@ -144,9 +145,9 @@ async function readRefs(repo: Repo, remote: string): Promise<Refs> {
   const local = lines(
     await git(repo.root, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads']),
   ).map((line) => line.split(' ') as [string, string]);
-  const listed = lines(await git(repo.root, ['ls-remote', '--refs', remote, 'refs/heads/*'])).map(
-    (line) => line.split('\t').reverse() as [string, string],
-  );
+  const listed = lines(
+    await readRemote(repo.root, ['ls-remote', '--refs', remote, 'refs/heads/*']),
+  ).map((line) => line.split('\t').reverse() as [string, string]);
   const branches = (entries: [string, string][]) =>
     new Map(entries.map(([ref, sha]) => [ref.slice('refs/heads/'.length), sha]));
   return { local: branches(local), remote: branches(listed) };

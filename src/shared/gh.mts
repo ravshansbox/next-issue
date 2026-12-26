@@ -47,26 +47,40 @@ export function hostname(repo: Repo): string[] {
   return ['--hostname', hostOf(repo)];
 }
 
-export async function repeatable(
-  repo: Repo,
-  args: string[],
+export async function retryNetwork<T>(
+  fault: RegExp,
+  work: () => Promise<T>,
   remainingMs?: () => number,
-): Promise<string> {
+): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
-    const remaining = remainingMs?.() ?? Infinity;
-    if (remaining === 0) {
-      throw new Error('No time left to read GitHub.');
-    }
     try {
-      const timeoutMs = Math.min(remaining, defaultCommandTimeoutMs());
-      return await must('gh', args, { cwd: repo.root, timeoutMs });
+      return await work();
     } catch (error) {
-      if (attempt >= NETWORK_TRIES || !errorMatches(error, NETWORK_FAULT)) {
+      if (attempt >= NETWORK_TRIES || !errorMatches(error, fault)) {
         throw error;
       }
       await retrySleep(Math.min(secondsToMs(attempt), remainingMs?.() ?? Infinity));
     }
   }
+}
+
+export async function repeatable(
+  repo: Repo,
+  args: string[],
+  remainingMs?: () => number,
+): Promise<string> {
+  return retryNetwork(
+    NETWORK_FAULT,
+    async () => {
+      const remaining = remainingMs?.() ?? Infinity;
+      if (remaining === 0) {
+        throw new Error('No time left to read GitHub.');
+      }
+      const timeoutMs = Math.min(remaining, defaultCommandTimeoutMs());
+      return must('gh', args, { cwd: repo.root, timeoutMs });
+    },
+    remainingMs,
+  );
 }
 
 function withRepo(repo: Repo, args: string[]): string[] {

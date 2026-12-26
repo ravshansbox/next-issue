@@ -13,6 +13,7 @@ import {
   gitWithoutHooks,
   isAncestor,
   oneFetchAtATime,
+  readRemote,
   remoteBranchHead,
   remoteRef,
   type Repo,
@@ -182,7 +183,7 @@ async function fetchIssueHead(repo: Repo, remote: string, branch: string): Promi
   const source = `refs/heads/${branch}`;
   const upstream = remoteRef(remote, branch);
   return oneFetchAtATime(async () => {
-    await git(repo.root, ['fetch', remote, `+${source}:${upstream}`]);
+    await readRemote(repo.root, ['fetch', remote, `+${source}:${upstream}`]);
     return git(repo.root, ['rev-parse', upstream]);
   });
 }

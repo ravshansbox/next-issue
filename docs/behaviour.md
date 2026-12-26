@@ -149,6 +149,8 @@ The run also ends this way when the CLI of an agent that works on an issue exits
 
 Watching is on by default: the run reads the open issues again after each pass, and waits when there is nothing to do. With `--watch off`, it does one pass and ends. Switch it on a going run with `watch on` or `watch off`. `watch off` also turns hunting off.
 
+When the connection to GitHub drops during a `gh` call, a `git fetch` or a `git ls-remote`, the harness tries it up to 3 times, waiting a little longer each time. Other errors, such as a missing remote ref or a refused login, fail at once. `git push` is not retried this way.
+
 When a temporary GitHub outage prevents a check before claiming an issue, such as reading its blockers or checking that it is still open, the run logs the error and leaves the issue unclaimed. A later watch pass can try again. A read that fails for another reason is not retried on later passes of the same run.
 
 When an issue fails and the run cannot hand it over because it cannot reach GitHub, a watching run resumes the issue once it can reach GitHub again. When the harness keeps the worktree for the hand-over, because the branch cannot fast-forward or an agent changed `HEAD`, and GitHub drops before `status:needs-human` is set, the issue instead waits for a comment from a person with write access. An issue that it cannot hand over for another reason is not tried again in the same run.
