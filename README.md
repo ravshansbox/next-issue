@@ -94,7 +94,7 @@ It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `te
 | `uninstall`                                   | Remove repository setup and ask before deleting the config                                     |
 | `clean`                                       | List the leftovers of closed issues, ask once and delete them                                  |
 | `stop`                                        | Stop the going run after its current issues                                                    |
-| `status`                                      | Show the versions, the going run and the waiting and running issues                            |
+| `status`                                      | Show the versions, the going run and the waiting, pending, blocked and running issues          |
 | `logs`                                        | Show the latest run log and follow it                                                          |
 | `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository           |
 | `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |

@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { daemonPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
+import { pendingIssues } from '../src/worker/pending.mts';
+import { harness } from './harness.mts';
 import { sleep } from './helpers.mts';
+import { answerQueue, queued, queueLines } from './queue.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, fakeRuns, runsOf, versionCheck } from './worker-harness.mts';
 import { stopDaemon } from './worker-process.mts';
@@ -115,6 +118,39 @@ async function twoRepositories(t: TestContext) {
 test('a user who runs workers outside a repository sees the workers of two repositories with their run status and issue steps', async (t) => {
   const { home, listed } = await twoRepositories(t);
   await listedAs(home, listed);
+});
+
+test('a user who runs workers during a run with pending and blocked issues sees both lines for that run', async (t) => {
+  const home = await userHome(t);
+  const root = await tempDir();
+  const target = await harness(t, { blockers: ['#3'] });
+  answerQueue(target, { pending: [queued(3)], blocked: [queued(9)] });
+  await pendingIssues(target.context);
+  await expect
+    .poll(() => queueLines(target))
+    .toStrictEqual(['pending: #3', 'blocked: #9 (by #3)', 'issues: none, looking for one']);
+  const busy = await reportingWorker(root);
+  const client = await connect(t, busy.socketPath);
+  client.send({ type: 'start', root, args: [] });
+  await client.next((value) => value.type === 'runs' && value.runs[root] !== undefined);
+  for (const record of target.events) {
+    busy.fake.controls().onEvent!(record);
+  }
+  busy.fake.controls().onEvent!({ kind: 'issue.start', issue: 7 });
+  await client.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 1);
+  await listedAs(
+    home,
+    `${block(root, [
+      'worker: 2.0.0',
+      'state: running',
+      'watching: on',
+      'hunting: off',
+      'pending: #3',
+      'blocked: #9 (by #3)',
+      'issues:',
+      '  #7 starting',
+    ])}\n`,
+  );
 });
 
 test('a user who runs workers while a run is stopping sees the state stop scheduled', async (t) => {

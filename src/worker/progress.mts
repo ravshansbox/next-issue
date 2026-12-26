@@ -1,6 +1,6 @@
 import { CLIS, HUNT_SEVERITIES } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
-import type { IssueStep, Progress, RunningIssue } from '../shared/protocol.mts';
+import type { IssueStep, Progress, Queue, RunningIssue } from '../shared/protocol.mts';
 import type { Fields } from '../shared/render.mts';
 
 const STEPS: Record<string, IssueStep> = {
@@ -34,6 +34,27 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     const waiting = record['waiting'];
     return { ...progress, waiting: Array.isArray(waiting) ? waiting : [] };
   }
+  if (kind === 'queue') {
+    const running = new Set(progress.issues.map((entry) => entry.issue));
+    const known = new Map(progress.blocked?.issues.map((entry) => [entry.issue, entry]));
+    const blocked = without(record['blocked'] as Queue, running);
+    return {
+      ...progress,
+      pending: without(record['pending'] as Queue, running),
+      blocked: {
+        ...blocked,
+        issues: blocked.issues.map((entry) => known.get(entry.issue) ?? entry),
+      },
+    };
+  }
+  if (kind === 'queue.blockers' && progress.blocked !== undefined) {
+    const blockers = record['blockers'] as Record<number, string[]>;
+    const issues = progress.blocked.issues.map((entry) => {
+      const blockedBy = blockers[entry.issue];
+      return blockedBy === undefined ? entry : { issue: entry.issue, blockedBy };
+    });
+    return { ...progress, blocked: { ...progress.blocked, issues } };
+  }
   if (kind === 'watch.wait' && typeof record['minutes'] === 'number') {
     const time = typeof record['ts'] === 'string' ? Date.parse(record['ts']) : Date.now();
     const nextLook = new Date(time + minutesToMs(record['minutes'])).toISOString();
@@ -55,7 +76,13 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     return progress;
   }
   if (kind === 'issue.start') {
-    return { ...progress, issues: [...withoutIssue(progress, issue), { issue }] };
+    const started = new Set([issue]);
+    return {
+      ...progress,
+      issues: [...withoutIssue(progress, issue), { issue }],
+      ...(progress.pending && { pending: without(progress.pending, started) }),
+      ...(progress.blocked && { blocked: without(progress.blocked, started) }),
+    };
   }
   if (kind === 'issue.end' || kind === 'issue.error') {
     return { ...progress, issues: withoutIssue(progress, issue) };
@@ -71,6 +98,10 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     ...progress,
     issues: progress.issues.map((running) => (running.issue === issue ? entry : running)),
   };
+}
+
+function without(queue: Queue, numbers: ReadonlySet<number>): Queue {
+  return { ...queue, issues: queue.issues.filter((entry) => !numbers.has(entry.issue)) };
 }
 
 function withoutIssue(progress: Progress, issue: number): RunningIssue[] {

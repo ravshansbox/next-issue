@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { HuntSeverity } from '../shared/config.mts';
-import { going, isNewer, type Progress, type RunningIssue } from '../shared/protocol.mts';
+import {
+  going,
+  isNewer,
+  type Progress,
+  type Queue,
+  QUEUE_SHOWN,
+  type RunningIssue,
+} from '../shared/protocol.mts';
 import { packageVersion } from '../shared/version.mts';
 import { allOf } from '../shared/text.mts';
 import {
@@ -260,12 +267,29 @@ export function runLines(progress: Progress): string[] {
   if (progress.waiting !== undefined && progress.waiting.length > 0) {
     lines.push(`waiting for a person: ${progress.waiting.map((issue) => `#${issue}`).join(', ')}`);
   }
+  lines.push(...queueLine('pending', progress.pending));
+  lines.push(...queueLine('blocked', progress.blocked));
   if (progress.issues.length === 0) {
     lines.push(`issues: ${idleText(progress)}`);
   } else {
     lines.push('issues:', ...progress.issues.map((issue) => `  ${issueLine(issue)}`));
   }
   return lines;
+}
+
+function queueLine(name: string, queue: Queue | undefined): string[] {
+  if (queue === undefined || queue.issues.length === 0) {
+    return [];
+  }
+  const shown = queue.issues.slice(0, QUEUE_SHOWN).map(({ issue, blockedBy }) => {
+    const blockers = blockedBy?.length ? ` (by ${blockedBy.join(', ')})` : '';
+    return `#${issue}${blockers}`;
+  });
+  const left = queue.issues.length - shown.length;
+  if (left > 0) {
+    shown.push('…', `${left}${queue.hitLimit ? '+' : ''} more`);
+  }
+  return [`${name}: ${shown.join(', ')}`];
 }
 
 function idleText(progress: Progress): string {

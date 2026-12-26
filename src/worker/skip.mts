@@ -24,7 +24,14 @@ export async function listedIssues(
   labels: Config['labels'],
   budget: number,
   running?: ReadonlySet<number>,
-): Promise<{ issues: Issue[]; hitLimit: boolean }> {
+): Promise<{
+  issues: Issue[];
+  hitLimit: boolean;
+  unblocked: Issue[];
+  blocked: Issue[];
+  unblockedHitLimit: boolean;
+  blockedHitLimit: boolean;
+}> {
   const search = (blocked: boolean) =>
     machineEligibleIssues(budget, issueSearch(ports, repo, labels, blocked), running);
   const issues = new Map<number, Issue>();
@@ -33,11 +40,17 @@ export async function listedIssues(
   for (const issue of [...unblocked, ...blocked]) {
     issues.set(issue.number, issue);
   }
+  const unblockedHitLimit = unblocked.length === budget;
+  const blockedHitLimit = blocked.length === budget;
   return {
     issues: [...issues.values()].sort((left, right) =>
       left.createdAt.localeCompare(right.createdAt),
     ),
-    hitLimit: unblocked.length === budget || blocked.length === budget,
+    hitLimit: unblockedHitLimit || blockedHitLimit,
+    unblocked,
+    blocked,
+    unblockedHitLimit,
+    blockedHitLimit,
   };
 }
 

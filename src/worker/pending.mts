@@ -1,6 +1,7 @@
 import type { Config } from '../shared/config.mts';
 import { errorMatches, message } from '../shared/errors.mts';
 import { type Issue, NO_ISSUE } from '../shared/github.mts';
+import { type Queue, QUEUE_SHOWN, type QueuedIssue } from '../shared/protocol.mts';
 import type { Context } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
@@ -20,13 +21,8 @@ export async function pendingIssueBatch(
   running?: ReadonlySet<number>,
 ): Promise<{ issues: Issue[]; hitLimit: boolean }> {
   const { repo, config, ports } = context;
-  const { issues, hitLimit } = await listedIssues(
-    ports,
-    repo,
-    config.labels,
-    config.issueLimit,
-    running,
-  );
+  const found = await listedIssues(ports, repo, config.labels, config.issueLimit, running);
+  const { issues, hitLimit } = found;
   const listed = new Set(issues.map((issue) => issue.number));
   const handOvers = await waitingIssues(ports, repo, config, running);
   for (const issue of handOvers) {
@@ -56,6 +52,7 @@ export async function pendingIssueBatch(
     open: openIssues.length,
     ...(waiting.length === 0 ? {} : { waiting }),
   });
+  recordQueue(context, found, new Set([...states.keys(), ...(running ?? [])]));
   const blocking = blockingIssues(context, states);
   issues.sort(
     (left, right) =>
@@ -63,6 +60,54 @@ export async function pendingIssueBatch(
       left.createdAt.localeCompare(right.createdAt),
   );
   return { issues, hitLimit };
+}
+
+function recordQueue(
+  context: Context,
+  found: Awaited<ReturnType<typeof listedIssues>>,
+  hidden: ReadonlySet<number>,
+): void {
+  const unblocked = new Set(found.unblocked.map((issue) => issue.number));
+  const queue = (issues: Issue[], hitLimit: boolean): Queue => ({
+    issues: issues
+      .filter((issue) => !hidden.has(issue.number))
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .map((issue) => ({ issue: issue.number })),
+    hitLimit,
+  });
+  const blocked = queue(
+    found.blocked.filter((issue) => !unblocked.has(issue.number)),
+    found.blockedHitLimit,
+  );
+  context.recorder.record('queue', {
+    pending: queue(found.unblocked, found.unblockedHitLimit),
+    blocked,
+  });
+  void recordBlockers(context, blocked.issues.slice(0, QUEUE_SHOWN));
+}
+
+async function recordBlockers(context: Context, shown: QueuedIssue[]): Promise<void> {
+  const read = Symbol();
+  context.queueRead = read;
+  if (shown.length === 0) {
+    return;
+  }
+  const blockers = await Promise.all(
+    shown.map(async ({ issue }) => {
+      const log = context.recorder.scope({ issue });
+      return recordCommands(log, async () => {
+        try {
+          return [issue, await context.ports.openBlockers(context.repo, issue)] as const;
+        } catch (error) {
+          log.event('blockers.unreadable', { error: message(error) });
+          return [issue, []] as const;
+        }
+      });
+    }),
+  );
+  if (context.queueRead === read) {
+    context.recorder.record('queue.blockers', { blockers: Object.fromEntries(blockers) });
+  }
 }
 
 function waitingForPerson(openIssues: Issue[], config: Config): number[] {

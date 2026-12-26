@@ -131,6 +131,8 @@ A worker with no run exits once 30 seconds have passed since it started or its l
 
 Follow a run with `logs`, and check it with `status`. `workers` lists the workers of all your repositories.
 
+While a run is going, `status` and `workers` list the ready issues that no run has claimed: `pending` names the unblocked ones and `blocked` names the blocked ones with their open blockers. Both are as of the last read of the open issues, and an issue leaves them when the run starts work on it. Each line names at most 5 issues, oldest first, then the number left out, shown as a minimum such as `95+ more` when the search reached `issueLimit`. Issues with saved state on this machine are not listed. A blocker is left out when it cannot be read.
+
 When npm has a newer version, the worker moves the run to it between issues. A run that halts ends instead, and the new version does not start it again.
 
 Time that the computer is asleep does not count towards the limits of agents and commands.

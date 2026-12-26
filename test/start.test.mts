@@ -16,8 +16,10 @@ import { packageVersion } from '../src/shared/version.mts';
 import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
-import { ISSUE } from './harness.mts';
+import { harness, ISSUE } from './harness.mts';
 import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
+import { answerQueue, queued, queueLines } from './queue.mts';
+import { pendingIssues } from '../src/worker/pending.mts';
 import { tempDir } from './temp-dir.mts';
 import { type Client, connect, fakeRuns } from './worker-harness.mts';
 import { stopDaemon, stopWorker } from './worker-process.mts';
@@ -1208,6 +1210,37 @@ test('a user who runs status while two issues wait for a person sees them on one
       '',
     ].join('\n'),
   );
+  fake.finish();
+});
+
+test('a user who runs status during a run with pending and blocked issues sees both lines before the issues lines', async (t) => {
+  const target = await harness(t, { blockers: ['#1160'] });
+  answerQueue(target, { pending: [queued(1160), queued(1162)], blocked: [queued(1161)] });
+  await pendingIssues(target.context);
+  const expected = ['pending: #1160, #1162', 'blocked: #1161 (by #1160)'];
+  await expect
+    .poll(() => queueLines(target))
+    .toStrictEqual([...expected, 'issues: none, looking for one']);
+  const root = await repository(ORIGIN);
+  const fake = fakeRuns();
+  await fakeWorker(t, root, fake.runRepo);
+  const other = await connect(t, workerPaths(root).socketPath);
+  other.send({ type: 'start', root });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.status === 'running');
+  const controls = fake.controls();
+  for (const record of target.events) {
+    controls.onEvent!(record);
+  }
+  controls.onEvent!({ kind: 'issue.start', issue: 641 });
+  await other.next((value) => value.type === 'runs' && value.runs[root]?.issues.length === 1);
+  const status = cliCommand(t, root, ['status']);
+  expect(await status.exited, status.stderr()).toBe(0);
+  expect(status.stdout().split('\n').slice(5)).toStrictEqual([
+    ...expected,
+    'issues:',
+    '  #641 starting',
+    '',
+  ]);
   fake.finish();
 });
 

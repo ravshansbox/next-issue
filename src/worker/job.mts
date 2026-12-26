@@ -31,6 +31,7 @@ export type Context = {
   halted: boolean;
   failedSetup?: number;
   setupBroken?: boolean;
+  queueRead?: symbol;
   availableAgentCalls: number;
   recorder: Recorder;
   ports: Ports;

@@ -122,7 +122,7 @@ async function huntIssues(
       }
       if (await hunter.hunt(hunter.cap - waiting)) {
         step = 0;
-        await issues().catch(() => undefined);
+        await issues(running).catch(() => undefined);
       }
     }
     if (stopped() || !hunting.on()) {

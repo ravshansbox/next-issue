@@ -1027,7 +1027,7 @@ test('a user who runs --help sees the logs command', async () => {
 test('a user who runs --help sees the status command', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, [CLI, '--help']);
   expect(stdout).toMatch(
-    /^ {2}status {12}show the going run, its worker, the issues that wait for a person and its running issues$/m,
+    /^ {2}status {12}show the going run, its worker, its waiting, pending, blocked and running issues$/m,
   );
 });
 

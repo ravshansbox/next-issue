@@ -103,7 +103,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   clean             list the leftovers of closed issues, ask once and delete them
     --yes           delete without asking
   stop              stop the going run after its current issues
-  status            show the going run, its worker, the issues that wait for a person and its running issues
+  status            show the going run, its worker, its waiting, pending, blocked and running issues
   logs              show the latest run log and follow it
   workers           show the workers of all your repositories, with their runs and running issues; works outside a repository
   context           print the repository, host, remote, main worktree root and effective labels as JSON

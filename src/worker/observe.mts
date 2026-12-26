@@ -49,6 +49,9 @@ class Sink {
   }
 
   write(record: Fields): void {
+    if (this.stream.writableEnded) {
+      return;
+    }
     if (!this.failed) {
       this.stream.write(`${JSON.stringify(record)}\n`);
     }

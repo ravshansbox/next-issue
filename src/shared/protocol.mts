@@ -12,6 +12,12 @@ export type IssueStep = 'implementing' | 'reviewing' | 'fixing' | 'landing' | 'w
 
 export type RunningIssue = { issue: number; step?: IssueStep; round?: number };
 
+export const QUEUE_SHOWN = 5;
+
+export type QueuedIssue = { issue: number; blockedBy?: string[] };
+
+export type Queue = { issues: QueuedIssue[]; hitLimit: boolean };
+
 export type Progress = {
   status: RunStatus;
   issues: RunningIssue[];
@@ -22,6 +28,8 @@ export type Progress = {
   nextCli?: Cli;
   huntSeverity?: HuntSeverity;
   waiting?: number[];
+  pending?: Queue;
+  blocked?: Queue;
   upgrade?: Upgrade;
   cancellable?: boolean;
   error?: string;
@@ -81,6 +89,26 @@ function isRunningIssue(value: unknown): boolean {
   );
 }
 
+function isQueuedIssue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['issue'] === 'number' &&
+    (value['blockedBy'] === undefined ||
+      (Array.isArray(value['blockedBy']) &&
+        value['blockedBy'].every((blocker) => typeof blocker === 'string')))
+  );
+}
+
+function isQueue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (isRecord(value) &&
+      Array.isArray(value['issues']) &&
+      value['issues'].every(isQueuedIssue) &&
+      typeof value['hitLimit'] === 'boolean')
+  );
+}
+
 function isProgress(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -96,6 +124,8 @@ function isProgress(value: unknown): boolean {
     (value['waiting'] === undefined ||
       (Array.isArray(value['waiting']) &&
         value['waiting'].every((issue) => typeof issue === 'number'))) &&
+    isQueue(value['pending']) &&
+    isQueue(value['blocked']) &&
     (value['upgrade'] === undefined ||
       (isRecord(value['upgrade']) && typeof value['upgrade']['to'] === 'string')) &&
     isOptional(value['cancellable'], 'boolean') &&
