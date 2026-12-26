@@ -287,7 +287,7 @@ function queueLine(name: string, queue: Queue | undefined): string[] {
   });
   const left = queue.issues.length - shown.length;
   if (left > 0) {
-    shown.push('…', `${left}${queue.hitLimit ? '+' : ''} more`);
+    shown.push(`${left}${queue.hitLimit ? '+' : ''} more`);
   }
   return [`${name}: ${shown.join(', ')}`];
 }

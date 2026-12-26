@@ -223,8 +223,8 @@ test('a user with more than five pending and blocked issues sees five of each an
   const asked = blockedBy(target, {});
   await pendingIssues(target.context);
   await showsQueue(target, [
-    'pending: #1, #2, #3, #4, #5, …, 12 more',
-    'blocked: #21 (by #1), #22 (by #1), #23 (by #1), #24 (by #1), #25 (by #1), …, 3 more',
+    'pending: #1, #2, #3, #4, #5, 12 more',
+    'blocked: #21 (by #1), #22 (by #1), #23 (by #1), #24 (by #1), #25 (by #1), 3 more',
   ]);
   expect(asked.toSorted()).toStrictEqual([21, 22, 23, 24, 25]);
 });
@@ -234,8 +234,8 @@ test('a user whose pending search reached the issue limit sees the number left o
   answerQueue(target, { pending: queuedRange(1, 120), blocked: queuedRange(201, 207) });
   await pendingIssues(target.context);
   await showsQueue(target, [
-    'pending: #1, #2, #3, #4, #5, …, 95+ more',
-    'blocked: #201 (by #1), #202 (by #1), #203 (by #1), #204 (by #1), #205 (by #1), …, 2 more',
+    'pending: #1, #2, #3, #4, #5, 95+ more',
+    'blocked: #201 (by #1), #202 (by #1), #203 (by #1), #204 (by #1), #205 (by #1), 2 more',
   ]);
 });
 
@@ -245,12 +245,12 @@ test('a user whose blocked search reached the issue limit sees the number left o
   answerQueue(target, { pending: queuedRange(1, 7), blocked: queuedRange(21, 40) });
   await pendingIssues(target.context);
   await showsQueue(target, [
-    'pending: #1, #2, #3, #4, #5, …, 2 more',
-    'blocked: #21 (by #1), #22 (by #1), #23 (by #1), #24 (by #1), #25 (by #1), …, 3+ more',
+    'pending: #1, #2, #3, #4, #5, 2 more',
+    'blocked: #21 (by #1), #22 (by #1), #23 (by #1), #24 (by #1), #25 (by #1), 3+ more',
   ]);
 });
 
-test('a user with at most five issues on a line sees no ellipsis although the search reached the issue limit', async (t) => {
+test('a user with at most five issues on a line sees no left-out count although the search reached the issue limit', async (t) => {
   const target = await harness(t, { blockers: ['#1'] });
   target.context.config.issueLimit = 5;
   answerQueue(target, { pending: queuedRange(1, 5), blocked: queuedRange(21, 22) });
