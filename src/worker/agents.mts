@@ -117,7 +117,8 @@ function passingError(failure: string): AssistantError | undefined {
   return RATE_LIMIT_MARKER.test(failure) ? 'rate_limit' : undefined;
 }
 
-const BRIEF_FAILURE_MARKER = /request timed out|fetch failed|upstream_interrupted/i;
+const BRIEF_FAILURE_MARKER =
+  /request timed out|fetch failed|upstream_interrupted|stream disconnected before completion|other side closed|stream ended before message_stop|connection to the API was lost/i;
 
 const AGENT_STDERR_TAIL = 2000;
 

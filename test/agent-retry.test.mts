@@ -35,6 +35,13 @@ const CONNECT_TIMEOUT = 'fetch failed: Connect Timeout Error';
 const INTERRUPTED =
   'Streaming response failed: [upstream_interrupted] upstream stream interrupted before completion';
 
+const INTERRUPTED_STREAMS = [
+  'stream disconnected before completion: stream closed before response.completed',
+  'terminated: other side closed (UND_ERR_SOCKET)',
+  'Anthropic stream ended before message_stop',
+  'API Error: Connection to the API was lost (ECONNRESET). This is usually temporary — try again.',
+];
+
 const HAND_OVER = '### next-issue · Hand-over: needs help';
 
 const TIMEOUT = { timeout: 30_000 };
@@ -120,6 +127,7 @@ const RETRIED: Array<{ role: string; error: string; plan: Plan; expected: number
     plan: { config: { maxCommitFixes: 1 }, commits: ['lint fails', true] },
     expected: 2,
   },
+  ...INTERRUPTED_STREAMS.map((error) => ({ role: 'implementer', error, plan: {}, expected: 2 })),
 ];
 
 test.for(RETRIED)(
@@ -305,6 +313,22 @@ test(
     const report = await target.run();
     expect(report.reason).toBe('agent changed HEAD');
     expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+    expect(target.events.some((record) => record.kind === 'agent.retry')).toBe(false);
+  },
+);
+
+test(
+  'a user whose implementer fails with an invalid request gets the issue handed over with no second try',
+  TIMEOUT,
+  async (t) => {
+    const target = await harness(t);
+    await failNetwork(t, target, {
+      role: 'implementer',
+      errors: ['API Error: 400 invalid_request_error: messages: at least one message is required'],
+    });
+    const report = await target.run();
+    expect(report.handedOver).toBe(true);
+    expect(calls(target, 'implementer')).toBe(1);
     expect(target.events.some((record) => record.kind === 'agent.retry')).toBe(false);
   },
 );
