@@ -463,7 +463,7 @@ function selectModel(
       model,
       cli,
       ENGINES[cli].thinkingLevels,
-      (cli === 'pi' && prefix === undefined) || (cli === 'claude' && isBedrockModel(model)),
+      cli === 'pi' || (cli === 'claude' && isBedrockModel(model)),
     ),
   };
 }

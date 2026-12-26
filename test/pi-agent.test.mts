@@ -72,16 +72,11 @@ test('a user who selects a pi model with a colon in its ID sends the full ID to 
   expect(sent()[0]?.model).toBe(id);
 });
 
-test('a user who explicitly selects pi with an unsupported thinking level gets an error that names the level and pi', async (t) => {
+test('a user who selects pi: with an unsupported thinking level gets the error of pi that names the model', async (t) => {
   const { recorder, request, sent } = await pi(t, [text('done')]);
   await expect(
     runAgent(recorder, { ...request, model: 'pi:claude-opus-4-5:ultra' }),
-  ).rejects.toThrow(
-    expect.objectContaining({
-      message:
-        'The thinking level ultra of the model claude-opus-4-5:ultra is not supported by pi. Use one of: off, minimal, low, medium, high, xhigh, max.',
-    }),
-  );
+  ).rejects.toThrow('Model "claude-opus-4-5:ultra" not found');
   expect(sent().length).toBe(0);
 });
 

@@ -51,8 +51,9 @@ test('a user who sets role CLIs sees those CLIs run with their model and thinkin
   expect((await clis.invoked()).at(-1)!).toMatch(/^pi .*--model provider:model --thinking medium$/);
 
   target.context.config.models.hunter = 'pi:provider:model:ultra';
-  await expect(hunt(target.context, 1)).rejects.toThrow(
-    /thinking level ultra .* not supported by pi/,
+  await hunt(target.context, 1);
+  expect((await clis.invoked()).at(-1)!).toMatch(
+    /^pi (?!.*--thinking).*--model provider:model:ultra$/,
   );
 });
 
