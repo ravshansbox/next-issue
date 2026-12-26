@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, type TestContext, test } from 
 import { must } from '../src/shared/exec.mts';
 import { setRetrySleep } from '../src/shared/gh.mts';
 import { fetchBase } from '../src/shared/git.mts';
-import { clones } from './clones.mts';
+import { clones, git } from './clones.mts';
 import { fakeClock } from './fake-clock.mts';
 import { harness } from './harness.mts';
 import { landedNames, useGit } from './real-git.mts';
@@ -58,6 +58,8 @@ exec "${real}" "$@"
 
 async function realGitHarness(t: TestContext) {
   const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
   const target = await harness(t, { root: repo.root });
   useGit(target, async () => undefined);
   return { target, other };
