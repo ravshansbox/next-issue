@@ -1,4 +1,4 @@
-import { runStopped } from '../shared/children.mts';
+import { refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { remoteRef } from '../shared/git.mts';
 import { message } from '../shared/errors.mts';
@@ -11,22 +11,24 @@ import {
   ignoredByAgents,
   type Round,
   type Run,
-  runRole,
+  roleModels,
+  runAgents,
   setNativeStatus,
   setStatus,
 } from './job.mts';
 import { landApproved } from './land.mts';
-import { capDiff, history, reviewPrompt, type CutDiff } from './prompts.mts';
+import { capDiff, history, panelBlock, reviewPrompt, type CutDiff } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { writeState } from '../shared/state.mts';
 import { testCommand } from '../shared/config.mts';
-import { agentHeading } from '../shared/text.mts';
+import { agentHeading, paragraphs } from '../shared/text.mts';
 import {
   blockingFindings,
   type Finding,
   formatFindings,
   formatVerdict,
-  openFindings,
+  panelOpenFindings,
+  panelSummary,
   parseVerdict,
   type Verdict,
 } from './verdict.mts';
@@ -48,14 +50,14 @@ export async function reviewRound(job: Run): Promise<Round> {
   const open = await refundIfCut(job, 'reviewRounds', async () => {
     await setStatus(context, issue.number, config.labels.inReview);
     await setNativeStatus(context, job.log, issue.number, 'In review');
-    const verdict = parseVerdict(await runReviewer(job, earlier));
-    if (verdict === undefined) {
+    const verdicts = await runReviewers(job, earlier);
+    if (verdicts === undefined) {
       return undefined;
     }
     const { round, limit } = budgetUse(job, 'reviewRounds');
-    const findings = openFindings(verdict, round >= limit);
-    recordVerdict(job, verdict, findings);
-    const body = formatVerdict(verdict, findings);
+    const findings = panelOpenFindings(verdicts, round >= limit);
+    recordVerdict(job, verdicts, findings);
+    const body = formatVerdict(verdicts, findings);
     await commentOrLog(job, body.split('\n', 1)[0]!, () => body);
     return findings;
   });
@@ -92,18 +94,19 @@ async function changesRequestedRound(job: Run, open: Finding[], earlier: string[
   return ROUND_CONTINUE;
 }
 
-function recordVerdict(job: Run, verdict: Verdict, open: Finding[]): void {
-  const blocking = blockingFindings(verdict);
+function recordVerdict(job: Run, verdicts: Verdict[], open: Finding[]): void {
+  const blocking = verdicts.flatMap(blockingFindings);
+  const findings = verdicts.flatMap((verdict) => verdict.findings);
   job.log.event('verdict', {
     round: job.state.reviewRounds,
     blocking: blocking.length,
-    minor: verdict.findings.length - blocking.length,
+    minor: findings.length - blocking.length,
     open: open.length,
-    summary: verdict.summary,
+    summary: panelSummary(verdicts),
   });
 }
 
-async function runReviewer(job: Run, earlier: string[]): Promise<string> {
+async function runReviewers(job: Run, earlier: string[]): Promise<Verdict[] | undefined> {
   const { context, issue, log, state, worktree, comments } = job;
   const { config, ports } = context;
   const before = await ports.revision(worktree);
@@ -127,28 +130,42 @@ async function runReviewer(job: Run, earlier: string[]): Promise<string> {
     diffChars: full.length,
     cut,
   };
-  const review = await undoingReview(job, before, () =>
-    log.step('review', fields, () =>
-      runRole(
-        job,
-        'reviewer',
-        reviewPrompt(
-          issue,
-          comments,
-          patch,
-          earlier,
-          state.fixerReply === undefined ? 'implementer' : 'fixer',
-          state.fixerReply ?? state.implementerReply,
-          state.qaReply,
-          testCommand(config.commands),
-          cutDiff,
-          qaRedOutput(job),
-          ignored,
-        ),
-      ),
-    ),
+  const prompt = reviewPrompt(
+    issue,
+    comments,
+    patch,
+    earlier,
+    state.fixerReply === undefined ? 'implementer' : 'fixer',
+    state.fixerReply ?? state.implementerReply,
+    state.qaReply,
+    testCommand(config.commands),
+    cutDiff,
+    qaRedOutput(job),
+    ignored,
   );
-  return review.text;
+  const models = roleModels(config, 'reviewer');
+  const panel = models.length > 1;
+  const cycle = async (number: number, first?: Verdict[]): Promise<Verdict[] | undefined> => {
+    state.reviewing = before;
+    await writeState(context.repo, state);
+    const calls = models.map((model, index) => ({
+      model,
+      prompt: panel ? paragraphs([prompt, panelBlock(index + 1, models.length, first)]) : prompt,
+    }));
+    const reviews = await undoingReview(job, before, () =>
+      log.step('review', panel ? { ...fields, cycle: number } : fields, () =>
+        runAgents(job, 'reviewer', calls),
+      ),
+    );
+    const verdicts = reviews.flatMap((review) => parseVerdict(review.text) ?? []);
+    return verdicts.length === reviews.length ? verdicts : undefined;
+  };
+  const first = await cycle(1);
+  if (!panel || first === undefined || first.every((verdict) => verdict.findings.length === 0)) {
+    return first;
+  }
+  refuseWhenStopped();
+  return cycle(2, first);
 }
 
 export async function undoingReview<T>(

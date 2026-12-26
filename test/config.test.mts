@@ -213,6 +213,25 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   );
 });
 
+test('a user who sets models.reviewer to a list of models gets every model in order', async () => {
+  const config = await parse({ models: { reviewer: ['a/one', 'pi:b/two:high'] } });
+  expect(config.models.reviewer).toStrictEqual(['a/one', 'pi:b/two:high']);
+});
+
+test('a user who sets models.reviewer to an empty list or a list with an invalid entry gets an error that names the field', async () => {
+  for (const reviewer of [[], ['a/one', ''], ['a/one', 3], ['a/one', null]]) {
+    await expect(parse({ models: { reviewer } })).rejects.toThrow(/models\.reviewer/);
+  }
+});
+
+test('a user who sets a list of models for a role other than the reviewer gets an error that names the field', async () => {
+  for (const role of ['default', 'qa', 'implementer', 'fixer', 'hunter']) {
+    await expect(parse({ models: { [role]: ['a/one'] } })).rejects.toThrow(
+      new RegExp(`models\\.${role} must be text`),
+    );
+  }
+});
+
 test('a user who sets checksTimeoutMinutes gets it, and an error that names the field when it is out of range', async () => {
   expect((await parse({ checksTimeoutMinutes: 5 })).checksTimeoutMinutes).toBe(5);
   await expect(parse({ checksTimeoutMinutes: 0 })).rejects.toThrow(

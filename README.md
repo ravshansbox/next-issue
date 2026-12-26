@@ -78,7 +78,7 @@ It asks for your `setup`, `format`, `typecheck`, `lint`, `test` and optional `te
 | `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                                 |
 | `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                                 |
 | `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                               |
-| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level                                    |
+| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level; `reviewer` also takes a list      |
 | `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                              |
 | `remote`                | `origin`        | The git remote for the repository and the branches                                                   |
 | `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                                      |

@@ -181,24 +181,39 @@ export async function ignoredByAgents(job: Run): Promise<string[]> {
   return recorded.filter((path) => held.has(path));
 }
 
-export async function runRole(
+type Role = 'implementer' | 'reviewer' | 'fixer' | 'qa';
+
+export function roleModels(config: Config, role: Role): Array<string | undefined> {
+  return [config.models[role] ?? config.models.default].flat();
+}
+
+export async function runRole(job: Run, role: Role, prompt: string): Promise<AgentResult> {
+  const [model] = roleModels(job.context.config, role);
+  const [result] = await runAgents(job, role, [{ prompt, model }]);
+  return result!;
+}
+
+export async function runAgents(
   job: Run,
-  role: 'implementer' | 'reviewer' | 'fixer' | 'qa',
-  prompt: string,
-): Promise<AgentResult> {
+  role: Role,
+  calls: Array<{ prompt: string; model: string | undefined }>,
+): Promise<AgentResult[]> {
   const { context } = job;
   const { config, ports } = context;
   const writable = role === 'implementer' || role === 'fixer' || role === 'qa';
-  const model = config.models[role] ?? config.models.default;
-  const briefing = job.baseBriefing === undefined ? prompt : `${job.baseBriefing}\n\n${prompt}`;
-  const request = {
-    name: role,
-    cwd: job.worktree,
-    prompt: await withNotes(context, briefing, writable),
-    cli: job.cli,
-    model,
-    timeoutMs: minutesToMs(config.agentTimeoutMinutes),
-  };
+  const requests = await Promise.all(
+    calls.map(async ({ prompt, model }) => {
+      const briefing = job.baseBriefing === undefined ? prompt : `${job.baseBriefing}\n\n${prompt}`;
+      return {
+        name: role,
+        cwd: job.worktree,
+        prompt: await withNotes(context, briefing, writable),
+        cli: job.cli,
+        model,
+        timeoutMs: minutesToMs(config.agentTimeoutMinutes),
+      };
+    }),
+  );
   const took = (await job.slot?.take()) === true;
   let held: HeldCheckouts | undefined;
   try {
@@ -211,28 +226,41 @@ export async function runRole(
       job.state.ignoredBefore = await ports.ignoredPaths(job.worktree);
       await writeState(context.repo, job.state);
     }
-    const attempt = (): Promise<AgentResult> =>
-      ports.runAgent(job.log, request).catch(async (failure: unknown) => {
-        if (!(failure instanceof AccountError) && (await changedHead())) {
-          throw new AgentChangedHead(role, failure);
-        }
-        throw failure;
-      });
-    const result = await attempt().catch(async (failure: unknown) => {
-      if (runStopped() || failure instanceof AgentChangedHead || !failsBriefly(failure)) {
-        throw failure;
+    const settle = async (
+      pending: Array<Promise<AgentResult>>,
+    ): Promise<Array<PromiseSettledResult<AgentResult>>> => {
+      const settled = await Promise.allSettled(pending);
+      const failure = failuresOf(settled).find((reason) => !(reason instanceof AccountError));
+      if (failure !== undefined && (await changedHead())) {
+        throw new AgentChangedHead(role, failure);
       }
-      job.log.event('agent.retry', { role, error: failure.message });
+      return settled;
+    };
+    const attempt = (request: (typeof requests)[number]): Promise<AgentResult> =>
+      ports.runAgent(job.log, request);
+    let outcomes = await settle(requests.map(attempt));
+    const failures = failuresOf(outcomes);
+    if (failures.length > 0 && !runStopped() && failures.every(failsBriefly)) {
+      for (const failure of failures) {
+        job.log.event('agent.retry', { role, error: failure.message });
+      }
       await REAL_CLOCK.sleep(AGENT_RETRY_WAIT_MS);
       refuseWhenStopped();
       await restore();
-      return attempt();
-    });
+      outcomes = await settle(
+        outcomes.map((outcome, index) =>
+          outcome.status === 'fulfilled'
+            ? Promise.resolve(outcome.value)
+            : attempt(requests[index]!),
+        ),
+      );
+    }
+    throwWorstFailure(failuresOf(outcomes));
     if (await changedHead()) {
       throw new AgentChangedHead(role);
     }
     context.availableAgentCalls += 1;
-    return result;
+    return outcomes.map((outcome) => (outcome as PromiseFulfilledResult<AgentResult>).value);
   } catch (error) {
     if (error instanceof AccountError || error instanceof AgentSetupError) {
       failIssue(error);
@@ -248,6 +276,22 @@ export async function runRole(
       job.slot?.free();
     }
   }
+}
+
+function failuresOf(outcomes: Array<PromiseSettledResult<AgentResult>>): unknown[] {
+  return outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+}
+
+function throwWorstFailure(failures: unknown[]): void {
+  if (failures.length === 0) {
+    return;
+  }
+  throw (
+    failures.find((failure) => failure instanceof AgentChangedHead) ??
+    failures.find((failure) => failure instanceof AccountError && !passesWithTime(failure)) ??
+    failures.find((failure) => failure instanceof AgentSetupError) ??
+    failures[0]
+  );
 }
 
 export function fallbackTitle(issue: Issue): string {

@@ -61,7 +61,7 @@ export type Config = {
     default?: string;
     qa?: string;
     implementer?: string;
-    reviewer?: string;
+    reviewer?: string | string[];
     fixer?: string;
     hunter?: string;
   };
@@ -330,11 +330,24 @@ function parseModels(value: unknown): Config['models'] {
   rejectUnknown(models, MODEL_ROLES, 'model role');
   const parsed: Config['models'] = {};
   for (const role of MODEL_ROLES) {
-    if (models[role] !== undefined && models[role] !== null) {
-      parsed[role] = text(models[role], `models.${role}`, false);
+    const model = models[role];
+    if (model === undefined || model === null) {
+      continue;
+    }
+    if (role === 'reviewer' && Array.isArray(model)) {
+      parsed.reviewer = modelList(model, `models.${role}`);
+    } else {
+      parsed[role] = text(model, `models.${role}`, false);
     }
   }
   return parsed;
+}
+
+function modelList(models: unknown[], field: string): string[] {
+  if (models.length === 0) {
+    throw new Error(`${CONFIG_FILE}: ${field} must not be an empty list.`);
+  }
+  return models.map((model) => text(model, `each entry of ${field}`, false));
 }
 
 function parseLabels(value: unknown, defaultLabels: Config['labels']): Config['labels'] {

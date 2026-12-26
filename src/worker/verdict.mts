@@ -101,12 +101,39 @@ export function openFindings(verdict: Verdict, lastRound: boolean): Finding[] {
 const LEFT =
   'The findings above stay as they are: no blocking finding is open and the review budget is spent.';
 
-export function formatVerdict(verdict: Verdict, open: Finding[]): string {
+function findingLines(verdict: Verdict): string {
+  return verdict.findings
+    .map((finding) => `- **${finding.severity}** ${finding.detail}`)
+    .join('\n');
+}
+
+export function panelOpenFindings(verdicts: Verdict[], lastRound: boolean): Finding[] {
+  return verdicts.flatMap((verdict, index) =>
+    openFindings(verdict, lastRound).map((finding) =>
+      verdicts.length === 1
+        ? finding
+        : { ...finding, detail: `Reviewer ${index + 1}: ${finding.detail}` },
+    ),
+  );
+}
+
+export function panelSummary(verdicts: Verdict[]): string {
+  return verdicts.length === 1
+    ? verdicts[0]!.summary
+    : verdicts.map((verdict, index) => `Reviewer ${index + 1}: ${verdict.summary}`).join(' ');
+}
+
+export function formatVerdict(reviewed: Verdict | Verdict[], open: Finding[]): string {
+  const verdicts = [reviewed].flat();
   const approved = open.length === 0;
   const head = agentHeading('Review', approved ? 'approved' : 'changes requested');
-  const lines = verdict.findings.map((finding) => `- **${finding.severity}** ${finding.detail}`);
-  const note = approved && verdict.findings.length > 0 ? LEFT : '';
-  return paragraphs([head, verdict.summary, lines.join('\n'), note]);
+  const sections = verdicts.flatMap((verdict, index) => [
+    verdicts.length === 1 ? '' : `### Reviewer ${index + 1}`,
+    verdict.summary,
+    findingLines(verdict),
+  ]);
+  const note = approved && verdicts.some((verdict) => verdict.findings.length > 0) ? LEFT : '';
+  return paragraphs([head, ...sections, note]);
 }
 
 export function formatFindings(findings: Finding[]): string {

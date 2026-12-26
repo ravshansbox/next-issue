@@ -104,10 +104,32 @@ Format your base branch once before you start, or the first issue may change unr
 - Claude Code agents run without background tasks, so a command cannot outlast the final reply through the `run_in_background` option of the Bash tool.
 - `models` sets a model per role: `default`, `qa`, `implementer`, `reviewer`, `fixer` and `hunter`. A role with no setting uses `default`.
 - A setting is `<model>`, `<model>:<thinking>` or `<cli>:<model>:<thinking>`.
+- `models.reviewer` also takes a non-empty list of settings. See [Several reviewers](#several-reviewers).
 - Amazon Bedrock model IDs and ARNs work with `claude`, with or without `:<thinking>`. When `cli` is not `claude`, add the `claude:` prefix; an ID with no `:` of its own then also needs `:<thinking>`. A model counts as one when it starts with `arn:`, `anthropic.` or a region part and `anthropic.`, such as `us.anthropic.`.
 - When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter is not retried. Ignored files, edits inside submodules, and sockets and named pipes inside nested checkouts are not put back.
 - The agents read the project instructions that their CLI finds. `AGENTS.md` works with all three CLIs. In Claude Code, a `CLAUDE.md` takes precedence, so import `AGENTS.md` from it to keep both.
 - `.next-issue/notes.md` carries short lessons from one issue to the next.
+
+### Several reviewers
+
+List two or more settings in `models.reviewer` to have each review the same diff. Edit the config file for this, as `set` writes a single setting.
+
+```json
+{ "models": { "reviewer": ["pi:openai/gpt-5:high", "claude:opus:high"] } }
+```
+
+A list with one entry runs one reviewer. With more, a review round has at most two cycles:
+
+1. All reviewers run at once. Each knows its number, but sees no other review of this cycle. When no reviewer has a finding, the change is approved and there is no second cycle.
+2. Otherwise all run once more at once. Each gets all the first verdicts by reviewer number, without model names, and keeps, revises or withdraws its own findings.
+
+Only the verdicts of the last cycle count. Reviewers can disagree: there is no vote, and one fixer gets every finding that is still open, with its reviewer number. The change is approved only when no reviewer has an open finding. The severity rules are those of a single reviewer.
+
+When a reviewer fails, times out or gives no verdict in either cycle, the issue is handled as when a single reviewer does, and no partial result counts. The harness waits for the other reviewers to end before it cleans up.
+
+Both cycles together count as one of `maxReviewRounds`. After a fix, the next round starts at cycle 1 on the new diff.
+
+The check of an issue that the implementer finds already done uses only the first entry.
 
 ### Labels
 
