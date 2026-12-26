@@ -23,7 +23,16 @@ import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './u
 const GIT_ERROR_CHARS = 1000;
 
 export function landApproved(job: Run): Promise<Round> {
-  return landing(job, () => landLoop(job));
+  return landing(job, async () => {
+    const { context, state, worktree } = job;
+    if ((await context.ports.revision(worktree)) === state.approvedHead) {
+      return landLoop(job);
+    }
+    state.phase = 'review';
+    state.approvedHead = undefined;
+    await writeState(context.repo, state);
+    return ROUND_CONTINUE;
+  });
 }
 
 export function resumeLanding(job: Run, sha: string): Promise<Round> {

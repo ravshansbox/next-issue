@@ -1,7 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, type TestContext, test, vi } from 'vitest';
 import { HookError } from '../src/shared/git-commit.mts';
+import { readState } from '../src/shared/state.mts';
+import { processIssue } from '../src/worker/pipeline.mts';
 import { clones, git } from './clones.mts';
 import { APPROVE, harness, type Harness, ISSUE, type Plan, roles } from './harness.mts';
 import { useGit } from './real-git.mts';
@@ -125,3 +127,71 @@ for (const [outcome, expected, fix] of HOOK_FIXES) {
     expect(pushes).toStrictEqual([expected]);
   });
 }
+
+async function commitWhileWaitingToLand(t: TestContext, plan: Plan) {
+  const target = await harness(t, plan);
+  const { ports, repo } = target.context;
+  const steps: string[] = [];
+  let waitingWorktree = '';
+  const runAgent = ports.runAgent;
+  ports.runAgent = async (recorder, request) => {
+    const issue = /# Issue #(\d+)/.exec(request.prompt)?.[1];
+    if (request.name === 'reviewer') {
+      steps.push(`review #${issue}`);
+      if (issue === '8') {
+        waitingWorktree = request.cwd;
+      }
+    }
+    return runAgent(recorder, request);
+  };
+  const pushToBase = ports.pushToBase;
+  ports.pushToBase = async (worktree, ...args) => {
+    steps.push(worktree === waitingWorktree ? 'push #8' : 'push #7');
+    return pushToBase(worktree, ...args);
+  };
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = (): void => undefined;
+  const holding = new Promise<void>((resolve) => {
+    waiting = resolve;
+  });
+  const waitForCiChecks = ports.waitForCiChecks;
+  let waits = 0;
+  ports.waitForCiChecks = async (...args) => {
+    waits += 1;
+    if (waits === 1) {
+      waiting();
+      await held;
+    }
+    return waitForCiChecks(...args);
+  };
+  const first = processIssue(target.context, ISSUE);
+  await holding;
+  const second = processIssue(target.context, { ...ISSUE, number: 8 });
+  await vi.waitFor(async () => expect((await readState(repo, 8))?.phase).toBe('approved'));
+  await ports.commitAll(waitingWorktree, 'person commit');
+  release();
+  const [, report] = await Promise.all([first, second]);
+  return { report, steps };
+}
+
+test('a user who adds a commit to an approved issue while it waits for the landing lock gets that commit reviewed before the push to the base branch', async (t) => {
+  const { report, steps } = await commitWhileWaitingToLand(t, {
+    config: { maxReviewRounds: 2 },
+    verdicts: [APPROVE, APPROVE, APPROVE],
+  });
+  expect(report.outcome, report.reason).toBe('done');
+  expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8', 'review #8', 'push #8']);
+});
+
+test('a user who adds a commit to an approved issue waiting to land after its last review round gets the issue handed over with nothing of it pushed', async (t) => {
+  const { report, steps } = await commitWhileWaitingToLand(t, {
+    config: { maxReviewRounds: 1 },
+    verdicts: [APPROVE, APPROVE],
+  });
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('review budget');
+  expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8']);
+});
