@@ -52,6 +52,7 @@ export type IssueState = {
   reviewRounds: number;
   reviewLog: ReviewRound[];
   handedOver?: boolean;
+  checkLandedFirst?: boolean;
   pendingHandOver?: PendingHandOver;
   closing?: boolean;
   doneNote?: string;
@@ -201,6 +202,7 @@ function isState(value: unknown): value is IssueState {
     Array.isArray(value.reviewLog) &&
     value.reviewLog.every(isReviewRound) &&
     isOptional(value.handedOver, 'boolean') &&
+    isOptional(value.checkLandedFirst, 'boolean') &&
     (value.pendingHandOver === undefined || isPending(value.pendingHandOver)) &&
     isOptional(value.closing, 'boolean') &&
     isOptional(value.doneNote, 'string') &&
@@ -238,7 +240,9 @@ export function resetState(state: IssueState): IssueState {
     ...rest
   } = state;
   const phase = rest.phase === 'approved' ? 'review' : rest.phase;
-  return { ...rest, phase, ciFixes: 0, commitFixes: 0, reviewRounds: 0, reviewLog: [] };
+  const reset = { ...rest, phase, ciFixes: 0, commitFixes: 0, reviewRounds: 0, reviewLog: [] };
+  const mayHaveLanded = (rest.landed ?? []).length > 0 || rest.pushing !== undefined;
+  return mayHaveLanded ? { ...reset, checkLandedFirst: true } : reset;
 }
 
 export async function writeState(repo: Repo, state: IssueState): Promise<void> {

@@ -187,7 +187,7 @@ To retry it, do one of these:
 - take the `status:needs-human` label off;
 - ask your coding agent to use the `answer-hand-over` skill.
 
-The next run carries on from where the issue stopped, with fresh budgets.
+The next run carries on from where the issue stopped, with fresh budgets. When a change of the issue is on the base branch, the harness reads the checks of that commit before it lands a commit you added to the issue branch, even if the retry is stopped and resumed in between.
 
 A merge conflict in a file that holds no conflict marker, such as a deleted, renamed or binary file, is handed over before any agent resolves it. When you answer with a comment and no commit of the issue is, or may be, on the base branch, the fixer gets your answer, resolves the conflict and the reviewer reviews the result before it lands. Without an answer, the issue is handed over again.
 

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import type { CheckState } from '../src/worker/check-poll.mts';
 import { stateDir } from '../src/shared/state.mts';
-import { changes, harness, ISSUE, roles, SAVED } from './harness.mts';
+import { changes, type Harness, harness, ISSUE, type Plan, roles, SAVED } from './harness.mts';
+import { tempDir } from './temp-dir.mts';
 
 const IN_PROGRESS = { ...ISSUE, labels: ['status:in-progress'] };
 const IN_REVIEW = { ...ISSUE, labels: ['status:in-review'] };
@@ -141,6 +142,120 @@ test('a person who adds a commit to a handed-over issue whose landed change fail
   expect(roles(target)).toStrictEqual(['fixer']);
   expect(target.baseWaits[0]).toBe('-1');
   expect(target.landed.length).toBe(1);
+});
+
+type Interrupt = (target: Harness) => void;
+
+function stopDuring(target: Harness, port: 'runSetup' | 'startMerge' | 'waitForCiChecks'): void {
+  target.context.ports[port] = async () => {
+    target.stopNow();
+    throw new Error('The run stopped.');
+  };
+}
+
+const duringSetup: Interrupt = (target) => stopDuring(target, 'runSetup');
+const duringCheckWait: Interrupt = (target) => stopDuring(target, 'waitForCiChecks');
+
+async function stoppedRetry(
+  t: Parameters<typeof harness>[0],
+  interrupts: Interrupt[],
+): Promise<Plan> {
+  const root = await tempDir();
+  let plan: Plan = {
+    root,
+    issue: { ...ISSUE, labels: [] },
+    saved: { ...HANDED_OVER, halted: true, landed: ['-1'] },
+  };
+  for (const interrupt of interrupts) {
+    const target = await harness(t, plan);
+    interrupt(target);
+    expect((await target.run()).outcome).toBe('stopped');
+    plan = {
+      root,
+      issue: IN_REVIEW,
+      saved: (await target.state())!,
+      head: Number(target.head()),
+    };
+  }
+  return plan;
+}
+
+const STOPS: Array<[string, Interrupt[]]> = [
+  ['during setup', [duringSetup]],
+  ['while the landed checks are awaited', [duringCheckWait]],
+  ['twice during setup', [duringSetup, duringSetup]],
+  ['during setup and again while the landed checks are awaited', [duringSetup, duringCheckWait]],
+];
+
+test.for(STOPS)(
+  'a person who resumes a retry with their own commit that was stopped %s gets the landed checks read first and their commit landed',
+  async ([, interrupts], t) => {
+    const target = await harness(t, await stoppedRetry(t, interrupts));
+    const report = await target.run();
+    expect(report.outcome).toBe('done');
+    expect(target.baseWaits).toStrictEqual(['-1', '1']);
+    expect(target.landed).toStrictEqual(['1']);
+    expect(target.reverts).toStrictEqual([]);
+    expect(roles(target)).toStrictEqual([]);
+    expect(target.closed).toStrictEqual([7]);
+  },
+);
+
+test.for(STOPS)(
+  'a person who resumes a retry that was stopped %s gets only their own commit reverted when its checks keep failing',
+  async ([, interrupts], t) => {
+    const target = await harness(t, {
+      ...(await stoppedRetry(t, interrupts)),
+      baseChecks: ['pass', ...Array<CheckState>(20).fill('fail')],
+    });
+    const report = await target.run();
+    expect(report.outcome).toBe('needs-human');
+    expect(target.baseWaits[0]).toBe('-1');
+    expect(target.reverts.map((entry) => entry.shas[0])).toStrictEqual(['1']);
+    expect(target.reverts[0]?.shas).not.toContain('-1');
+  },
+);
+
+test.for(STOPS)(
+  'a person who resumes a retry that was stopped %s gets the fixer run on their commit when the landed checks fail',
+  async ([, interrupts], t) => {
+    const target = await harness(t, {
+      ...(await stoppedRetry(t, interrupts)),
+      baseChecks: ['fail', 'pass'],
+    });
+    const report = await target.run();
+    expect(report.outcome).toBe('done');
+    expect(target.baseWaits[0]).toBe('-1');
+    expect(roles(target)).toStrictEqual(['fixer']);
+    expect(target.landed).toStrictEqual(['2']);
+    expect(target.reverts).toStrictEqual([]);
+  },
+);
+
+test('a user who resumes a retry that was stopped after the fixer committed a repair gets the repair landed first', async (t) => {
+  const plan = await stoppedRetry(t, [duringSetup]);
+  const first = await harness(t, { ...plan, baseChecks: ['fail'] });
+  const startMerge = first.context.ports.startMerge;
+  first.context.ports.startMerge = async (...parameters) => {
+    if (!roles(first).includes('fixer')) {
+      return startMerge(...parameters);
+    }
+    first.stopNow();
+    throw new Error('The run stopped.');
+  };
+  expect((await first.run()).outcome).toBe('stopped');
+  expect(first.landed).toStrictEqual([]);
+
+  const target = await harness(t, {
+    ...plan,
+    saved: (await first.state())!,
+    head: Number(first.head()),
+  });
+  const report = await target.run();
+  expect(report.outcome).toBe('done');
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.landed).toStrictEqual(['2']);
+  expect(target.baseWaits).toStrictEqual(['2']);
 });
 
 test('a user who takes the needs-human label off a handed-over approved change gets it reviewed again', async (t) => {

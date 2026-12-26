@@ -30,7 +30,7 @@ export function resumeLanding(job: Run, sha: string): Promise<Round> {
   return inLandingLock(job, async () => {
     const { state, context } = job;
     if (
-      !job.handedOver &&
+      !state.checkLandedFirst &&
       (await beforeBaseSettled(state, context.base, () => holdsUnlandedFix(job, sha)))
     ) {
       return unblocked(job, () => {
@@ -44,10 +44,12 @@ export function resumeLanding(job: Run, sha: string): Promise<Round> {
       return gate;
     }
     if (gate.fixed) {
+      delete state.checkLandedFirst;
+      await writeState(context.repo, state);
       return unblocked(job, () => landLoop(job));
     }
     if (
-      job.handedOver &&
+      state.checkLandedFirst &&
       (await beforeBaseSettled(state, context.base, () => holdsUnlandedFix(job, sha)))
     ) {
       state.landed = undefined;
@@ -177,6 +179,7 @@ async function pushChange(job: Run): Promise<Round | string> {
     const sha = await ports.revision(worktree);
     releaseSettled(state);
     const halted = state.halted;
+    delete state.checkLandedFirst;
     state.pushing = sha;
     state.halted = true;
     await writeState(repo, state);
