@@ -25,7 +25,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     if (parseNoTests(state.qaReply) !== undefined || state.qaRed === true) {
       return undefined;
     }
-    if (reply.length === 0) {
+    if (reply.length === 0 || state.qaAnswered === true) {
       return requireRed(job);
     }
   }
@@ -64,6 +64,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     );
   }
   state.qaReply = result.text;
+  state.qaAnswered = reply.length > 0;
   state.qaHead = await ports.revision(worktree);
   await writeState(repo, state);
   return requireRed(job);

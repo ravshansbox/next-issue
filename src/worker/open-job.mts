@@ -40,8 +40,9 @@ export async function openJob(
   const comments = await log.step('comments', {}, () => writerComments(context, log, issue.number));
   const reply = handedOver
     ? await log.step('reply', {}, () => handOverReply(context, issue.number, pending))
-    : [];
+    : (state.answer ?? []);
   if (handedOver) {
+    state.answer = reply;
     state.pendingHandOver = earlierPending(pending);
     await writeState(repo, state);
   }

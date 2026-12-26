@@ -364,7 +364,13 @@ async function handOver(
   const keptReason = first?.reason ?? reason;
   const commentReason = keptReason === reason ? keptReason : `${keptReason}\n\n${reason}`;
   log.event('hand-over', { reason: keptReason });
-  const { pendingHandOver: _pending, closing: _closing, ...taken } = state;
+  const {
+    pendingHandOver: _pending,
+    closing: _closing,
+    answer: _answer,
+    qaAnswered: _qaAnswered,
+    ...taken
+  } = state;
   let pending: PendingHandOver | undefined = first;
   try {
     const since =

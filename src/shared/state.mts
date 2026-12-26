@@ -31,6 +31,8 @@ export type IssueState = {
   qaKeptCommit?: string;
   qaRed?: boolean;
   qaRedOutput?: string;
+  qaAnswered?: boolean;
+  answer?: string[];
   ignoredByAgents?: string[];
   ignoredBefore?: string[];
   testedHead?: string;
@@ -180,6 +182,8 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.qaKeptCommit, 'string') &&
     isOptional(value.qaRed, 'boolean') &&
     isOptional(value.qaRedOutput, 'string') &&
+    isOptional(value.qaAnswered, 'boolean') &&
+    (value.answer === undefined || isStrings(value.answer)) &&
     isOptional(value.testedHead, 'string') &&
     (value.ignoredByAgents === undefined || isStrings(value.ignoredByAgents)) &&
     (value.ignoredBefore === undefined || isStrings(value.ignoredBefore)) &&
@@ -237,6 +241,8 @@ export function resetState(state: IssueState): IssueState {
     doneNote: _doneNote,
     approvedHead: _approvedHead,
     testedHead: _testedHead,
+    answer: _answer,
+    qaAnswered: _qaAnswered,
     ...rest
   } = state;
   const phase = rest.phase === 'approved' ? 'review' : rest.phase;
