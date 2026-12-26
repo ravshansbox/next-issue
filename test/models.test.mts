@@ -22,26 +22,16 @@ test('a user who sets role CLIs sees those CLIs run with their model and thinkin
     commits: ['pre-commit: fix the lint error', true],
     verdicts: [APPROVE],
   });
-  const bin = await tempDir();
-  const calls = join(bin, 'calls');
-  for (const cli of ['pi', 'claude', 'codex']) {
-    await writeFile(join(bin, cli), `#!/bin/sh\nprintf '${cli} %s\\n' "$*" >> "$CALLS"\n`, {
-      mode: 0o755,
-    });
-  }
+  const clis = await fakeClis();
   const fakeAgent = target.context.ports.runAgent;
   target.context.ports.runAgent = async (recorder, request) => {
-    await runAgent(recorder, {
-      ...request,
-      cwd: bin,
-      runtime: { env: { PATH: `${bin}:${process.env.PATH}`, CALLS: calls } },
-    });
+    await runAgent(recorder, { ...request, cwd: clis.bin, runtime: { env: clis.env } });
     return fakeAgent(recorder, request);
   };
   const report = await target.run();
   expect(report.outcome, report.reason).toBe('done');
   await hunt(target.context, 1);
-  const invoked = (await readFile(calls, 'utf8')).trim().split('\n');
+  const invoked = await clis.invoked();
   expect(invoked.length).toBe(5);
   expect(invoked[0]!).toMatch(/^pi .*--model claude-opus-5-5 --thinking medium$/);
   expect(invoked[1]!).toMatch(/^pi .*--model claude-opus-5-5 --thinking medium$/);
@@ -52,19 +42,116 @@ test('a user who sets role CLIs sees those CLIs run with their model and thinkin
   target.context.config.models.hunter = 'provider:model:high';
   target.context.claimCli = () => 'codex';
   await hunt(target.context, 1);
-  expect((await readFile(calls, 'utf8')).trim().split('\n').at(-1)!).toMatch(
+  expect((await clis.invoked()).at(-1)!).toMatch(
     /^codex .*--model provider:model --config model_reasoning_effort="high" -$/,
   );
 
   target.context.config.models.hunter = 'pi:provider:model:medium';
   await hunt(target.context, 1);
-  expect((await readFile(calls, 'utf8')).trim().split('\n').at(-1)!).toMatch(
-    /^pi .*--model provider:model --thinking medium$/,
-  );
+  expect((await clis.invoked()).at(-1)!).toMatch(/^pi .*--model provider:model --thinking medium$/);
 
   target.context.config.models.hunter = 'pi:provider:model:ultra';
   await expect(hunt(target.context, 1)).rejects.toThrow(
     /thinking level ultra .* not supported by pi/,
+  );
+});
+
+async function fakeClis(): Promise<{
+  bin: string;
+  env: Record<string, string>;
+  invoked: () => Promise<string[]>;
+}> {
+  const bin = await tempDir();
+  const calls = join(bin, 'calls');
+  for (const cli of ['pi', 'claude', 'codex']) {
+    await writeFile(join(bin, cli), `#!/bin/sh\nprintf '${cli} %s\\n' "$*" >> "$CALLS"\n`, {
+      mode: 0o755,
+    });
+  }
+  return {
+    bin,
+    env: { PATH: `${bin}:${process.env.PATH}`, CALLS: calls },
+    invoked: async () => (await readFile(calls, 'utf8')).trim().split('\n'),
+  };
+}
+
+const LAUNCHED = {
+  claude: /^claude (?!.*--effort).*--model opus( (?!.*--model).*)?$/,
+  codex: /^codex (?!.*model_reasoning_effort).*--model gpt-5 -$/,
+  pi: /^pi (?!.*--thinking).*--model claude-opus-5-5$/,
+};
+
+for (const [fallback, setting, launched] of [
+  ['codex', 'claude:opus', LAUNCHED.claude],
+  ['claude', 'codex:gpt-5', LAUNCHED.codex],
+  ['claude', 'pi:claude-opus-5-5', LAUNCHED.pi],
+] as const) {
+  test(`a user whose cli is ${fallback} and who sets ${setting} sees the named CLI run with that model and no thinking level`, async (t) => {
+    const target = await harness(t, {});
+    const clis = await fakeClis();
+
+    await runAgent(target.context.recorder, {
+      name: 'coder',
+      cwd: clis.bin,
+      prompt: 'hi',
+      cli: fallback,
+      model: setting,
+      runtime: { env: clis.env },
+    });
+
+    expect(await clis.invoked()).toStrictEqual([expect.stringMatching(launched)]);
+  });
+}
+
+for (const [fallback, setting] of [
+  ['claude', 'claude:'],
+  ['pi', 'claude:'],
+  ['claude', 'codex:'],
+  ['claude', 'pi:'],
+] as const) {
+  test(`a user whose cli is ${fallback} and who sets ${setting} sees an error naming the missing model and no CLI run`, async (t) => {
+    const target = await harness(t, {});
+    const clis = await fakeClis();
+
+    await expect(
+      runAgent(target.context.recorder, {
+        name: 'coder',
+        cwd: clis.bin,
+        prompt: 'hi',
+        cli: fallback,
+        model: setting,
+        runtime: { env: clis.env },
+      }),
+    ).rejects.toThrow(`The setting ${setting} names no model.`);
+    await expect(clis.invoked()).rejects.toThrow('ENOENT');
+  });
+}
+
+test('a user who sets two-part settings in models.default and a reviewer list sees each named CLI run over the start --cli choice', async (t) => {
+  const target = await harness(t, {
+    config: {
+      models: {
+        default: 'claude:opus',
+        reviewer: ['codex:gpt-5', 'pi:claude-opus-5-5'] as unknown as string,
+      },
+    },
+  });
+  target.context.claimCli = () => 'codex';
+  const clis = await fakeClis();
+  const fakeAgent = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    await runAgent(recorder, { ...request, cwd: clis.bin, runtime: { env: clis.env } });
+    return fakeAgent(recorder, request);
+  };
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const invoked = await clis.invoked();
+  expect(invoked.toSorted()).toStrictEqual(
+    [LAUNCHED.claude, LAUNCHED.claude, LAUNCHED.codex, LAUNCHED.pi].map((launched) =>
+      expect.stringMatching(launched),
+    ),
   );
 });
 

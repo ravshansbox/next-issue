@@ -451,11 +451,12 @@ function selectModel(
   }
   const firstColon = setting.indexOf(':');
   const prefix =
-    firstColon < setting.lastIndexOf(':')
-      ? CLIS.find((cli) => cli === setting.slice(0, firstColon))
-      : undefined;
+    firstColon === -1 ? undefined : CLIS.find((cli) => cli === setting.slice(0, firstColon));
   const cli = prefix ?? fallback;
   const model = prefix === undefined ? setting : setting.slice(firstColon + 1);
+  if (prefix !== undefined && model === '') {
+    throw new AgentSetupError(`The setting ${setting} names no model.`);
+  }
   return {
     cli,
     ...splitModel(

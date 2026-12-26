@@ -26,6 +26,7 @@ async function claudeArgumentsFor(t: TestContext, cli: Cli, model: string): Prom
     `#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' "$@" > arguments\nprintf '%s\\n' '${reply}'\n`,
     { mode: 0o755 },
   );
+  await writeFile(join(folder, 'pi'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   await runAgent(await Recorder.create(folder), {
     name: 'coder',
     cwd: folder,
@@ -65,11 +66,17 @@ for (const model of BEDROCK_MODELS) {
   });
 }
 
-for (const model of [
-  'claude:us.anthropic.claude-sonnet-4-6',
-  'amazon-bedrock/us.anthropic.claude-sonnet-4-6',
-]) {
-  test(`a user whose cli is claude and who sets ${model} sees an error naming it`, async (t) => {
-    await expect(claudeArgumentsFor(t, 'claude', model)).rejects.toThrow(model);
+for (const cli of ['claude', 'pi'] as const) {
+  test(`a user whose cli is ${cli} and who sets claude:us.anthropic.claude-sonnet-4-6 sees claude run with that model and no effort`, async (t) => {
+    const sent = await claudeArgumentsFor(t, cli, 'claude:us.anthropic.claude-sonnet-4-6');
+
+    expect(valueOf(sent, '--model')).toBe('us.anthropic.claude-sonnet-4-6');
+    expect(sent).not.toContain('--effort');
   });
 }
+
+test('a user whose cli is claude and who sets amazon-bedrock/us.anthropic.claude-sonnet-4-6 sees an error naming it', async (t) => {
+  const model = 'amazon-bedrock/us.anthropic.claude-sonnet-4-6';
+
+  await expect(claudeArgumentsFor(t, 'claude', model)).rejects.toThrow(model);
+});
