@@ -80,24 +80,33 @@ test('a user who only takes the needs-human label off a QA test timeout hand-ove
   expect(report.outcome).toBe('done');
 });
 
-test('a user who takes the needs-human label off after the QA agent changed nothing for an answer sees the saved tests run again and the change land with no further QA call', async (t) => {
-  const handed = await handedOver(t, {
-    config: { commands: COMMANDS },
-    checkCodes: ['timeout'],
-  });
-  const unchanged = await retry(t, handed.first, {
-    answer: 'The machine was slow, try again.',
-    config: { commands: COMMANDS },
-    commits: [false],
-  });
-  expect((await unchanged.run()).reason).toBe('no QA commit');
+const STILL_UNFIXED: Array<[string, { code: number; timedOut: boolean }]> = [
+  ['QA tests pass', { code: 0, timedOut: false }],
+  ['QA test timeout', { code: 143, timedOut: true }],
+];
 
-  const resumed = await retry(t, unchanged, { config: { commands: COMMANDS } });
-  const report = await resumed.run();
+for (const [reason, result] of STILL_UNFIXED) {
+  test(`a user whose answer makes the QA agent change nothing sees a ${reason} hand-over and, after taking the needs-human label off, the change land with no further QA call`, async (t) => {
+    const handed = await handedOver(t, {
+      config: { commands: COMMANDS },
+      checkCodes: ['timeout'],
+    });
+    const unchanged = await retry(t, handed.first, {
+      answer: 'The machine was slow, try again.',
+      config: { commands: COMMANDS },
+      commits: [false],
+    });
+    unchanged.context.ports.runCheck = async () => ({ ...result, output: '' });
+    expect((await unchanged.run()).reason).toBe(reason);
+    expect(roles(unchanged)).toStrictEqual(['qa']);
 
-  expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
-  expect(report.outcome).toBe('done');
-});
+    const resumed = await retry(t, unchanged, { config: { commands: COMMANDS } });
+    const report = await resumed.run();
+
+    expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
+    expect(report.outcome).toBe('done');
+  });
+}
 
 test('a user with no commands.testChanged who answers a QA tests pass hand-over sees the QA agent get the answer and the change land', async (t) => {
   const handed = await handedOver(t, { checkCodes: [0] });

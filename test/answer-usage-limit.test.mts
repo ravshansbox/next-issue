@@ -126,6 +126,30 @@ test('a user whose answered retry is stopped after the QA agent committed its te
   expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
 });
 
+test('a user whose answered retry is stopped after the QA agent changed nothing sees the resumed run land the change with no second QA call', async (t) => {
+  const { first } = await handedOverAfterQa(t);
+  const stopped = await retried(t, first, { qaText: QA_COMMIT, commits: [false] });
+  stopped.context.ports.runCheck = async () => {
+    stopped.stopNow();
+    return { code: 143, output: '', timedOut: false };
+  };
+  await stopped.run();
+  expect(roles(stopped)).toStrictEqual(['qa']);
+
+  const resumed = await retried(t, stopped, {
+    issue: { ...ISSUE, labels: ['status:in-progress'] },
+    thread: [
+      { author: 'maintainer', body: first.comments.at(-1)! },
+      { author: 'maintainer', body: ANSWER },
+    ],
+  });
+  redUntilImplemented(resumed);
+  const report = await resumed.run();
+
+  expect([report.outcome, report.reason]).toStrictEqual(['done', undefined]);
+  expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
+});
+
 test('a user who takes the needs-human label off a new hand-over without a comment sees the earlier answer not reused by the QA agent', async (t) => {
   const { first } = await handedOverAfterQa(t);
   const failed = await retried(t, first, { agentFailures: [new Error('the QA agent broke')] });

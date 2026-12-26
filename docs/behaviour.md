@@ -199,7 +199,7 @@ Uncommitted changes in the kept worktree, yours included, carry on with the issu
 
 > **Warning:** when a commit of the issue is, or may be, on the base branch, a retry deletes the uncommitted changes in the kept worktree. Copy them elsewhere first.
 
-A comment that answers a hand-over made before the harness saw the QA tests fail, such as when they passed or timed out, runs the QA agent again with that answer. Taking the label off without a comment only runs the tests again.
+A comment that answers a hand-over made before the harness saw the QA tests fail, such as when they passed or timed out, runs the QA agent again with that answer. When that agent changes nothing and the saved tests are already committed, the harness runs them again. Taking the label off without a comment only runs the tests again.
 
 To give an issue up, add `status:blocked` or close it.
 

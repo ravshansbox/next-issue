@@ -56,6 +56,11 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
     commit: (cwd, message, format) => ports.commitAll(cwd, message, { format, hooks: false }),
     note: { agent: 'QA', outcome: 'committed', reply: result.text },
   });
+  if (!committed && state.qaReply !== undefined) {
+    state.qaAnswered = true;
+    await writeState(repo, state);
+    return requireRed(job);
+  }
   if (!committed) {
     return escalateAndFinish(
       job,
