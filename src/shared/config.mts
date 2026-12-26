@@ -664,7 +664,8 @@ function changedValue(
     return null;
   }
   if (change.kind === 'default') {
-    if (found.fallback === undefined) {
+    const optional = OPTIONAL_COMMAND_NAMES.some((name) => key === `commands.${name}`);
+    if (found.fallback === undefined && !optional) {
       throw new Error(`\`${key}\` has no default`);
     }
     return undefined;

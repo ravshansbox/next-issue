@@ -8,6 +8,7 @@ import {
   loadConfig,
   managedLabels,
   setConfigValue,
+  testCommand,
   writeDefaultConfig,
 } from '../src/shared/config.mts';
 import { COMMANDS } from './helpers.mts';
@@ -535,7 +536,26 @@ test('a user who sets a model role with --null writes null, and a key that does 
   }
 });
 
-test('a user who sets a key with --default removes it from the file, and a command gets an error that it has none', async () => {
+test('a user who sets commands.testChanged with --default removes it from the file, so the test command runs instead', async () => {
+  const dir = await root(
+    JSON.stringify({ commands: { ...COMMANDS, testChanged: 'vitest --changed' } }),
+  );
+  await setConfigValue(dir, 'commands.testChanged', { kind: 'default' });
+  expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS });
+  expect(testCommand((await loadConfig(dir)).commands)).toBe(COMMANDS.test);
+});
+
+test('a user who sets a required command with --default gets an error that it has none and the file unchanged', async () => {
+  for (const name of Object.keys(COMMANDS)) {
+    await refusedSet(
+      `commands.${name}`,
+      { kind: 'default' },
+      new RegExp(`\`commands\\.${name}\` has no default`),
+    );
+  }
+});
+
+test('a user who sets a key with --default removes it from the file', async () => {
   const dir = await setRoot();
   for (const key of [
     'concurrency',
@@ -549,7 +569,6 @@ test('a user who sets a key with --default removes it from the file, and a comma
   for (const key of ['concurrency', 'models.fixer', 'labels.done', 'ignoredChecks']) {
     expect(await fileOf(dir)).not.toHaveProperty(key);
   }
-  await refusedSet('commands.test', { kind: 'default' }, /`commands\.test` has no default/);
 });
 
 test('a user who appends to ignoredChecks adds the value, and appending it again gets an error and the file unchanged', async () => {

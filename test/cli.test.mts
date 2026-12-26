@@ -497,6 +497,18 @@ test('a user who runs set for a command while other required commands are missin
   });
 });
 
+test('a user who runs set commands.testChanged --default sees only that key removed from the file and exit code 0, and get says it is not set', async () => {
+  const root = await repository();
+  await configCommand(root, ['set', 'commands.testChanged', 'vitest --changed']);
+  const { stdout } = await configCommand(root, ['set', 'commands.testChanged', '--default']);
+  expect(stdout).toBe('');
+  expect(await configText(root)).toStrictEqual({ commands: COMMANDS });
+  await expect(configCommand(root, ['get', 'commands.testChanged'])).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining('`commands.testChanged` is not set'),
+  });
+});
+
 test('a user who runs get or set without .next-issue/config.json sees an error that says to run init and exit code 1', async () => {
   const root = await repository();
   await rm(join(root, '.next-issue/config.json'));
