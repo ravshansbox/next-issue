@@ -90,6 +90,13 @@ For each setting, the first of these wins:
 
 `models` is merged role by role: a role set in the repository replaces only that role, and `null` there hides the global setting of that role. `get` prints the merged values and copies nothing into the repository config.
 
+`get` and `set` take `-g`, or `--global`, to work on the global file only, also outside a repository:
+
+- `set -g <key> …` creates the file if it is missing and keeps its other settings. It refuses the repository-only keys. It writes through a link to the file, and refuses a link whose target is missing. `set -g <key> --default` removes the global value, so a repository without its own uses the built-in one.
+- `get -g` prints only what the file holds, and `{}` when there is no file. `get -g <key>` fails when the file does not hold the key.
+
+In a repository, `get --show-origin` prints one line for each effective setting and model role, as `<source>`, a tab and `<key>=<value>`. The source is `repository`, `global` or `built-in`. With a key, it prints only that setting, or the settings of that group. It does not go with `--global`.
+
 A repository config that holds a key keeps that value, even when it equals the default. A config that an earlier `init` wrote holds every default, with `null` for each model role, so it inherits nothing until you remove the keys, such as with `npx -y next-issue@latest set cli --default`. `--default` removes the key from the repository config, so the global or built-in value applies. The required commands have no default.
 
 A global file that is not valid JSON, or holds an unknown field, a repository-only field or a wrong value, stops `start` with an error that names the file. During a run, the worker rereads it together with the repository config, under the same rules.

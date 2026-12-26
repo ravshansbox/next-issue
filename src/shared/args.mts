@@ -40,6 +40,8 @@ export type Args = {
   severity?: HuntSeverity;
   key?: string;
   change?: ConfigChange;
+  global?: boolean;
+  showOrigin?: boolean;
 };
 
 type Switch = 'help' | 'version';
@@ -76,6 +78,8 @@ const COMMANDS: Command[] = [
   'daemon',
 ];
 
+const GLOBAL_FLAGS = ['-g', '--global'];
+
 const CHANGE_FLAGS = new Map<string, 'null' | 'default'>([
   ['--null', 'null'],
   ['--default', 'default'],
@@ -110,8 +114,11 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   create-issue      create one issue or a split from a JSON plan on standard input, set status and label, then start a run
   hand-over         list, read and answer hand-overs from JSON on standard input
   get [key]         print the value of a config key, such as labels.ready, or the whole config with the global preferences and defaults filled in
+    -g, --global    print only what ~/.config/next-issue/config.json holds; works outside a repository
+    --show-origin   print each effective setting with its source: repository, global or built-in; does not go with --global
   set <key> <value>|--null|--default|--append <value>|--remove <value>
                     change one key of ${CONFIG_FILE}: a value, null (models.* only), --default to remove it, or add or remove a value of a list
+    -g, --global    change ~/.config/next-issue/config.json instead, creating it if missing; works outside a repository and refuses repository-only keys
 
   --help            show this text
   --version         show the next-issue version
@@ -141,6 +148,9 @@ export function parseArgs(argv: string[]): Args {
   }
   if (args.command !== undefined && args.command !== 'set' && changeFlag !== undefined) {
     throw new Error(`\`${args.command}\` does not take \`${changeFlag}\`: it belongs to \`set\``);
+  }
+  if (args.global === true && args.showOrigin === true) {
+    throw new Error('`--show-origin` does not go with `--global`');
   }
   if (args.command === 'set') {
     if (args.key === undefined) {
@@ -207,26 +217,35 @@ function readArgs(passed: string[]): {
   let runFlag: string | undefined;
   let changeFlag: string | undefined;
   const changes: ConfigChange[] = [];
+  let position = 0;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
     if ((index !== 0 || arg.startsWith('-')) && arg !== '--help' && arg !== '--version') {
       flag ??= arg;
     }
-    if (index === 0 && !arg.startsWith('-')) {
+    if ((args.command === 'get' || args.command === 'set') && GLOBAL_FLAGS.includes(arg)) {
+      args.global = true;
+      continue;
+    }
+    if (args.command === 'get' && arg === '--show-origin') {
+      args.showOrigin = true;
+      continue;
+    }
+    if (position === 0 && !arg.startsWith('-')) {
       args.command = command(arg);
     } else if (
-      index === 1 &&
+      position === 1 &&
       (args.command === 'watch' || args.command === 'hunt') &&
       !arg.startsWith('-')
     ) {
       args.on = onOffValue(args.command, arg);
     } else if (
-      index === 1 &&
+      position === 1 &&
       (args.command === 'get' || args.command === 'set') &&
       !arg.startsWith('-')
     ) {
       args.key = arg;
-    } else if (index === 2 && args.command === 'set' && !arg.startsWith('--')) {
+    } else if (position === 2 && args.command === 'set' && !arg.startsWith('--')) {
       changes.push({ kind: 'value', value: arg });
     } else if (CHANGE_FLAGS.has(arg)) {
       changeFlag ??= arg;
@@ -260,6 +279,7 @@ function readArgs(passed: string[]): {
     } else {
       throw new Error(`Unknown argument: \`${arg}\``);
     }
+    position += 1;
   }
   if (given.hunt === true && given.watch === false) {
     throw new Error('hunting needs watching: `--hunt on` does not go with `--watch off`');

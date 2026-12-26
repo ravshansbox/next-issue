@@ -3,11 +3,13 @@ import { parseArgs, USAGE } from './shared/args.mts';
 import {
   COMMAND_NAMES,
   configValueText,
+  globalValueText,
   loadConfig,
   moveOldConfig,
   rejectOldConfig,
   setCommands,
   setConfigValue,
+  setGlobalConfigValue,
   writeDefaultConfig,
 } from './shared/config.mts';
 import { OLD_CONFIG_FILE } from './shared/config-fields.mts';
@@ -60,6 +62,14 @@ async function main(): Promise<number> {
   if (args.command === 'daemon') {
     return daemon();
   }
+  if (args.global === true) {
+    if (args.command === 'set') {
+      await setGlobalConfigValue(args.key!, args.change!);
+    } else {
+      await write(process.stdout, await globalValueText(args.key));
+    }
+    return 0;
+  }
   const root = await repoRoot(process.cwd());
   if (args.command === 'init') {
     return init(root);
@@ -94,7 +104,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (args.command === 'get') {
-    await write(process.stdout, await configValueText(root, args.key));
+    await write(process.stdout, await configValueText(root, args.key, args));
     return 0;
   }
   if (args.command === 'set') {

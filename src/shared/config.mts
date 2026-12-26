@@ -1,4 +1,4 @@
-import { mkdir, rename } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -12,7 +12,14 @@ import {
 } from './config-fields.mts';
 import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
-import { prettyJson, readTextIfPresent, replaceJson, sortKeys, writeJson } from './files.mts';
+import {
+  prettyJson,
+  readTextIfPresent,
+  replaceJson,
+  sortKeys,
+  unlessMissing,
+  writeJson,
+} from './files.mts';
 import { allOf, oneOf } from './text.mts';
 
 export const CHECKS = ['typecheck', 'lint', 'test'] as const;
@@ -194,8 +201,12 @@ function readJson(raw: string): Record<string, unknown> {
   );
 }
 
-async function readGlobalConfig(): Promise<Record<string, unknown>> {
-  const path = join(homedir(), '.config/next-issue/config.json');
+function globalConfigFile(): string {
+  return join(homedir(), '.config/next-issue/config.json');
+}
+
+async function readGlobalFile(): Promise<Record<string, unknown>> {
+  const path = globalConfigFile();
   let raw: string | undefined;
   try {
     raw = await readTextIfPresent(path);
@@ -205,17 +216,30 @@ async function readGlobalConfig(): Promise<Record<string, unknown>> {
   if (raw === undefined) {
     return {};
   }
+  return inGlobalFile(() => readJson(raw));
+}
+
+function inGlobalFile<T>(read: () => T): T {
   try {
-    const file = readJson(raw);
+    return read();
+  } catch (error) {
+    throw new Error(message(error).replace(CONFIG_FILE, globalConfigFile()));
+  }
+}
+
+function checkGlobal(file: Record<string, unknown>): Record<string, unknown> {
+  return inGlobalFile(() => {
     const field = REPOSITORY_FIELDS.find((name) => Object.hasOwn(file, name));
     if (field !== undefined) {
       throw new Error(`${CONFIG_FILE}: ${field} can be set only in a repository.`);
     }
     parseConfig(file, { allowMissingCommands: true });
     return file;
-  } catch (error) {
-    throw new Error(message(error).replace(CONFIG_FILE, path));
-  }
+  });
+}
+
+async function readGlobalConfig(): Promise<Record<string, unknown>> {
+  return checkGlobal(await readGlobalFile());
 }
 
 function inherited(
@@ -504,17 +528,66 @@ function filledConfig(
   };
 }
 
-export async function configValueText(root: string, key?: string): Promise<string> {
+export async function configValueText(
+  root: string,
+  key?: string,
+  options: { showOrigin?: boolean } = {},
+): Promise<string> {
   const path = key === undefined ? [] : configKey(key).path;
   const file = await readConfigFile(root);
-  const value = path.reduce<unknown>(
-    (group, name) => (group as Record<string, unknown>)[name],
-    filledConfig(await readGlobalConfig(), file),
-  );
+  const global = await readGlobalConfig();
+  const filled = filledConfig(global, file);
+  const value = valueAt(filled, path);
   if (path.length > 0 && value === undefined) {
     throw new Error(`\`${key}\` is not set and has no default`);
   }
+  return options.showOrigin === true ? originText(filled, file, global, key) : valueText(value);
+}
+
+export async function globalValueText(key?: string): Promise<string> {
+  const path = key === undefined ? [] : configKey(key).path;
+  const value = valueAt(await readGlobalConfig(), path);
+  if (value === undefined) {
+    throw new Error(`\`${key}\` is not set in ${globalConfigFile()}`);
+  }
+  return valueText(value);
+}
+
+function valueAt(config: Record<string, unknown>, path: string[]): ConfigValue | undefined {
+  return path.reduce<ConfigValue | undefined>(
+    (group, name) => (group as Record<string, ConfigValue> | undefined)?.[name],
+    config,
+  );
+}
+
+function valueText(value: unknown): string {
   return typeof value === 'string' ? `${value}\n` : prettyJson(sortKeys(value));
+}
+
+function originText(
+  filled: Record<string, unknown>,
+  file: Record<string, unknown>,
+  global: Record<string, unknown>,
+  key?: string,
+): string {
+  return Object.entries(sortKeys(filled) as Record<string, unknown>)
+    .flatMap(([field, value]) =>
+      Object.hasOwn(GROUPS, field)
+        ? Object.entries(value as object).map(([name, entry]) => [`${field}.${name}`, entry])
+        : [[field, value]],
+    )
+    .filter(([name]) => key === undefined || name === key || name.startsWith(`${key}.`))
+    .map(([name, value]) => {
+      const path = (name as string).split('.');
+      const origin =
+        valueAt(file, path) !== undefined
+          ? 'repository'
+          : valueAt(global, path) !== undefined
+            ? 'global'
+            : 'built-in';
+      return `${origin}\t${name}=${typeof value === 'string' ? value : JSON.stringify(value)}\n`;
+    })
+    .join('');
 }
 
 export async function setConfigValue(
@@ -523,7 +596,36 @@ export async function setConfigValue(
   change: ConfigChange,
 ): Promise<void> {
   const found = configKey(key);
-  const file = await readConfigFile(root);
+  const changed = changedFile(await readConfigFile(root), key, found, change);
+  parseConfig(changed, { allowMissingCommands: true });
+  await replaceJson(configFile(root), changed);
+}
+
+export async function setGlobalConfigValue(key: string, change: ConfigChange): Promise<void> {
+  const found = configKey(key);
+  if (REPOSITORY_FIELDS.includes(found.path[0]!)) {
+    throw new Error(`\`${key}\` can be set only in a repository`);
+  }
+  const changed = checkGlobal(changedFile(await readGlobalFile(), key, found, change));
+  const path = globalConfigFile();
+  await mkdir(dirname(path), { recursive: true });
+  await replaceJson(await writablePath(path), changed);
+}
+
+async function writablePath(path: string): Promise<string> {
+  const target = await unlessMissing(() => realpath(path));
+  if (target === undefined && (await unlessMissing(() => lstat(path))) !== undefined) {
+    throw new Error(`\`${path}\` links to a missing file: create the file or remove the link`);
+  }
+  return target ?? path;
+}
+
+function changedFile(
+  file: Record<string, unknown>,
+  key: string,
+  found: ConfigKey,
+  change: ConfigChange,
+): Record<string, unknown> {
   const [field, name] = found.path as [string, string?];
   const group =
     name === undefined ? file : { ...(file[field] as Record<string, unknown> | undefined) };
@@ -538,8 +640,7 @@ export async function setConfigValue(
   if (name !== undefined && Object.keys(group).length === 0) {
     delete changed[field];
   }
-  parseConfig(changed, { allowMissingCommands: true });
-  await replaceJson(configFile(root), changed);
+  return changed;
 }
 
 function changedValue(
