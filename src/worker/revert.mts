@@ -5,7 +5,7 @@ import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
 import { updateLocalBase } from './local-base.mts';
 import { type IssueState, writeState } from '../shared/state.mts';
-import { HALT_NOTE, releaseSettled } from './unsettled.mts';
+import { UNSETTLED_NOTE, releaseSettled } from './unsettled.mts';
 
 export async function revertFailedFix(job: Run): Promise<string> {
   if (!job.repairing || job.state.pushing !== undefined || (job.state.landed ?? []).length === 0) {
@@ -40,7 +40,7 @@ export async function revertOrReport(job: Run): Promise<string> {
     if (state.reverting !== undefined) {
       state.halted = true;
       await writeState(context.repo, state);
-      return ` The revert of the change on ${context.base} failed: ${sentence(message(error))} The revert may be on \`${context.base}\`, and its checks were not awaited. ${HALT_NOTE}`;
+      return ` The revert of the change on ${context.base} failed: ${sentence(message(error))} The revert may be on \`${context.base}\`, and its checks were not awaited. ${UNSETTLED_NOTE}`;
     }
     return ` The revert of the change on ${job.context.base} failed: ${sentence(message(error))} The landed commits stay on ${job.context.base}.`;
   }
@@ -116,7 +116,7 @@ export async function revert(job: Run): Promise<string> {
   if (updated === 'fetch-failed') {
     state.halted = true;
     await writeState(repo, state);
-    return ` The harness reverted the change on ${base}. The revert may be on \`${base}\`, and its checks were not awaited. ${HALT_NOTE}`;
+    return ` The harness reverted the change on ${base}. The revert may be on \`${base}\`, and its checks were not awaited. ${UNSETTLED_NOTE}`;
   }
   state.reverting = undefined;
   state.reverted = undefined;

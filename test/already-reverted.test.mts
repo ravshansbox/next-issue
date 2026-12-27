@@ -54,7 +54,7 @@ test('a user whose landed change is already reverted on the base and whose branc
     /The change is already reverted on main, but putting it back on branch 7 failed: the merge of the change back onto the branch conflicts in a\.txt\. The unlanded work stays on branch 7 for a person to recover\./,
   );
   expect(comment).not.toMatch(/landed commits stay on main/);
-  expect(comment).not.toMatch(/The run halts/);
+  expect(comment).not.toMatch(/no run lands another change/);
   const saved = await target.state();
   expect(saved?.halted).toBe(undefined);
   expect(saved?.reverting).toBe(undefined);

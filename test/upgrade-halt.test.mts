@@ -124,16 +124,23 @@ async function newRunClaims(t: TestContext, repo: Awaited<ReturnType<typeof upgr
   expect(repo.target.machines.length).toBeGreaterThan(claimed);
 }
 
-test('a person whose run has an upgrade pending when the base checks fail for an unrelated reason sees the run end with no successor, and a later start runs again', async (t) => {
+test('a person whose run has an upgrade pending when the base checks fail for an unrelated reason sees the successor resume the run', async (t) => {
   const repo = await upgradingRepo(t, {
     baseChecks: ['fail'],
     fixerText: 'unrelated: the spec fails on main too',
   });
   const checks = holdChecks(repo.target);
   await upgradeDuring(t, repo, checks.reached, checks.release);
-  expect(repo.workerLog()).not.toMatch(/ worker\.hand-over /);
-  expect(existsSync(repo.socketPath)).toBe(false);
-  await newRunClaims(t, repo);
+  expect(repo.workerLog()).toMatch(/ worker\.hand-over /);
+  const client = await connect(t, repo.socketPath);
+  expect(await client.next((value) => value.type === 'hello')).toStrictEqual({
+    type: 'hello',
+    version: '2.1.0',
+  });
+  const resumed = runOf(repo.root, await client.next((value) => value.type === 'runs'));
+  expect(resumed?.status).toBe('running');
+  client.send({ type: 'stop', root: repo.root });
+  await client.next((value) => runOf(repo.root, value)?.status === 'stopped');
 });
 
 for (const [handOver, failingComments] of [

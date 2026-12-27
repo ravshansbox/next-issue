@@ -699,7 +699,7 @@ test('a user with a one-minute check timeout and the default grace time whose la
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks timeout');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
   expect(target.labels.every((entry) => entry.label !== 'status:done')).toBeTruthy();
   expect(time.time).toBe(60_000);
@@ -747,7 +747,7 @@ test('a user whose read of the checks on main hits a rate limit past the check t
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks timeout');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(time.time).toBe(120_000);
   expect(target.comments.at(-1)!).toMatch(
     /GitHub refused to read the checks on main with a rate limit/,
@@ -759,7 +759,7 @@ test('a user whose read of the checks on main fails three times in a row with an
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('checks error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(time.time).toBe(120_000);
 });
 
@@ -907,7 +907,7 @@ test(
     const report = await target.run();
     expect(report.outcome).toBe('needs-human');
     expect(report.reason).toBe('checks error');
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(target.reverts).toStrictEqual([]);
     expect(target.comments.at(-1)!).toMatch(/Bad credentials/);
     expect(target.comments.at(-1)!).toMatch(
@@ -1552,7 +1552,7 @@ for (const [runConclusion, reason, comment] of [
     const report = await target.run();
     expect(report.outcome).toBe('needs-human');
     expect(report.reason).toBe(reason);
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(target.comments.at(-1)!).toMatch(comment);
     expect(target.reverts).toStrictEqual([]);
   });
@@ -1581,7 +1581,7 @@ test('a user whose ignored build job fails so GitHub skips the kept test job tha
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks cut short');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nA job in `ignoredChecks` failed on main and GitHub cancelled or skipped another job of its workflow run/,
   );
@@ -1612,7 +1612,7 @@ test('a user whose cancelled workflow run skips the kept test job next to an ign
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks cancelled');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main were cancelled before they finished/,
   );
@@ -1647,7 +1647,7 @@ test('a maintainer who cancels a workflow with a failed job and an ignored job g
   expect(target.reverts).toStrictEqual([]);
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks cancelled');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
 });
 
@@ -1667,7 +1667,7 @@ test('a maintainer who cancels one workflow while another fails its rerun gets a
   expect(target.reverts).toStrictEqual([]);
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks cancelled');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
 });
 
@@ -1831,7 +1831,7 @@ test('the worker still passes the checks when a push workflow run and an externa
   ).toBe('pass');
 });
 
-test('a user whose landed commit has a completed stale check run from another CI service gets the issue handed over, kept open and halted without a fixer or revert', async (t) => {
+test('a user whose landed commit has a completed stale check run from another CI service gets the issue handed over, kept open and the base left unsettled without a fixer or revert', async (t) => {
   const target = await harness(t, {
     config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },
   });
@@ -1853,14 +1853,14 @@ test('a user whose landed commit has a completed stale check run from another CI
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks inconclusive');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
   expect(target.reverts).toStrictEqual([]);
   expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
   expect(target.labels.every((entry) => entry.label !== 'status:done')).toBe(true);
 });
 
-test('a user whose landed commit has an unfamiliar push workflow conclusion gets the issue handed over, kept open and halted without a fixer or revert', async (t) => {
+test('a user whose landed commit has an unfamiliar push workflow conclusion gets the issue handed over, kept open and the base left unsettled without a fixer or revert', async (t) => {
   const target = await harness(t, {
     config: { checkGraceSeconds: 0, checkIntervalSeconds: 1, maxCiFixes: 0 },
   });
@@ -1876,7 +1876,7 @@ test('a user whose landed commit has an unfamiliar push workflow conclusion gets
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks inconclusive');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
   expect(target.reverts).toStrictEqual([]);
   expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
@@ -1908,7 +1908,7 @@ for (const conclusion of ['stale', 'mystery']) {
     const report = await target.run();
     expect(report.outcome).toBe('needs-human');
     expect(report.reason).toBe('main checks inconclusive');
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(target.closed).toStrictEqual([]);
     expect(target.reverts).toStrictEqual([]);
     expect(target.prompts.some((entry) => entry.role === 'fixer')).toBe(false);
@@ -2029,7 +2029,6 @@ test('a user whose kept test job is skipped as the first of two ignored jobs fai
   expect(report).toMatchObject({
     outcome: 'needs-human',
     reason: 'main checks cut short',
-    halt: true,
   });
   expect(target.closed).toStrictEqual([]);
 });

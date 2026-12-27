@@ -19,8 +19,10 @@ function holdsOnBase(state: IssueState): boolean {
   return heldOnBase(state, '') !== '';
 }
 
-export const HALT_NOTE =
-  'The run halts, and no run lands another change until this issue resumes (after an answer or once the label is off) and checks the base, or a person with write access gives it up with the skip label.';
+export const BASE_UNCHECKED = 'base unchecked';
+
+export const UNSETTLED_NOTE =
+  'The base branch is unsettled, so no run lands another change until this issue resumes (after an answer or once the label is off) and checks the base, or a person with write access gives it up with the skip label.';
 
 export function blocksLanding(state: IssueState, base: string): boolean {
   return state.halted === true && state.closing !== true && heldOnBase(state, base) !== '';
@@ -33,7 +35,7 @@ export function releaseSettled(state: IssueState): void {
 }
 
 export function unsettledNote(held: string, step: string): string {
-  return ` ${step} before it checked the base: ${held}, and its checks were not awaited. ${HALT_NOTE}`;
+  return ` ${step} before it checked the base: ${held}, and its checks were not awaited. ${UNSETTLED_NOTE}`;
 }
 
 export class UnsettledBase extends Error {

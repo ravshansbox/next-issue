@@ -42,7 +42,7 @@ test('a user whose issue branch conflicts with the reapply of a revert gets the 
   );
   expect(comment).toMatch(/The unlanded work stays on branch 7 for a person to recover\./);
   expect(comment).not.toMatch(/revert may be on/);
-  expect(comment).not.toMatch(/The run halts/);
+  expect(comment).not.toMatch(/no run lands another change/);
   const saved = await first.state();
   expect(saved?.halted).toBe(undefined);
   expect(saved?.reverting).toBe(undefined);

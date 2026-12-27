@@ -215,7 +215,6 @@ async function startRun(
     huntSeverity,
     base,
     stopAfterRound: controls.interrupts.afterRound,
-    halted: false,
     availableAgentCalls: 0,
     recorder,
     ports: PORTS,

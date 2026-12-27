@@ -431,12 +431,12 @@ test('a user whose stale network-error hand-over is resumed and whose landed che
   };
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
   expect(handOvers.length).toBe(1);
   expect(handOvers[0]!).toContain(stale);
   expect(handOvers[0]!).toMatch(
-    /The read of the checks on main failed: gh: HTTP 502\. The landed commit is on `main`, and its checks were not awaited\. The run halts/s,
+    /The read of the checks on main failed: gh: HTTP 502\. The landed commit is on `main`, and its checks were not awaited\..*no run lands another change/s,
   );
 });
 

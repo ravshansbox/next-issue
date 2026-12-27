@@ -1,13 +1,14 @@
 import type { Issue } from '../shared/github.mts';
 import { type Slot, Slots } from './slots.mts';
+import { BASE_UNCHECKED } from './unsettled.mts';
 import type { IssueReport } from '../shared/summary.mts';
 
 export type IssueResult = IssueReport & { silent?: true };
 
+type Batch = { issues: Issue[]; hitLimit: boolean; unsettled?: number[] };
+
 export type Loop = {
-  issues: (
-    running?: ReadonlySet<number>,
-  ) => Promise<Issue[] | { issues: Issue[]; hitLimit: boolean }>;
+  issues: (running?: ReadonlySet<number>) => Promise<Issue[] | Batch>;
   process: (issue: Issue, slot?: Slot) => Promise<IssueResult>;
   stop: () => boolean;
   beforeClaim?: () => Promise<void>;
@@ -24,7 +25,12 @@ export type LoopResult = {
 
 type Settled = { issue: number; slot: Slot; report?: IssueResult; failure?: unknown };
 
-type Tried = { ended: Set<number>; labels: Map<number, string | undefined>; blocked: Set<number> };
+type Tried = {
+  ended: Set<number>;
+  labels: Map<number, string | undefined>;
+  blocked: Set<number>;
+  held: Set<number>;
+};
 
 export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<LoopResult> {
   const { concurrency = 1 } = loop;
@@ -41,7 +47,12 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
   let joined: AbortSignal | undefined;
   let woken: Promise<void> | undefined;
   const ended = new AbortController();
-  const tried: Tried = { ended: new Set(), labels: new Map(), blocked: new Set() };
+  const tried: Tried = {
+    ended: new Set(),
+    labels: new Map(),
+    blocked: new Set(),
+    held: new Set(),
+  };
   for (;;) {
     if (stopped && !loop.stop()) {
       stopped = false;
@@ -101,8 +112,11 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
     if (report.blocked === true) {
       tried.blocked.add(issue);
     }
+    if (report.reason === BASE_UNCHECKED) {
+      tried.held.add(issue);
+    }
     if (report.outcome === 'done') {
-      readmitBlocked(seen, tried);
+      readmit(seen, tried, tried.blocked);
     }
     if (report.halt === true || (claiming && loop.stop())) {
       stoppedAt ??= issue;
@@ -157,11 +171,16 @@ async function claimIssues(
     return { claiming: false, unclaimed: false };
   }
   const batch = await loop.issues(new Set(pool.running.keys()));
-  const { issues, hitLimit } = Array.isArray(batch) ? { issues: batch, hitLimit: false } : batch;
+  const { issues, hitLimit, unsettled }: Batch = Array.isArray(batch)
+    ? { issues: batch, hitLimit: false }
+    : batch;
   if (loop.stop()) {
     return { claiming: false, unclaimed: false };
   }
   readmitChanged(issues, seen, tried);
+  if (unsettled !== undefined) {
+    readmitSettled(seen, tried, unsettled);
+  }
   let started = false;
   for (const issue of issues.filter((candidate) => !seen.has(candidate.number))) {
     if (!pool.slots.open()) {
@@ -198,6 +217,7 @@ function readmitChanged(issues: Issue[], seen: Set<number>, tried: Tried): void 
     if (listed.has(number) && listed.get(number) !== labels) {
       tried.labels.delete(number);
       tried.blocked.delete(number);
+      tried.held.delete(number);
       seen.delete(number);
     }
   }
@@ -207,13 +227,26 @@ function readmitChanged(issues: Issue[], seen: Set<number>, tried: Tried): void 
   tried.ended.clear();
 }
 
-function readmitBlocked(seen: Set<number>, tried: Tried): void {
-  for (const number of tried.blocked) {
-    tried.ended.delete(number);
-    tried.labels.delete(number);
-    seen.delete(number);
+function readmit(seen: Set<number>, tried: Tried, waiting: Set<number>): void {
+  for (const number of waiting) {
+    forget(seen, tried, number);
   }
-  tried.blocked.clear();
+  waiting.clear();
+}
+
+function readmitSettled(seen: Set<number>, tried: Tried, unsettled: number[]): void {
+  for (const number of tried.held) {
+    if (unsettled.every((other) => other === number)) {
+      tried.held.delete(number);
+      forget(seen, tried, number);
+    }
+  }
+}
+
+function forget(seen: Set<number>, tried: Tried, number: number): void {
+  tried.ended.delete(number);
+  tried.labels.delete(number);
+  seen.delete(number);
 }
 
 function labelKey(issue: Issue): string {

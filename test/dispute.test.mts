@@ -145,7 +145,7 @@ test('a check fixer that changes HEAD gets a hand-over without a revert or anoth
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('agent changed HEAD');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.head()).toBe('3');
   expect(target.asides).toStrictEqual([]);
   expect(target.landed).toStrictEqual(['2']);

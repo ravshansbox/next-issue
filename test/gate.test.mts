@@ -68,7 +68,7 @@ for (const [checks, condition] of [
   ['pass', 'whose landed checks pass'],
   ['none', 'whose landed commit has no checks'],
 ] as const) {
-  test(`a user ${condition} while main no longer contains the landed commit gets the issue handed over, the run halted and status:done not set`, async (t) => {
+  test(`a user ${condition} while main no longer contains the landed commit gets the issue handed over, the base left unsettled and status:done not set`, async (t) => {
     const { target } = await landUnderBaseChange(t, rewriteBaseWithoutLanded, {
       baseChecks: [checks],
     });
@@ -76,8 +76,7 @@ for (const [checks, condition] of [
     const report = await target.run();
 
     expect(report.outcome).toBe('needs-human');
-    expect(report.halt).toBe(true);
-    expect(target.context.halted).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(target.closed).toStrictEqual([]);
     expect(target.labels.at(-1)?.label).toBe('status:needs-human');
     expect(target.labels.map(({ label }) => label)).not.toContain('status:done');
@@ -90,7 +89,7 @@ for (const [checks, condition] of [
   });
 }
 
-test('a user whose landed checks pass while the git ancestry command fails gets the issue handed over with the unverified-base comment and the run halted', async (t) => {
+test('a user whose landed checks pass while the git ancestry command fails gets the issue handed over with the unverified-base comment and the base left unsettled', async (t) => {
   const marker = join(await tempDir(), 'landed');
   await breakAncestryAfterMarker(t, marker, 'echo "fatal: bad object" >&2; exit 128');
   const { target } = await landUnderBaseChange(
@@ -105,8 +104,7 @@ test('a user whose landed checks pass while the git ancestry command fails gets 
 
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBeTruthy();
-  expect(report.halt).toBe(true);
-  expect(target.context.halted).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
   expect(target.labels.at(-1)?.label).toBe('status:needs-human');
   expect(target.labels.map(({ label }) => label)).not.toContain('status:done');

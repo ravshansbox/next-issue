@@ -203,7 +203,7 @@ for (const [situation, job] of [
   ],
 ] as const) {
   test(
-    `a user whose landed job ${situation} gets the issue handed over with main checks cancelled, the run halted and no fixer or revert`,
+    `a user whose landed job ${situation} gets the issue handed over with main checks cancelled, the base left unsettled and no fixer or revert`,
     { timeout: 60_000 },
     async (t) => {
       const cancelled = { jobId: 11, conclusion: 'cancelled', ...job } as const;
@@ -213,7 +213,7 @@ for (const [situation, job] of [
         'needs-human',
         'main checks cancelled',
       ]);
-      expect(report.halt).toBe(true);
+      expect(report.halt).toBe(undefined);
       expect(fixerPrompt(target)).toBeUndefined();
       expect(target.reverts).toStrictEqual([]);
       expect(target.closed).toStrictEqual([]);

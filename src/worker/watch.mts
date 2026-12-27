@@ -1,4 +1,5 @@
 import { type AccountError, passesWithTime } from './agents.mts';
+import { BASE_UNCHECKED } from './unsettled.mts';
 import type { Issue } from '../shared/github.mts';
 import type { IssueReport } from '../shared/summary.mts';
 import { type Switch, onOff } from './switch.mts';
@@ -217,7 +218,7 @@ async function watchPasses(
     recordFailures(failed, pass.reports);
     if (handled(pass.reports) > 0) {
       await watch.passEnd(pass.reports);
-      if (!crashed) {
+      if (!crashed && pass.reports.some(progressed)) {
         passStep = 0;
       }
     }
@@ -272,6 +273,10 @@ async function watchPasses(
       accountStep = 0;
     }
   }
+}
+
+function progressed(report: IssueReport): boolean {
+  return report.outcome !== 'skipped' && report.reason !== BASE_UNCHECKED;
 }
 
 function addReports(reports: IssueReport[], pass: IssueReport[]): void {

@@ -862,8 +862,7 @@ test('a user who resumes an issue with a landed commit and a moved base where th
 
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('agent changed HEAD');
-  expect(report.halt).toBe(true);
-  expect(resumed.context.halted).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await resumed.state())?.halted).toBe(true);
   expect(resumed.labels.some(({ label }) => label === 'status:needs-human')).toBe(true);
   expect(existsSync(worktree)).toBe(true);

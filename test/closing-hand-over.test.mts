@@ -130,7 +130,7 @@ test('a user whose closing issue is handed over, answered and halted on resume w
   resumed.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
   };
-  expect((await resumed.run()).halt).toBe(true);
+  expect((await resumed.run()).halt).toBe(undefined);
   expect((await resumed.state())?.halted).toBe(true);
   const other = await harness(t, { root, issue: { ...ISSUE, number: 8 } });
   const blocked = await other.run();

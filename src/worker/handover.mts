@@ -263,15 +263,7 @@ export async function finish(
     await deleteBranches(context, log, job.state);
     await dropState(repo, issue.number);
   }
-  const unsettled = job.checksFailed && job.state.halted === true;
-  const halt = (job.mainBroken || unsettled) && outcome !== 'done';
-  if (halt) {
-    context.halted = true;
-  }
-  return {
-    ...jobReport(job, outcome, reason),
-    ...(halt ? { halt: true } : {}),
-  };
+  return jobReport(job, outcome, reason);
 }
 
 async function deleteBranches(context: Context, log: Recorder, state: IssueState): Promise<void> {
@@ -460,14 +452,9 @@ export async function claimedError(
   if (!preserveWorktree && openedOwnWorktree(state)) {
     await cleanUp(context, log, issue.number, state.branch);
   }
-  const report = {
+  return {
     ...issueReport(issue.number, 'error', state, started, reason),
     ...(handedOver ? { handedOver } : {}),
     ...githubOutage(handOverFailure),
   };
-  if (!(error instanceof UnsettledBase)) {
-    return report;
-  }
-  context.halted = true;
-  return { ...report, halt: true };
 }

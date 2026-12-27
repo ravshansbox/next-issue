@@ -69,7 +69,7 @@ test('a user who asks to stop while the run fetches the open issues gets no issu
   expect(result.reports).toStrictEqual([]);
 });
 
-test('a run ends after an issue that leaves main broken', async () => {
+test('a run ends after an issue that reports a broken setup', async () => {
   const fake = loop({ 1: 'needs-human', 2: 'done' });
   fake.process = async (target) => {
     fake.processed.push(target.number);

@@ -125,14 +125,15 @@ test('a user who stays offline when an issue starts does not get the issue lande
   expect(await landedNames(other)).not.toContain('implementer.txt');
 });
 
-test('a user who goes offline after the checks of a landed change pass gets the issue handed over and the run halted', async (t) => {
+test('a user who goes offline after the checks of a landed change pass gets the issue handed over and the base left unsettled', async (t) => {
   const { target } = await realGitHarness(t);
   const fetch = await failGit(t, 'fetch origin', { times: 1000 });
   afterChecks(target, fetch.start);
 
   const report = await target.run();
 
-  expect(report).toMatchObject({ outcome: 'needs-human', halt: true });
+  expect(report.outcome).toBe('needs-human');
+  expect(report.halt).toBe(undefined);
 });
 
 test('a user who stays offline sees a git fetch give up after 3 tries, as a gh call does', async (t) => {

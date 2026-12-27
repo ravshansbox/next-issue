@@ -62,12 +62,12 @@ test('a user whose push to the base branch lands but reports a failure and whose
   expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
 });
 
-test('a user whose push to the base branch reports a failure and whose fetch of the base then fails gets the issue handed over, the commit kept and the run halted', async (t) => {
+test('a user whose push to the base branch reports a failure and whose fetch of the base then fails gets the issue handed over, the commit kept and the base left unsettled', async (t) => {
   const first = await harness(t, { pushLandsAndFails: true, baseFetchFails: true });
   const report = await first.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('push unknown');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   const saved = await first.state();
   expect(saved?.pushing).toBe('2');
   const target = await harness(t, { saved, issue: { ...ISSUE, labels: [] }, baseMoved: true });
@@ -133,13 +133,13 @@ test('a user who stops the run before the revert of main reaches the base and th
   expect(state?.reverting).toBe(undefined);
 });
 
-test('a user whose push to the base branch reports a failure, whose fetch of the base fails and whose hand-over fails gets the run halted with both reasons', async (t) => {
+test('a user whose push to the base branch reports a failure, whose fetch of the base fails and whose hand-over fails gets both reasons reported', async (t) => {
   const target = await harness(t, { pushLandsAndFails: true, baseFetchFails: true });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason).toBe('push unknown; the hand-over failed: gh: could not resolve host');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(
     target.events
       .filter((record) => record.kind === 'hand-over.error')
@@ -246,7 +246,7 @@ test('a user whose issue title holds a closing keyword gets a revert on main tha
   expect(target.reverts).toStrictEqual([{ shas: ['2'], message: 'revert: Crash (#7)' }]);
 });
 
-test('a user whose checks on main fail for an unrelated reason gets the change reverted, the issue handed over and the run halted', async (t) => {
+test('a user whose checks on main fail for an unrelated reason gets the change reverted, the issue handed over and the run left running', async (t) => {
   const target = await harness(t, {
     baseChecks: ['fail'],
     fixerText: 'unrelated: the server does not mount the release',
@@ -254,7 +254,7 @@ test('a user whose checks on main fail for an unrelated reason gets the change r
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('unrelated failure');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts).toStrictEqual([{ shas: ['2'], message: 'revert: Add a flag (#7)' }]);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main fail for a reason this change did not cause: .* The harness reverted the change on main\./,
@@ -275,7 +275,7 @@ for (const [listing, baseLogs] of [
   ],
   ['failing', ' FAIL  test/backtick-subject.test.mts > a user gets the subject'],
 ]) {
-  test(`a user whose checks on main fail with the test file of the change listed as ${listing} gets the unrelated claim of the first fixer handed over and the run halted`, async (t) => {
+  test(`a user whose checks on main fail with the test file of the change listed as ${listing} gets the unrelated claim of the first fixer handed over and the change reverted`, async (t) => {
     const target = await harness(t, {
       baseChecks: ['fail'],
       baseLogs,
@@ -284,7 +284,7 @@ for (const [listing, baseLogs] of [
     });
     const report = await target.run();
     expect(report.reason).toBe('unrelated failure');
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(report.ciFixes).toBe(1);
     expect(roles(target).filter((role) => role === 'fixer')).toStrictEqual(['fixer']);
     expect(target.reverts.map((entry) => entry.shas)).toStrictEqual([['2']]);
@@ -350,7 +350,7 @@ function revertThrows(target: Awaited<ReturnType<typeof harness>>) {
   };
 }
 
-test('a user whose fix for main cannot be pushed and whose revert throws gets the landed commits kept, the issue handed over and the run halted', async (t) => {
+test('a user whose fix for main cannot be pushed and whose revert throws gets the landed commits kept, the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, {
     baseChecks: ['fail'],
     fixerText: 'Done.\ncommit: fix: repair main',
@@ -363,7 +363,7 @@ test('a user whose fix for main cannot be pushed and whose revert throws gets th
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('push failed');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe push to main failed 3 times\. The last error of git:\n\n```\n.+\n```\n The revert of the change on main failed: git: fetch failed\. The landed commits stay on main\./,
   );
@@ -388,7 +388,7 @@ test('a user whose push of the fix for main reports a failure and whose fetch of
   const report = await first.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('push unknown');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(first.reverts).toStrictEqual([]);
   expect(first.comments.at(-1)!).not.toMatch(/reverted/);
   const saved = await first.state();
@@ -451,25 +451,25 @@ test('a user who stops the run now while the fix for main lands gets the run sto
   expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
-test('a user whose landing of the fix for main fails with an error and whose revert fails gets the landed commits kept, the issue handed over and the run halted', async (t) => {
+test('a user whose landing of the fix for main fails with an error and whose revert fails gets the landed commits kept, the issue handed over and the base left unsettled', async (t) => {
   const target = await fixLandingFails(t, { revertFails: true });
   const report = await target.run();
   expect(report.reason).toBe('fix landing error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /failed: git: merge failed\. The revert of the change on main failed, so the landed commits stay on main\./,
   );
   expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
-test('a user whose landing of the fix for main fails with an error and whose revert throws gets the original error handed over and the run halted', async (t) => {
+test('a user whose landing of the fix for main fails with an error and whose revert throws gets the original error handed over and the base left unsettled', async (t) => {
   const target = await fixLandingFails(t);
   target.context.ports.revertOnBase = async () => {
     throw new Error('git: fetch failed');
   };
   const report = await target.run();
   expect(report.reason).toBe('fix landing error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /failed: git: merge failed\. The revert of the change on main failed: git: fetch failed\. The landed commits stay on main\./,
   );
@@ -584,8 +584,7 @@ test('a person who answers an issue halted because the read of the checks on mai
 async function expectRepairKept(target: Awaited<ReturnType<typeof harness>>, report: IssueReport) {
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('checks error');
-  expect(report.halt).toBe(true);
-  expect(target.context.halted).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts).toStrictEqual([]);
   expect(target.closed).toStrictEqual([]);
   expect(target.comments.at(-1)!).toMatch(
@@ -599,14 +598,14 @@ async function expectRepairKept(target: Awaited<ReturnType<typeof harness>>, rep
 
 const REPAIR: Plan = { baseChecks: ['fail'], fixerText: 'Done.\ncommit: fix: repair main' };
 
-test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit kept, the issue handed over and the run halted', async (t) => {
+test('a user whose fix for main lands and whose read of the checks of the fix then fails gets every landed commit kept, the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, REPAIR);
   checkReadFails(target, () => target.landed.length > 1);
   await expectRepairKept(target, await target.run());
   expect(target.landed).toStrictEqual(['2', '4']);
 });
 
-test('a user who restarts after the fix for main lands and before its checks are read, and whose read of them then fails, gets every landed commit kept, the issue handed over and the run halted', async (t) => {
+test('a user who restarts after the fix for main lands and before its checks are read, and whose read of them then fails, gets every landed commit kept, the issue handed over and the base left unsettled', async (t) => {
   const first = await harness(t, REPAIR);
   checkReadFails(first, () => {
     if (first.landed.length > 1) {
@@ -626,7 +625,7 @@ test('a user who restarts after the fix for main lands and before its checks are
   expect(resumed.landed).toStrictEqual([]);
 });
 
-test('a user whose checks on main fail with no check fix left and whose revert fails with an error gets the issue handed over and the run halted', async (t) => {
+test('a user whose checks on main fail with no check fix left and whose revert fails with an error gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, { config: { maxCiFixes: 0 }, baseChecks: ['fail'] });
   target.context.ports.revertOnBase = async () => {
     throw new Error('git: fetch failed');
@@ -634,33 +633,33 @@ test('a user whose checks on main fail with no check fix left and whose revert f
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main failed and the limit of 0 check fixes was reached\. The revert of the change on main failed: git: fetch failed\./,
   );
   expect((await target.state())?.landed).toStrictEqual(['2']);
 });
 
-test('a user whose checks on main do not finish in time gets the issue handed over and the run halted', async (t) => {
+test('a user whose checks on main do not finish in time gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, { baseChecks: ['timeout'] });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks timeout');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
 });
 
-test('a user whose checks on main are all cancelled before they finish gets the issue handed over, not closed, and the run halted', async (t) => {
+test('a user whose checks on main are all cancelled before they finish gets the issue handed over, not closed, and the base left unsettled', async (t) => {
   const target = await harness(t, { baseChecks: ['cancelled'] });
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('main checks cancelled');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.comments.at(-1)!).toMatch(
     /needs help\n\nThe checks on main were cancelled before they finished./,
   );
 });
 
-test('a user whose checks on main do not finish in time and whose hand-over fails gets the run halted with both reasons', async (t) => {
+test('a user whose checks on main do not finish in time and whose hand-over fails gets both reasons reported', async (t) => {
   const target = await harness(t, { baseChecks: ['timeout'] });
   commentFails(target, 'gh: could not resolve host');
   const report = await target.run();
@@ -668,7 +667,7 @@ test('a user whose checks on main do not finish in time and whose hand-over fail
   expect(report.reason).toBe(
     'main checks timeout; the hand-over failed: gh: could not resolve host',
   );
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
 });
 
 test('a user whose checks on main fail with no check fix left and whose hand-over fails gets the issue ended in error with both reasons and the run goes on', async (t) => {
@@ -774,7 +773,7 @@ test('a user with several issues gets the others implemented and reviewed while 
   expect(reports.map((report) => report.outcome)).toStrictEqual(['done', 'done']);
 });
 
-test('a user with concurrency 2 whose issue halts the run gets the other approved issue stopped before it lands, and kept blocked while the failed revert keeps the halt', async (t) => {
+test('a user with concurrency 2 whose revert fails for one issue gets the other approved issue held back from landing until the base is settled', async (t) => {
   const target = await harness(t, {
     verdicts: [APPROVE, APPROVE],
     config: { maxCiFixes: 0, maxReviewRounds: 1 },
@@ -818,9 +817,9 @@ test('a user with concurrency 2 whose issue halts the run gets the other approve
   await otherReviewed;
   release();
   const [first, second] = await Promise.all([halting, other]);
-  expect(first.halt).toBe(true);
+  expect(first.halt).toBe(undefined);
   expect(second.outcome).toBe('stopped');
-  expect(second.reason).toBe('run halted');
+  expect(second.reason).toBe('base unchecked');
   expect(target.landed).toStrictEqual(['2']);
   expect(target.baseMerges).toBe(1);
   expect(await readState(target.context.repo, 8)).not.toBe(undefined);
@@ -832,10 +831,9 @@ test('a user with concurrency 2 whose issue halts the run gets the other approve
       (record) =>
         record['kind'] === 'issue.end' &&
         record['issue'] === 8 &&
-        record['reason'] === 'run halted',
+        record['reason'] === 'base unchecked',
     ),
   ).toBeTruthy();
-  target.context.halted = false;
   const blocked = await processIssue(target.context, { ...ISSUE, number: 8 });
   expect(blocked.outcome).toBe('stopped');
   expect(blocked.reason).toBe('base unchecked');

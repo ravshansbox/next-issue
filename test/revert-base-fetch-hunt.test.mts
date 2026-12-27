@@ -8,7 +8,7 @@ test('a user whose revert lands on main while the local base fetch fails gets th
     landedFetchFails: true,
   });
   const report = await first.run();
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   const state = await first.state();
   expect(state?.halted).toBe(true);
   expect(first.comments.at(-1) ?? '').toMatch(

@@ -28,7 +28,6 @@ export type Context = {
   huntSeverity: () => HuntSeverity;
   base: string;
   stopAfterRound: () => boolean;
-  halted: boolean;
   failedSetup?: number;
   setupBroken?: boolean;
   queueRead?: symbol;

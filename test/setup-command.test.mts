@@ -54,7 +54,7 @@ for (const [ending, timedOut, detail] of [
   });
 }
 
-test('a user who resumes an issue with a change landed on main and whose setup command fails gets the issue handed over and the run halted', async (t) => {
+test('a user who resumes an issue with a change landed on main and whose setup command fails gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, landed: ['0'] },
@@ -63,14 +63,14 @@ test('a user who resumes an issue with a change landed on main and whose setup c
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('setup failed');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.landed).toStrictEqual(['0']);
   expect(target.comments.at(-1) ?? '').toMatch(
     /landed commit is on `main`.*checks were not awaited/s,
   );
 });
 
-test('a user who resumes an issue with a push to main saved and whose setup command times out gets the run halted', async (t) => {
+test('a user who resumes an issue with a push to main saved and whose setup command times out gets the base left unsettled', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, pushing: '9' },
@@ -79,10 +79,10 @@ test('a user who resumes an issue with a push to main saved and whose setup comm
   });
   const report = await target.run();
   expect(report.reason).toBe('setup timeout');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
 });
 
-test('a user who resumes an issue whose saved revert reached main and whose setup command fails gets the run halted with no revert', async (t) => {
+test('a user who resumes an issue whose saved revert reached main and whose setup command fails gets the base left unsettled with no revert', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-review'] },
     saved: { ...SAVED, landed: ['2'], reverting: '3' },
@@ -91,7 +91,7 @@ test('a user who resumes an issue whose saved revert reached main and whose setu
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('setup failed');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts).toStrictEqual([]);
   expect(target.comments.at(-1) ?? '').toMatch(/revert may be on `main`/);
 });

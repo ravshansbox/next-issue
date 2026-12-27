@@ -12,7 +12,7 @@ import { tempDir } from './temp-dir.mts';
 
 const IN_REVIEW = { ...ISSUE, labels: ['status:in-review'] };
 
-test('a user whose change lands and whose first read of its checks on main fails gets the issue handed over with the error, the landed commit kept and the run halted', async (t) => {
+test('a user whose change lands and whose first read of its checks on main fails gets the issue handed over with the error, the landed commit kept and the base left unsettled', async (t) => {
   const target = await harness(t, { verdicts: [APPROVE, APPROVE] });
   target.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: HTTP 401: Bad credentials');
@@ -20,7 +20,7 @@ test('a user whose change lands and whose first read of its checks on main fails
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('checks error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.reverts).toStrictEqual([]);
   expect((await target.state())?.landed).toStrictEqual(['2']);
   expect(target.comments.at(-1) ?? '').toMatch(
@@ -28,11 +28,11 @@ test('a user whose change lands and whose first read of its checks on main fails
   );
   const other = await processIssue(target.context, { ...ISSUE, number: 8 });
   expect(other.outcome).toBe('stopped');
-  expect(other.reason).toBe('run halted');
+  expect(other.reason).toBe('base unchecked');
   expect(target.landed).toStrictEqual(['2']);
 });
 
-test('a user who resumes an issue with a push to main saved and whose fetch of main fails gets the issue handed over and the run halted', async (t) => {
+test('a user who resumes an issue with a push to main saved and whose fetch of main fails gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: { ...SAVED, pushing: '9' },
@@ -41,22 +41,21 @@ test('a user who resumes an issue with a push to main saved and whose fetch of m
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.reason).toBe('fetch failed');
-  expect(report.halt).toBe(true);
-  expect(target.context.halted).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.pushing).toBe('9');
   expect(target.comments.at(-1) ?? '').toMatch(
     /fetch failed.*a push may be on `main`.*checks were not awaited/s,
   );
 });
 
-test('a user who resumes an issue with a change landed on main and whose worktree fails gets the issue handed over and the run halted', async (t) => {
+test('a user who resumes an issue with a change landed on main and whose worktree fails gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, { issue: IN_REVIEW, saved: { ...SAVED, landed: ['0'] } });
   target.context.ports.addWorktree = async () => {
     throw new Error('git worktree add: disk full');
   };
   const report = await target.run();
   expect(report.outcome).toBe('error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.landed).toStrictEqual(['0']);
   expect(target.comments.at(-1) ?? '').toMatch(
     /disk full.*landed commit is on `main`.*checks were not awaited/s,
@@ -71,10 +70,9 @@ test('a user whose new issue fails with an error before anything lands gets the 
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.halt).toBe(undefined);
-  expect(target.context.halted).toBe(false);
 });
 
-test('a user who resumes an issue with a change landed on main and whose check for an unlanded fix fails gets the issue handed over and the run halted', async (t) => {
+test('a user who resumes an issue with a change landed on main and whose check for an unlanded fix fails gets the issue handed over and the base left unsettled', async (t) => {
   const target = await harness(t, { issue: IN_REVIEW, saved: { ...SAVED, landed: ['0'] } });
   target.context.ports.revision = async () => '1';
   target.context.ports.isLanded = async () => {
@@ -82,7 +80,7 @@ test('a user who resumes an issue with a change landed on main and whose check f
   };
   const report = await target.run();
   expect(report.outcome).toBe('error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.landed).toStrictEqual(['0']);
   expect(target.comments.at(-1) ?? '').toMatch(
     /bad object.*landed commit is on `main`.*checks were not awaited/s,
@@ -91,7 +89,7 @@ test('a user who resumes an issue with a change landed on main and whose check f
 
 const OTHER = { ...ISSUE, number: 8 };
 
-test('a user whose run halted on a checks error gets no other issue landed by the next run until the halted commit has its checks read', async (t) => {
+test('a user whose issue was handed over on a checks error gets no other issue landed by the next run until the halted commit has its checks read', async (t) => {
   const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
   first.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
@@ -105,7 +103,7 @@ test('a user whose run halted on a checks error gets no other issue landed by th
   const blocked = await second.run();
   expect(blocked.outcome).toBe('stopped');
   expect(blocked.reason).toBe('base unchecked');
-  expect(blocked.halt).toBe(true);
+  expect(blocked.halt).toBe(undefined);
   expect(second.landed).toStrictEqual([]);
   expect(
     second.events.some(
@@ -211,7 +209,7 @@ test('a user whose halted issue cannot be read during a network outage gets no o
   expect(other.landed).toStrictEqual([]);
 });
 
-test('a user whose run halted on a push unknown gets no other issue landed by the next run until the halted push is settled', async (t) => {
+test('a user whose issue was handed over on a push unknown gets no other issue landed by the next run until the halted push is settled', async (t) => {
   const first = await harness(t, { pushLandsAndFails: true, baseFetchFails: true });
   expect((await first.run()).reason).toBe('push unknown');
   const root = first.context.repo.root;
@@ -233,7 +231,7 @@ test('a user whose resume failed before it checked a landed commit gets no other
   first.context.ports.addWorktree = async () => {
     throw new Error('git worktree add: disk full');
   };
-  expect((await first.run()).halt).toBe(true);
+  expect((await first.run()).halt).toBe(undefined);
   const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
   expect((await second.run()).reason).toBe('base unchecked');
   expect(second.landed).toStrictEqual([]);
@@ -260,7 +258,7 @@ test('a user who answers one of two issues halted with unchecked commits on main
 });
 
 for (const state of ['timeout', 'cancelled'] as const) {
-  test(`a user whose run halted on main checks ${state} gets no other issue landed by the next run`, async (t) => {
+  test(`a user whose issue was handed over on main checks ${state} gets no other issue landed by the next run`, async (t) => {
     const first = await harness(t, { baseChecks: [state] });
     expect((await first.run()).reason).toBe(`main checks ${state}`);
     expect(first.comments.at(-1) ?? '').toMatch(
@@ -330,18 +328,12 @@ for (const concurrency of [1, 2]) {
     expect(seven?.outcome).toBe('done');
     expect(next.baseWaits.slice(0, 1)).toStrictEqual(['2']);
     expect(await readState(next.context.repo, 7)).toBe(undefined);
-    const five = reports.find((report) => report.issue === 5);
-    if (concurrency === 1) {
-      expect(five?.outcome).toBe('done');
-      expect(next.landed.length).toBe(1);
-      return;
-    }
-    expect(five?.reason).toBe('base unchecked');
-    expect(next.landed).toStrictEqual([]);
-    const later = await harness(t, { root, open: [OLDER] });
-    const again = await runLoop(later, concurrency);
-    expect(again[0]?.outcome).toBe('done');
-    expect(later.landed.length).toBe(1);
+    const five = reports.filter((report) => report.issue === 5);
+    expect(five.map((report) => report.reason)).toStrictEqual(
+      concurrency === 1 ? [undefined] : ['base unchecked', undefined],
+    );
+    expect(five.at(-1)?.outcome).toBe('done');
+    expect(next.landed.length).toBe(1);
   });
 }
 
@@ -448,7 +440,7 @@ test('a user whose fix for main lands with checks that cannot be read gets no re
   };
   const report = await first.run();
   expect(report.reason).toBe('checks error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(first.reverts).toStrictEqual([]);
   expect((await first.state())?.halted).toBe(true);
   const second = await harness(t, { root: first.context.repo.root, issue: OTHER });
@@ -464,7 +456,7 @@ test('a user whose revert push on main fails and whose fetch of main fails too g
   };
   const report = await first.run();
   expect(report.reason).toBe('check budget');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   const saved = await first.state();
   expect(saved?.halted).toBe(true);
   expect(saved?.reverting).toBe('9');
@@ -485,7 +477,7 @@ test('a user whose other issue has a state file that cannot be read gets the lan
   const report = await target.run();
   expect(report.outcome).toBe('stopped');
   expect(report.reason).toBe('base unchecked');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.landed).toStrictEqual([]);
   expect(
     target.events.some(
@@ -548,7 +540,7 @@ for (const { name, failure, timeoutMs } of [
   { name: 'times out', failure: 'exec sleep 30', timeoutMs: 3_000 },
   { name: 'is killed by a signal', failure: 'kill -9 $$', timeoutMs: 60_000 },
 ]) {
-  test(`a user who resumes an issue with a push to main saved and whose git ancestry check ${name} gets the issue handed over, the run halted and the push kept`, async (t) => {
+  test(`a user who resumes an issue with a push to main saved and whose git ancestry check ${name} gets the issue handed over, the base left unsettled and the push kept`, async (t) => {
     const { root, sha } = await commitOnMain();
     const target = await harness(t, {
       issue: IN_REVIEW,
@@ -556,15 +548,14 @@ for (const { name, failure, timeoutMs } of [
     });
     await breakAncestryCheck(t, target, root, failure);
     const report = await withDefaultTimeout(timeoutMs, target.run);
-    expect(report.halt).toBe(true);
-    expect(target.context.halted).toBe(true);
+    expect(report.halt).toBe(undefined);
     const state = await target.state();
     expect(state?.pushing).toBe(sha);
     expect(state?.halted).toBe(true);
     expect(target.comments.at(-1) ?? '').toMatch(/a push may be on `main`/);
   });
 
-  test(`a user who resumes an issue with a revert on main saved and whose git ancestry check ${name} gets the run halted and the revert kept`, async (t) => {
+  test(`a user who resumes an issue with a revert on main saved and whose git ancestry check ${name} gets the revert kept`, async (t) => {
     const { root, sha } = await commitOnMain();
     const target = await harness(t, {
       issue: { ...ISSUE, labels: [] },
@@ -572,20 +563,20 @@ for (const { name, failure, timeoutMs } of [
     });
     await breakAncestryCheck(t, target, root, failure);
     const report = await withDefaultTimeout(timeoutMs, target.run);
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     const state = await target.state();
     expect(state?.reverting).toBe(sha);
     expect(state?.halted).toBe(true);
     expect(target.comments.at(-1) ?? '').toMatch(/a revert may be on `main`/);
   });
 
-  test(`a user whose push to main fails and whose git ancestry check then ${name} gets the issue handed over as push unknown and the run halted`, async (t) => {
+  test(`a user whose push to main fails and whose git ancestry check then ${name} gets the issue handed over as push unknown and the base left unsettled`, async (t) => {
     const { root } = await commitOnMain();
     const target = await harness(t, { pushRejects: 99 });
     await breakAncestryCheck(t, target, root, failure);
     const report = await withDefaultTimeout(timeoutMs, target.run);
     expect(report.reason).toBe('push unknown');
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     const state = await target.state();
     expect(state?.pushing).toBeDefined();
     expect(state?.halted).toBe(true);

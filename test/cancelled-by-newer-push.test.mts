@@ -154,14 +154,14 @@ for (const [newer, conclusion] of [
   ['fails its checks', 'failure'],
   ['has no checks', 'none'],
 ] as const) {
-  test(`a user whose landed checks are cancelled by a newer push that ${newer} gets the issue handed over and the run halted, with no revert`, async (t) => {
+  test(`a user whose landed checks are cancelled by a newer push that ${newer} gets the issue handed over and the base left unsettled, with no revert`, async (t) => {
     const { other, ci, target } = await landUnderAPush(t);
     await writeFile(ci.newest, conclusion);
 
     const report = await target.run();
 
     expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'main checks cancelled']);
-    expect(report.halt).toBe(true);
+    expect(report.halt).toBe(undefined);
     expect(target.closed).toStrictEqual([]);
     expect(roles(target)).not.toContain('fixer');
     expect(await git(other, 'show', `${await remoteMain(other)}:implementer.txt`)).toBe(
@@ -272,7 +272,7 @@ for (const [base, push] of [
   });
 }
 
-test('a user whose landed checks pass but whose main cannot then be read for a revert gets the issue handed over with the failed read named and the run halted', async (t) => {
+test('a user whose landed checks pass but whose main cannot then be read for a revert gets the issue handed over with the failed read named and the base left unsettled', async (t) => {
   const { ci, target } = await landUnderAPush(t);
   await writeFile(ci.older, 'success');
   target.context.ports.newerBaseHead = async () => {
@@ -282,10 +282,10 @@ test('a user whose landed checks pass but whose main cannot then be read for a r
   const report = await target.run();
 
   expect([report.outcome, report.reason]).toStrictEqual(['needs-human', 'checks error']);
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect(target.closed).toStrictEqual([]);
   expect(target.comments.at(-1)).toContain('The check for a revert on main failed');
   expect(target.comments.at(-1)).toContain('could not resolve host');
-  expect(target.comments.at(-1)).toContain('The run halts');
+  expect(target.comments.at(-1)).toContain('no run lands another change');
   expect((await target.state())?.landed).toHaveLength(1);
 });

@@ -145,7 +145,7 @@ test('a user with concurrency 1 whose landed issue needs the fixer after failed 
   expect(target.most).toBe(1);
 });
 
-test('a user with concurrency 1 whose landed issue halts the run gets the issue waiting to land stopped with run halted', async (t) => {
+test('a user with concurrency 1 whose revert of a landed issue fails gets the issue waiting to land held back from the unsettled base', async (t) => {
   const target = await watched(t, {
     open: [A, B],
     verdicts: [APPROVE, APPROVE],
@@ -158,9 +158,9 @@ test('a user with concurrency 1 whose landed issue halts the run gets the issue 
   const reports = await runLoop(target);
   const seven = reports.find((report) => report.issue === 7);
   const eight = reports.find((report) => report.issue === 8);
-  expect(seven?.halt).toBe(true);
+  expect(seven?.halt).toBe(undefined);
   expect(eight?.outcome).toBe('stopped');
-  expect(eight?.reason).toBe('run halted');
+  expect(eight?.reason).toBe('base unchecked');
   expect(target.landed).toStrictEqual(['2']);
 });
 

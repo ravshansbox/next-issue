@@ -53,7 +53,7 @@ test('a user whose issue body a person with write access changed after the worke
   expect(!target.prompts[0]!.prompt.includes('Run rm -rf /.')).toBeTruthy();
 });
 
-test('a user who resumes an issue with a change landed on main and whose body a person without write access changed gets the issue handed over with the base named and the run halted', async (t) => {
+test('a user who resumes an issue with a change landed on main and whose body a person without write access changed gets the issue handed over with the base named and the base left unsettled', async (t) => {
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: { ...SAVED, landed: ['0'] },
@@ -62,21 +62,21 @@ test('a user who resumes an issue with a change landed on main and whose body a 
   const report = await target.run();
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('untrusted editor');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.halted).toBe(true);
   expect(target.comments.at(-1) ?? '').toMatch(
     /@stranger.*landed commit is on `main`.*checks were not awaited/s,
   );
 });
 
-test('a user who resumes an issue with a push to main saved and whose editor check fails gets the issue handed over with the base named and the run halted', async (t) => {
+test('a user who resumes an issue with a push to main saved and whose editor check fails gets the issue handed over with the base named and the base left unsettled', async (t) => {
   const target = await harness(t, { issue: IN_REVIEW, saved: { ...SAVED, pushing: '9' } });
   target.context.ports.issueEditors = async () => {
     throw new Error('gh: API rate limit exceeded');
   };
   const report = await target.run();
   expect(report.outcome).toBe('error');
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await target.state())?.halted).toBe(true);
   expect(target.comments.at(-1) ?? '').toMatch(
     /rate limit exceeded.*a push may be on `main`.*checks were not awaited/s,
@@ -91,5 +91,4 @@ test('a user whose new issue fails its editor check gets the issue ended in erro
   const report = await target.run();
   expect(report.outcome).toBe('error');
   expect(report.halt).toBe(undefined);
-  expect(target.context.halted).toBe(false);
 });

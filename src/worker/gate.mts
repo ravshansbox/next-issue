@@ -15,7 +15,7 @@ import {
 } from './job.mts';
 import { revertOrReport, sentence } from './revert.mts';
 import { writeState } from '../shared/state.mts';
-import { HALT_NOTE } from './unsettled.mts';
+import { UNSETTLED_NOTE } from './unsettled.mts';
 
 export async function checkGate(job: Run, sha: string): Promise<Gate> {
   const { base } = job.context;
@@ -59,35 +59,35 @@ export async function checkGate(job: Run, sha: string): Promise<Gate> {
   if (checks === 'cancelled') {
     return escalateAndFinish(
       job,
-      `The checks on ${base} were cancelled before they finished. ${HALT_NOTE}`,
+      `The checks on ${base} were cancelled before they finished. ${UNSETTLED_NOTE}`,
       'main checks cancelled',
     );
   }
   if (checks === 'cut') {
     return escalateAndFinish(
       job,
-      `A job in \`ignoredChecks\` failed on ${base} and GitHub cancelled or skipped another job of its workflow run before it finished, for example through \`strategy.fail-fast\` or a \`needs\` on the ignored job. Rerun the cancelled or skipped job, or set \`fail-fast: false\` and drop the \`needs\` so an ignored job no longer stops the others. ${HALT_NOTE}`,
+      `A job in \`ignoredChecks\` failed on ${base} and GitHub cancelled or skipped another job of its workflow run before it finished, for example through \`strategy.fail-fast\` or a \`needs\` on the ignored job. Rerun the cancelled or skipped job, or set \`fail-fast: false\` and drop the \`needs\` so an ignored job no longer stops the others. ${UNSETTLED_NOTE}`,
       'main checks cut short',
     );
   }
   if (checks === 'inconclusive') {
     return escalateAndFinish(
       job,
-      `A check on ${base} finished with an inconclusive conclusion, such as \`stale\` or one the harness does not recognise as a pass or a failure. The landed commit is on \`${base}\`, and its checks are inconclusive. ${HALT_NOTE}`,
+      `A check on ${base} finished with an inconclusive conclusion, such as \`stale\` or one the harness does not recognise as a pass or a failure. The landed commit is on \`${base}\`, and its checks are inconclusive. ${UNSETTLED_NOTE}`,
       'main checks inconclusive',
     );
   }
   if (checks === 'limited') {
     return escalateAndFinish(
       job,
-      `GitHub refused to read the checks on ${base} with a rate limit until \`checkTimeoutMinutes\` ran out, so nobody knows whether they passed. Another user of the same token may have used up its rate limit. ${HALT_NOTE}`,
+      `GitHub refused to read the checks on ${base} with a rate limit until \`checkTimeoutMinutes\` ran out, so nobody knows whether they passed. Another user of the same token may have used up its rate limit. ${UNSETTLED_NOTE}`,
       'main checks timeout',
     );
   }
   if (checks !== 'fail') {
     return escalateAndFinish(
       job,
-      `The checks on ${base} did not finish in time. ${HALT_NOTE}`,
+      `The checks on ${base} did not finish in time. ${UNSETTLED_NOTE}`,
       'main checks timeout',
     );
   }
@@ -138,7 +138,7 @@ function baseGone(job: Run, sha: string): Promise<Finished> {
   job.state.halted = true;
   return escalateAndFinish(
     job,
-    `The landed commit \`${sha}\` is no longer on \`${base}\`, so the harness cannot tell whether the change is still there. ${HALT_NOTE}`,
+    `The landed commit \`${sha}\` is no longer on \`${base}\`, so the harness cannot tell whether the change is still there. ${UNSETTLED_NOTE}`,
     'base rewritten',
   );
 }
@@ -288,7 +288,6 @@ async function failedChecksFix(job: Run, sha: string): Promise<Gate> {
   }
   if (!fix.committed) {
     const reverted = await revertOrReport(job);
-    job.mainBroken = fix.unrelated !== undefined;
     return escalateCheckFix(job, fix.unrelated, `checks on ${base}`, reverted);
   }
   job.repairing = true;
@@ -322,7 +321,7 @@ async function unreadBase(
   job.state.halted = true;
   return escalateAndFinish(
     job,
-    `${read} ${base} failed: ${sentence(message(error))} The landed commit is on \`${base}\`, and ${unknown}. ${HALT_NOTE}`,
+    `${read} ${base} failed: ${sentence(message(error))} The landed commit is on \`${base}\`, and ${unknown}. ${UNSETTLED_NOTE}`,
     'checks error',
   );
 }

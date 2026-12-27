@@ -18,7 +18,13 @@ import { readState, savedIssues, writeState } from '../shared/state.mts';
 import { hasLabel } from '../shared/labels.mts';
 import { message } from '../shared/errors.mts';
 import { outputBlock } from '../shared/text.mts';
-import { beforeBaseSettled, blocksLanding, HALT_NOTE, releaseSettled } from './unsettled.mts';
+import {
+  BASE_UNCHECKED,
+  beforeBaseSettled,
+  blocksLanding,
+  releaseSettled,
+  UNSETTLED_NOTE,
+} from './unsettled.mts';
 
 const GIT_ERROR_CHARS = 1000;
 
@@ -84,9 +90,6 @@ function landing(job: Run, work: () => Promise<Round>): Promise<Round> {
 function inLandingLock(job: Run, work: () => Promise<Round>): Promise<Round> {
   job.slot?.free();
   return oneAtATime(`${job.context.repo.root}#land`, async () => {
-    if (job.context.halted) {
-      return holdBack(job, 'run halted');
-    }
     try {
       return await work();
     } catch (error) {
@@ -105,8 +108,7 @@ async function unblocked(job: Run, work: () => Promise<Round>): Promise<Round> {
     return work();
   }
   log.event('land.blocked', { issues: unchecked });
-  const held = await holdBack(job, 'base unchecked');
-  return { ...held, report: { ...held.report, halt: true } };
+  return holdBack(job, BASE_UNCHECKED);
 }
 
 async function holdBack(job: Run, reason: string): Promise<Finished> {
@@ -209,7 +211,7 @@ async function pushChange(job: Run): Promise<Round | string> {
       job.mainBroken = true;
       return escalateAndFinish(
         job,
-        `The push to ${base} failed and the check of ${base} failed too, so the harness cannot tell whether the commit landed. ${HALT_NOTE}`,
+        `The push to ${base} failed and the check of ${base} failed too, so the harness cannot tell whether the commit landed. ${UNSETTLED_NOTE}`,
         'push unknown',
       );
     }

@@ -32,9 +32,9 @@ Option A.
 
 - Each issue has a budget of review rounds, CI fixes and commit fixes, and each agent call has a time limit.
 - When a budget runs out or the work cannot go on, the harness reverts any change it landed, gives the issue `status:needs-human` and comments the reason. Then it takes the next issue.
-- It does not revert when it cannot tell whether a change is on the base or whether its checks pass. It hands the issue over and halts, so a person decides.
+- It does not revert when it cannot tell whether a change is on the base or whether its checks pass. It hands the issue over and lands no other change until the issue is settled, so a person decides.
 - A person answers on the issue, with the `answer-hand-over` skill, and the next run claims it again.
-- When the base branch is broken and cannot be fixed, the run claims no new issue.
+- When the base branch is broken and cannot be fixed, the run goes on with other issues. It lands them only when the base branch is settled.
 - When setup fails or times out at the start of two different issues in a row, the machine is likely broken, so the run claims no new issue and ends.
 
 ## Consequences

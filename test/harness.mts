@@ -686,7 +686,6 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     huntSeverity: () => config.huntSeverity,
     base: 'main',
     stopAfterRound: () => pressed,
-    halted: false,
     availableAgentCalls: 0,
     recorder,
     ports,

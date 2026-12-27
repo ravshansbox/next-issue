@@ -8,7 +8,7 @@ test('a user whose revert of a failed change cannot be pushed gets the halt kept
     revertFails: true,
   });
   const report = await first.run();
-  expect(report.halt).toBe(true);
+  expect(report.halt).toBe(undefined);
   expect((await first.state())?.halted).toBe(true);
   const other = await harness(t, { root: first.context.repo.root, issue: { ...ISSUE, number: 5 } });
   const blocked = await other.run();
