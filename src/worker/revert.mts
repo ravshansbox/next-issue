@@ -4,6 +4,7 @@ import { BranchConflict } from './git-land.mts';
 import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
 import { updateLocalBase } from './local-base.mts';
+import { outputBlock } from '../shared/text.mts';
 import { type IssueState, writeState } from '../shared/state.mts';
 import { UNSETTLED_NOTE, releaseSettled } from './unsettled.mts';
 
@@ -98,10 +99,14 @@ export async function revert(job: Run): Promise<string> {
       },
     }),
   );
-  if (reverted === 'failed') {
+  if (reverted === 'failed' || typeof reverted === 'object') {
     state.reverting = undefined;
     await writeState(repo, state);
-    return ` The revert of the change on ${base} failed, so the landed commits stay on ${base}.`;
+    const refusal =
+      reverted === 'failed'
+        ? ''
+        : ` The remote refused permission to push the revert, so the harness did not try again. The error of git:${outputBlock(reverted.refused)}`;
+    return ` The revert of the change on ${base} failed, so the landed commits stay on ${base}.${refusal}`;
   }
   restoreChange(state);
   if (reverted === 'already reverted') {

@@ -1,7 +1,10 @@
-import { evenWhenStopped } from '../shared/children.mts';
+import { evenWhenStopped, refuseWhenStopped, runStopped } from '../shared/children.mts';
+import { secondsToMs } from '../shared/durations.mts';
+import { errorMatches } from '../shared/errors.mts';
 import { run, succeeded } from '../shared/exec.mts';
 import {
   fetchBase,
+  GIT_NETWORK_FAULT,
   git,
   gitWithoutHooks,
   isAncestor,
@@ -14,6 +17,7 @@ import {
   revision,
   succeeds,
 } from '../shared/git.mts';
+import { sleepBeforeRetry } from '../shared/gh.mts';
 import { commitEverything, commitStaged, type Format } from '../shared/git-commit.mts';
 import { unmergedFiles } from './git-merge.mts';
 
@@ -27,6 +31,11 @@ export class BranchConflict extends Error {
 }
 
 export const PUSH_TRIES = 3;
+
+const REVERT_RETRY_WAIT_MS = secondsToMs(30);
+
+const PERMISSION_REFUSAL =
+  /permission to \S+ denied|permission denied \(|returned error: 40[13]|authentication failed|protected branch hook declined|repository rule violations/i;
 
 async function stagedTreeMatches(cwd: string, target: string): Promise<boolean> {
   return (await git(cwd, ['write-tree'])) === (await git(cwd, ['rev-parse', `${target}^{tree}`]));
@@ -98,24 +107,24 @@ export type Revert = {
   confirmed: (sha: string) => Promise<void>;
 };
 
-type Reverted = 'pushed' | 'failed' | 'already reverted';
+type Reverted = 'pushed' | 'failed' | 'already reverted' | { refused: string };
 
 export function revertOnBase(cwd: string, revert: Revert): Promise<Reverted> {
   return keepingIndexCase(cwd, () => revertKeepingBranch(cwd, revert));
 }
 
 async function revertKeepingBranch(cwd: string, revert: Revert): Promise<Reverted> {
+  let reverted: Reverted;
   try {
-    const reverted = await pushRevert(cwd, revert);
-    if (reverted !== 'failed') {
-      return reverted;
-    }
+    reverted = await pushRevert(cwd, revert);
   } catch (error) {
     await putBranchBack(cwd, revert.branch).catch(() => undefined);
     throw error;
   }
-  await putBranchBack(cwd, revert.branch);
-  return 'failed';
+  if (reverted === 'failed' || typeof reverted === 'object') {
+    await putBranchBack(cwd, revert.branch);
+  }
+  return reverted;
 }
 
 function putBranchBack(cwd: string, branch: string): Promise<void> {
@@ -234,10 +243,26 @@ async function trialRevert(
   return undefined;
 }
 
+async function onceReachable<T>(work: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await work();
+    } catch (error) {
+      if (runStopped() || !errorMatches(error, GIT_NETWORK_FAULT)) {
+        throw error;
+      }
+      await sleepBeforeRetry(REVERT_RETRY_WAIT_MS);
+      if (runStopped()) {
+        throw error;
+      }
+    }
+  }
+}
+
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
   const { base, remote, branch, shas, message, reapply, pushing, confirmed } = revert;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
-    const target = await fetchBase(cwd, base, remote);
+    const target = await onceReachable(() => fetchBase(cwd, base, remote));
     const trial = await trialRevert(cwd, target, shas);
     if (trial === undefined || (!trial.reverted && trial.commit !== target)) {
       return 'failed';
@@ -251,15 +276,20 @@ async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
     await commitStaged(cwd, message, { hooks: false });
     const reverted = await revision(cwd);
     await pushing(reverted);
-    if (
-      (await pushToBase(cwd, remote, base, reverted)).pushed ||
-      (await isOnBase(cwd, base, remote, reverted))
-    ) {
+    const push = await pushToBase(cwd, remote, base, reverted);
+    if (push.pushed || (await onceReachable(() => isOnBase(cwd, base, remote, reverted)))) {
       await confirmed(reverted);
       await commitReapply(cwd, reverted, reapply, branch);
       return 'pushed';
     }
-    if (!(await baseMoved(cwd, base, remote))) {
+    if (PERMISSION_REFUSAL.test(push.error)) {
+      return { refused: push.error };
+    }
+    if (GIT_NETWORK_FAULT.test(push.error)) {
+      await sleepBeforeRetry(REVERT_RETRY_WAIT_MS);
+      refuseWhenStopped();
+      attempt -= 1;
+    } else if (!(await baseMoved(cwd, base, remote))) {
       return 'failed';
     }
   }

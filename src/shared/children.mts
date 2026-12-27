@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChildProcess } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export type RunChildren = { groups: Set<number>; stoppers: Set<() => void>; stopped: boolean };
 
@@ -140,6 +141,17 @@ export function onStop(stopper: () => void): () => void {
     children?.stoppers.delete(stopper);
     unguard();
   };
+}
+
+export async function sleepUntilStopped(ms: number): Promise<void> {
+  if (runStopped()) {
+    return;
+  }
+  const controller = new AbortController();
+  const forget = onStop(() => controller.abort());
+  await delay(ms, undefined, { signal: controller.signal })
+    .catch(() => undefined)
+    .finally(forget);
 }
 
 export function onKill(undo: () => void): () => void {

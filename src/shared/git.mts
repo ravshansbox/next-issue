@@ -24,8 +24,8 @@ const REMOTE_PATTERNS = [
 
 const GITHUB_SSH_HOST = 'ssh.github.com';
 
-const GIT_NETWORK_FAULT =
-  /could not resolve (host|proxy)|failed to connect to|couldn't connect to|connection (reset|refused|timed out|closed by)|operation timed out|network is (unreachable|down)|no route to host|unexpected EOF|SSL_ERROR_SYSCALL|TLS handshake timeout|empty reply from server|returned error: 50[0234]|transfer closed with outstanding read data|HTTP\/2 stream \d+ was not closed cleanly|broken pipe|early EOF/i;
+export const GIT_NETWORK_FAULT =
+  /could not resolve (host|proxy)|failed to connect to|couldn't connect to|connection (reset|refused|timed out|closed by)|closed by remote host|the remote end hung up unexpectedly|unexpected disconnect while reading sideband|operation timed out|network is (unreachable|down)|no route to host|unexpected EOF|SSL_ERROR_SYSCALL|TLS handshake timeout|empty reply from server|returned error: 50[0234]|transfer closed with outstanding read data|HTTP\/2 stream \d+ was not closed cleanly|broken pipe|early EOF/i;
 
 function githubHost(host: string): string {
   const lower = host.toLowerCase();

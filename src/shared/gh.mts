@@ -1,4 +1,4 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { sleepUntilStopped } from './children.mts';
 import { secondsToMs } from './durations.mts';
 import { errorMatches } from './errors.mts';
 import {
@@ -17,14 +17,14 @@ export const NETWORK_FAULT =
 
 export const GITHUB_HOST = 'github.com';
 
-const realSleep = async (ms: number): Promise<void> => {
-  await delay(ms);
-};
+let retrySleep = sleepUntilStopped;
 
-let retrySleep = realSleep;
-
-export function setRetrySleep(next = realSleep): void {
+export function setRetrySleep(next = sleepUntilStopped): void {
   retrySleep = next;
+}
+
+export function sleepBeforeRetry(ms: number): Promise<void> {
+  return retrySleep(ms);
 }
 
 export function slug(repo: Repo): string {
