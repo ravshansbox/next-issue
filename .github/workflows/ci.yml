@@ -17,6 +17,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +57,7 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run format
       - run: git diff --exit-code
-      - run: pnpm run test
+      - run: pnpm run test --shard=${{ matrix.shard }}/2
       - run: pnpm run build
       - run: .github/scripts/release-bump.test.sh
       - run: .github/scripts/repair-release.test.sh
