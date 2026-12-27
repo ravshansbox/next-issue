@@ -82,7 +82,7 @@ fs.cp = async (...args) => {
 syncBuiltinESMExports();
 `;
 
-test('two users who run init at the same time in one repository get exit code 0 for both, each skill installed and no temporary folders left', async (t) => {
+test('two users who run init at the same time in one repository get exit code 0 for both, each skill installed, a config file of valid JSON and no temporary folders left', async (t) => {
   const home = await tempDir();
   const root = await repository();
   const barrier = await tempDir();
@@ -92,6 +92,8 @@ test('two users who run init at the same time in one repository get exit code 0 
   const second = initCommand(t, root, home, imports, env);
   expect(await first.exited, first.stderr()).toBe(0);
   expect(await second.exited, second.stderr()).toBe(0);
+  const config = await readFile(join(root, '.next-issue', 'config.json'), 'utf8');
+  expect(() => JSON.parse(config), config).not.toThrow();
   for (const parent of ['.claude', '.agents']) {
     const folder = join(root, parent, 'skills');
     expect((await readdir(folder)).sort()).toStrictEqual([

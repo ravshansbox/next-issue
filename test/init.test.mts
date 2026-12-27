@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
-import { COMMANDS, linkedWorktree, personWorktree, repository } from './helpers.mts';
+import { COMMANDS, linkedWorktree, personWorktree, repository, until } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 
 const CLI = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
@@ -72,6 +73,117 @@ async function untouched(root: string, home: string): Promise<void> {
   });
   expect(await readFile(join(root, '.git/info/exclude'), 'utf8')).not.toMatch(/\.next-issue\//);
 }
+
+function pauseAt(barrier: string): string {
+  return `
+  await realWriteFile(${JSON.stringify(join(barrier, 'held'))}, '');
+  while (!existsSync(${JSON.stringify(join(barrier, 'released'))})) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }`;
+}
+
+function preload(body: string): string {
+  return `--import=data:text/javascript,${encodeURIComponent(`
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const realWriteFile = fs.writeFile;
+const realRename = fs.rename;
+${body}
+syncBuiltinESMExports();
+`)}`;
+}
+
+function holdConfigWrite(barrier: string): string {
+  return preload(`
+fs.writeFile = async (path, data, ...rest) => {
+  if (!String(path).includes('/.next-issue/config.json')) {
+    return realWriteFile(path, data, ...rest);
+  }
+  await realWriteFile(path, String(data).slice(0, 10), ...rest);${pauseAt(barrier)}
+  return realWriteFile(path, data, ...rest);
+};`);
+}
+
+function holdOldConfigMove(barrier: string): string {
+  return preload(`
+fs.rename = async (from, to) => {
+  if (String(from).endsWith('/next-issue.config.json')) {${pauseAt(barrier)}
+  }
+  return realRename(from, to);
+};`);
+}
+
+async function whileInitIsHeld<T>(
+  root: string,
+  home: string,
+  hold: (barrier: string) => string,
+  during: () => Promise<T>,
+): Promise<T> {
+  const barrier = await tempDir();
+  const running = inTerminal(root, home, [], ANSWERS, [hold(barrier)]);
+  const held = join(barrier, 'held');
+  try {
+    await until(
+      () => existsSync(held) || running.child.exitCode !== null,
+      'init to pause on the config file',
+    );
+    expect(existsSync(held), 'init paused on the config file').toBe(true);
+    return await during();
+  } finally {
+    await writeFile(join(barrier, 'released'), '');
+    await running;
+  }
+}
+
+function readDuringConfigWrite(root: string, home: string): Promise<string> {
+  return whileInitIsHeld(root, home, holdConfigWrite, () =>
+    readFile(join(root, CONFIG_FILE), 'utf8'),
+  );
+}
+
+test(
+  'two users who run init at the same time in a repository with an old config file both get exit code 0, and the moved file keeps its settings',
+  { timeout: 30_000 },
+  async () => {
+    const home = await tempDir();
+    const root = await repository();
+    await rm(join(root, CONFIG_FILE));
+    await writeFile(join(root, 'next-issue.config.json'), '{ "maxCiFixes": 9 }\n');
+    await whileInitIsHeld(root, home, holdOldConfigMove, () => init(root, home, []));
+    expect(JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'))).toStrictEqual({
+      commands: ANSWERED,
+      maxCiFixes: 9,
+    });
+  },
+);
+
+test(
+  'a user who reads the config file while init replaces it gets the complete old content, and init leaves no draft behind',
+  { timeout: 30_000 },
+  async () => {
+    const home = await tempDir();
+    const root = await repository();
+    const old = await readFile(join(root, CONFIG_FILE), 'utf8');
+    expect(await readDuringConfigWrite(root, home)).toBe(old);
+    expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
+    expect(await readdir(join(root, '.next-issue'))).toStrictEqual(['config.json']);
+  },
+);
+
+test(
+  'a user who reads the config file while init saves the commands in a moved old config gets complete JSON, and init leaves no draft behind',
+  { timeout: 30_000 },
+  async () => {
+    const home = await tempDir();
+    const root = await repository();
+    await rm(join(root, CONFIG_FILE));
+    await writeFile(join(root, 'next-issue.config.json'), '{ "maxCiFixes": 9 }\n');
+    expect(JSON.parse(await readDuringConfigWrite(root, home))).toStrictEqual({ maxCiFixes: 9 });
+    expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
+    expect(await readdir(join(root, '.next-issue'))).toStrictEqual(['config.json']);
+  },
+);
 
 test('a user who runs init gets the config file, the exclude lines and the skills in .claude/skills and .agents/skills of the main worktree, with output that names each and nothing in their home', async () => {
   const home = await tempDir();

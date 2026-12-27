@@ -12,14 +12,7 @@ import {
 } from './config-fields.mts';
 import { MAX_TIMER_MS } from './durations.mts';
 import { message, parseJson } from './errors.mts';
-import {
-  prettyJson,
-  readTextIfPresent,
-  replaceJson,
-  sortKeys,
-  unlessMissing,
-  writeJson,
-} from './files.mts';
+import { prettyJson, readTextIfPresent, replaceJson, sortKeys, unlessMissing } from './files.mts';
 import { allOf, oneOf } from './text.mts';
 
 export const CHECKS = ['typecheck', 'lint', 'testChanged'] as const;
@@ -180,13 +173,13 @@ export async function writeDefaultConfig(
 ): Promise<string> {
   const path = configFile(root);
   await mkdir(dirname(path), { recursive: true });
-  await writeJson(path, { commands });
+  await replaceJson(path, { commands });
   return path;
 }
 
 export async function setCommands(path: string, commands: Partial<Commands>): Promise<void> {
   const file = record(readJson((await readTextIfPresent(path)) ?? ''), 'the file');
-  await writeJson(path, { ...file, commands });
+  await replaceJson(path, { ...file, commands });
 }
 
 function readJson(raw: string): Record<string, unknown> {
@@ -255,7 +248,7 @@ export async function moveOldConfig(root: string): Promise<string | undefined> {
   }
   const path = configFile(root);
   await mkdir(dirname(path), { recursive: true });
-  await rename(old, path);
+  await unlessMissing(() => rename(old, path));
   return path;
 }
 
