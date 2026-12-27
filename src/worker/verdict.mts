@@ -114,16 +114,6 @@ function findingLines(verdict: Verdict): string {
     .join('\n');
 }
 
-export function panelOpenFindings(verdicts: Verdict[], lastRound: boolean): Finding[] {
-  return verdicts.flatMap((verdict, index) =>
-    openFindings(verdict, lastRound).map((finding) =>
-      verdicts.length === 1
-        ? finding
-        : { ...finding, detail: `Reviewer ${index + 1}: ${finding.detail}` },
-    ),
-  );
-}
-
 export function panelSummary(verdicts: Verdict[]): string {
   return verdicts.length === 1
     ? verdicts[0]!.summary

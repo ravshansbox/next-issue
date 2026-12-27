@@ -4,7 +4,7 @@ import { expect, type TestContext, test } from 'vitest';
 import type { Config } from '../src/shared/config.mts';
 import { runAgent } from '../src/worker/agents.mts';
 import { hunt } from '../src/worker/hunt.mts';
-import { APPROVE, harness } from './harness.mts';
+import { APPROVE, changes, harness, result } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
 test('a user who sets role CLIs sees those CLIs run with their model and thinking level', async (t) => {
@@ -142,7 +142,11 @@ test('a user who sets two-part settings in models.default and a reviewer list se
   const fakeAgent = target.context.ports.runAgent;
   target.context.ports.runAgent = async (recorder, request) => {
     await runAgent(recorder, { ...request, cwd: clis.bin, runtime: { env: clis.env } });
-    return fakeAgent(recorder, request);
+    const reply = await fakeAgent(recorder, request);
+    const verdict = { 'codex:gpt-5': changes('Weak finding.'), 'pi:claude-opus-5-5': APPROVE }[
+      String(request.model)
+    ];
+    return verdict === undefined ? reply : result(`\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``);
   };
 
   const report = await target.run();

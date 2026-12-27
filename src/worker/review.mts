@@ -17,7 +17,14 @@ import {
   setStatus,
 } from './job.mts';
 import { landApproved } from './land.mts';
-import { capDiff, history, panelBlock, reviewPrompt, type CutDiff } from './prompts.mts';
+import {
+  capDiff,
+  history,
+  judgementBlock,
+  panelBlock,
+  reviewPrompt,
+  type CutDiff,
+} from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { writeState } from '../shared/state.mts';
 import { agentHeading, paragraphs } from '../shared/text.mts';
@@ -26,7 +33,7 @@ import {
   type Finding,
   formatFindings,
   formatVerdict,
-  panelOpenFindings,
+  openFindings,
   panelSummary,
   parseVerdict,
   type Verdict,
@@ -55,7 +62,7 @@ export async function reviewRound(job: Run): Promise<Round> {
     }
     const { head, verdicts } = reviewed;
     const { round, limit } = budgetUse(job, 'reviewRounds');
-    const findings = panelOpenFindings(verdicts, round >= limit);
+    const findings = verdicts.flatMap((verdict) => openFindings(verdict, round >= limit));
     recordVerdict(job, verdicts, findings);
     const body = formatVerdict(verdicts, findings);
     await commentOrLog(job, body.split('\n', 1)[0]!, () => body);
@@ -148,28 +155,47 @@ async function runReviewers(
     ignored,
   );
   const models = roleModels(config, 'reviewer');
-  const panel = models.length > 1;
-  const cycle = async (number: number, first?: Verdict[]): Promise<Verdict[] | undefined> => {
+  const reviewers = models.length > 1 ? models.slice(0, -1) : models;
+  const panel = reviewers.length > 1;
+  const ask = async (
+    calls: Array<{ prompt: string; model: string | undefined }>,
+    stepFields: typeof fields & { cycle?: number; judge?: true },
+  ): Promise<Verdict[] | undefined> => {
     state.reviewing = before;
     await writeState(context.repo, state);
-    const calls = models.map((model, index) => ({
-      model,
-      prompt: panel ? paragraphs([prompt, panelBlock(index + 1, models.length, first)]) : prompt,
-    }));
     const reviews = await undoingReview(job, before, () =>
-      log.step('review', panel ? { ...fields, cycle: number } : fields, () =>
-        runAgents(job, 'reviewer', calls),
-      ),
+      log.step('review', stepFields, () => runAgents(job, 'reviewer', calls)),
     );
     const verdicts = reviews.flatMap((review) => parseVerdict(review.text) ?? []);
     return verdicts.length === reviews.length ? verdicts : undefined;
   };
+  const cycle = (number: number, first?: Verdict[]): Promise<Verdict[] | undefined> =>
+    ask(
+      reviewers.map((model, index) => ({
+        model,
+        prompt: panel
+          ? paragraphs([prompt, panelBlock(index + 1, reviewers.length, first)])
+          : prompt,
+      })),
+      panel ? { ...fields, cycle: number } : fields,
+    );
   let verdicts = await cycle(1);
-  if (panel && verdicts?.some((verdict) => verdict.findings.length > 0)) {
+  if (panel && hasFindings(verdicts)) {
     refuseWhenStopped();
     verdicts = await cycle(2, verdicts);
   }
+  if (models.length > 1 && hasFindings(verdicts)) {
+    refuseWhenStopped();
+    verdicts = await ask(
+      [{ model: models.at(-1), prompt: paragraphs([prompt, judgementBlock(verdicts!)]) }],
+      { ...fields, judge: true },
+    );
+  }
   return verdicts && { head: before, verdicts };
+}
+
+function hasFindings(verdicts: Verdict[] | undefined): boolean {
+  return verdicts?.some((verdict) => verdict.findings.length > 0) === true;
 }
 
 export async function undoingReview<T>(

@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { expect, type TestContext, test, vi } from 'vitest';
+import { clones, git } from './clones.mts';
 import {
   APPROVE,
   changes,
@@ -10,11 +14,13 @@ import {
   result,
   roles,
 } from './harness.mts';
+import { useGit, writeFiles } from './real-git.mts';
 import { REAL_CLOCK } from '../src/worker/poll.mts';
 import type { Verdict } from '../src/worker/verdict.mts';
 
 const ALPHA = 'acme/alpha-model';
 const BRAVO = 'acme/bravo-model';
+const JUDGE = 'acme/judge-model';
 
 type Reply = Verdict | Error | 'no verdict';
 
@@ -25,23 +31,34 @@ async function panel(
   alpha: Reply[],
   bravo: Reply[],
   plan: Plan = {},
-): Promise<{ target: Harness; reviews: Review[] }> {
+  judge: Reply[] = [],
+  list: string[] = [ALPHA, BRAVO, JUDGE],
+): Promise<{ target: Harness; reviews: Review[]; judged: string[] }> {
   const target = await harness(t, {
     ...plan,
     config: {
       ...plan.config,
-      models: { reviewer: [ALPHA, BRAVO] as unknown as string },
+      models: { reviewer: list as unknown as string },
     },
   });
   const reviews: Review[] = [];
-  const replies: Record<string, Reply[]> = { [ALPHA]: [...alpha], [BRAVO]: [...bravo] };
+  const judged: string[] = [];
+  const replies: Record<string, Reply[]> = {
+    [ALPHA]: [...alpha],
+    [BRAVO]: [...bravo],
+    [JUDGE]: [...judge],
+  };
   const fake = target.context.ports.runAgent;
   target.context.ports.runAgent = async (recorder, request) => {
-    if (request.name !== 'reviewer') {
+    if (request.model === undefined) {
       return fake(recorder, request);
     }
     const model = String(request.model);
-    reviews.push({ model, prompt: request.prompt });
+    if (model === JUDGE) {
+      judged.push(request.prompt);
+    } else {
+      reviews.push({ model, prompt: request.prompt });
+    }
     const reply = replies[model]?.shift() ?? APPROVE;
     if (reply instanceof Error) {
       throw reply;
@@ -50,7 +67,7 @@ async function panel(
       reply === 'no verdict' ? 'reviewed' : `\`\`\`json\n${JSON.stringify(reply)}\n\`\`\``,
     );
   };
-  return { target, reviews };
+  return { target, reviews, judged };
 }
 
 const HANGS = { timeout: 30_000 };
@@ -59,7 +76,7 @@ function startInPairs(target: Harness): void {
   let waiting: (() => void) | undefined;
   const scripted = target.context.ports.runAgent;
   target.context.ports.runAgent = async (recorder, request) => {
-    if (request.name === 'reviewer') {
+    if (request.model === ALPHA || request.model === BRAVO) {
       if (waiting === undefined) {
         await new Promise<void>((resolve) => {
           waiting = resolve;
@@ -87,10 +104,10 @@ function promptFor(target: Harness, role: string): string {
 }
 
 test(
-  'a user who sets two reviewer models sees both first reviews run at once, each independent and numbered, and the change landed without a cross-review when neither finds anything',
+  'a user who sets three reviewer models sees the first two review at once, each independent and numbered, and the change landed without a cross-review or a judge when neither finds anything',
   HANGS,
   async (t) => {
-    const { target, reviews } = await panel(t, [APPROVE], [APPROVE]);
+    const { target, reviews, judged } = await panel(t, [APPROVE], [APPROVE]);
     startInPairs(target);
 
     const report = await target.run();
@@ -109,14 +126,15 @@ test(
     }
     expect(first).not.toContain(BRAVO);
     expect(second).not.toContain(ALPHA);
+    expect(judged).toStrictEqual([]);
   },
 );
 
 test(
-  'a user whose two reviewers find problems sees each get every first verdict by reviewer number in a second cycle run at once, and the change landed once both withdraw',
+  'a user whose two reviewers find problems sees each get every first verdict by reviewer number in a second cycle run at once, and the change landed with no judge once both withdraw',
   HANGS,
   async (t) => {
-    const { target, reviews } = await panel(
+    const { target, reviews, judged } = await panel(
       t,
       [{ ...changes('Alpha finding.'), summary: 'Alpha summary.' }, APPROVE],
       [{ ...changes('Bravo finding.'), summary: 'Bravo summary.' }, APPROVE],
@@ -145,15 +163,17 @@ test(
       expect(prompt).not.toContain(BRAVO);
     }
     expect(roles(target)).not.toContain('fixer');
+    expect(judged).toStrictEqual([]);
   },
 );
 
-test('a user whose reviewers still disagree after the cross-review sees one fixer get only the final open findings by reviewer number, and the next round start again at cycle 1 on the updated diff', async (t) => {
-  const { target, reviews } = await panel(
+test('a user whose reviewers still disagree after the cross-review sees the fixer get only the findings that the judge upholds, and the next round start again at cycle 1 on the updated diff', async (t) => {
+  const { target, reviews, judged } = await panel(
     t,
     [changes('Withdrawn finding.'), APPROVE, APPROVE],
     [changes('First wording.'), changes('Kept finding.'), APPROVE],
     { config: { maxReviewRounds: 2 } },
+    [changes('Upheld finding.')],
   );
   target.context.ports.diff = async () => `diff at head ${target.head()}`;
 
@@ -162,7 +182,9 @@ test('a user whose reviewers still disagree after the cross-review sees one fixe
   expect(report.outcome, report.reason).toBe('done');
   expect(roles(target).filter((role) => role === 'fixer')).toHaveLength(1);
   const fixer = promptFor(target, 'fixer');
-  expect(fixer).toMatch(attributed(2, 'Kept finding\\.'));
+  expect(fixer).toContain('Upheld finding.');
+  expect(fixer).not.toContain('Kept finding.');
+  expect(judged).toHaveLength(1);
   expect(fixer).not.toContain('Withdrawn finding.');
   expect(fixer).not.toContain('First wording.');
   expect(reviews).toHaveLength(6);
@@ -174,34 +196,213 @@ test('a user whose reviewers still disagree after the cross-review sees one fixe
   expect(diffOf(after!)).not.toBe(diffOf(before!));
 });
 
-test('a user whose two reviewers each keep a finding sees both findings reach the fixer with their reviewer numbers', async (t) => {
-  const { target } = await panel(
-    t,
-    [changes('Alpha finding.'), changes('Alpha finding.'), APPROVE],
-    [changes('Bravo finding.'), changes('Bravo finding.'), APPROVE],
-  );
+test('a user whose two reviewers each keep a finding sees the judge get the diff, findings and arguments by reviewer number without model names, and the fixer get only the merged finding of the judge', async (t) => {
+  const alpha = { ...changes('Alpha finding.'), summary: 'Alpha argument.' };
+  const bravo = { ...changes('Bravo finding.'), summary: 'Bravo argument.' };
+  const { target, judged } = await panel(t, [alpha, alpha, APPROVE], [bravo, bravo, APPROVE], {}, [
+    changes('Merged finding.'),
+  ]);
+  target.context.ports.diff = async () => 'unified-diff-of-the-change';
 
   const report = await target.run();
 
   expect(report.outcome, report.reason).toBe('done');
+  expect(judged).toHaveLength(1);
+  const [prompt] = judged;
+  expect(prompt).toContain('unified-diff-of-the-change');
+  expect(prompt).toMatch(attributed(1, 'Alpha finding\\.'));
+  expect(prompt).toMatch(attributed(2, 'Bravo finding\\.'));
+  expect(prompt).toMatch(attributed(1, 'Alpha argument\\.'));
+  expect(prompt).toMatch(attributed(2, 'Bravo argument\\.'));
+  expect(prompt).toMatch(/uphold/i);
+  expect(prompt).toMatch(/reject/i);
+  expect(prompt).toMatch(/merge/i);
+  expect(prompt).toMatch(/severity/i);
+  expect(prompt).toMatch(/(add|raise) no [^.]*finding|(not|never) (add|raise) [^.]*finding/i);
+  for (const model of [ALPHA, BRAVO, JUDGE]) {
+    expect(prompt).not.toContain(model);
+  }
   const fixer = promptFor(target, 'fixer');
-  expect(fixer).toMatch(attributed(1, 'Alpha finding\\.'));
-  expect(fixer).toMatch(attributed(2, 'Bravo finding\\.'));
+  expect(fixer).toContain('Merged finding.');
+  expect(fixer).not.toContain('Alpha finding.');
+  expect(fixer).not.toContain('Bravo finding.');
 });
 
-test('a user in the last review round whose reviewers keep only minor findings sees the change landed after the cross-review', async (t) => {
-  const { target, reviews } = await panel(
+test('a user who sets two reviewer models sees the first review once with no cross-review, the second only judge, and the change landed when the judge rejects the finding', async (t) => {
+  const { target, reviews, judged } = await panel(
     t,
-    [minor('Alpha taste.'), minor('Alpha taste.')],
-    [APPROVE, minor('Bravo taste.')],
-    { config: { maxReviewRounds: 1 } },
+    [changes('Alpha finding.')],
+    [],
+    {},
+    [APPROVE],
+    [ALPHA, JUDGE],
   );
 
   const report = await target.run();
 
   expect(report.outcome, report.reason).toBe('done');
-  expect(reviews).toHaveLength(4);
+  expect(reviews.map((review) => review.model)).toStrictEqual([ALPHA]);
+  expect(reviews[0]!.prompt).not.toMatch(/cycle \d of 2/i);
+  expect(judged).toHaveLength(1);
+  expect(judged[0]).toContain('Alpha finding.');
   expect(roles(target)).not.toContain('fixer');
+});
+
+test('a user who sets two reviewer models sees the change landed without a judge when the one reviewer finds nothing', async (t) => {
+  const { target, reviews, judged } = await panel(t, [APPROVE], [], {}, [], [ALPHA, JUDGE]);
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(reviews.map((review) => review.model)).toStrictEqual([ALPHA]);
+  expect(judged).toStrictEqual([]);
+});
+
+test('a user with a judge sees the reviewers and the judge spend one review round together in each round', async (t) => {
+  const { target, judged } = await panel(
+    t,
+    [changes('Alpha finding.'), APPROVE],
+    [],
+    { config: { maxReviewRounds: 2 } },
+    [changes('Upheld finding.')],
+    [ALPHA, JUDGE],
+  );
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(judged).toHaveLength(1);
+  expect(roles(target).filter((role) => role === 'fixer')).toHaveLength(1);
+});
+
+test('a user in the last review round whose judge rates a blocking finding as minor sees the change landed', async (t) => {
+  const { target, judged } = await panel(
+    t,
+    [changes('Alpha finding.')],
+    [],
+    { config: { maxReviewRounds: 1 } },
+    [minor('Alpha taste.')],
+    [ALPHA, JUDGE],
+  );
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(judged).toHaveLength(1);
+  expect(roles(target)).not.toContain('fixer');
+});
+
+test('a user in the last review round whose judge rates a minor finding as blocking sees nothing landed', async (t) => {
+  const { target } = await panel(
+    t,
+    [minor('Alpha taste.')],
+    [],
+    { config: { maxReviewRounds: 1 } },
+    [changes('Alpha finding.')],
+    [ALPHA, JUDGE],
+  );
+
+  await target.run();
+
+  expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+  expect(target.landed).toStrictEqual([]);
+});
+
+const JUDGE_FAILURES: Array<[string, Reply, string]> = [
+  ['gives no verdict', 'no verdict', 'needs-human'],
+  ['times out', new Error('the judge timed out'), 'error'],
+];
+
+for (const [failure, reply, outcome] of JUDGE_FAILURES) {
+  test(`a user whose judge ${failure} gets the issue handed over with nothing fixed or landed`, async (t) => {
+    const { target, judged } = await panel(
+      t,
+      [changes('Alpha finding.')],
+      [],
+      {},
+      [reply],
+      [ALPHA, JUDGE],
+    );
+
+    const report = await target.run();
+
+    expect(report.outcome).toBe(outcome);
+    expect(target.labels.at(-1)?.label).toBe('status:needs-human');
+    expect(judged).toHaveLength(1);
+    expect(roles(target)).not.toContain('fixer');
+    expect(target.landed).toStrictEqual([]);
+  });
+}
+
+test('a user whose judge fails briefly sees only the judge run again and the change landed', async (t) => {
+  vi.spyOn(REAL_CLOCK, 'sleep').mockResolvedValue(undefined);
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const { target, reviews, judged } = await panel(
+    t,
+    [changes('Alpha finding.')],
+    [],
+    {},
+    [new Error('fetch failed'), APPROVE],
+    [ALPHA, JUDGE],
+  );
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(reviews).toHaveLength(1);
+  expect(judged).toHaveLength(2);
+});
+
+test('a user whose judge changes HEAD gets the issue handed over with nothing landed', async (t) => {
+  const { target } = await panel(t, [changes('Alpha finding.')], [], {}, [], [ALPHA, JUDGE]);
+  const scripted = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.model === JUDGE) {
+      await target.context.ports.commitAll(request.cwd, 'judge commit');
+    }
+    return scripted(recorder, request);
+  };
+
+  const report = await target.run();
+
+  expect(report.reason).toBe('agent changed HEAD');
+  expect(target.landed).toStrictEqual([]);
+});
+
+test('a user whose judge edits the worktree sees the fixer start without the edits', async (t) => {
+  const { repo } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  const { target } = await panel(
+    t,
+    [changes('Alpha finding.'), APPROVE],
+    [],
+    { root: repo.root },
+    [changes('Upheld finding.')],
+    [ALPHA, JUDGE],
+  );
+  const seen: Array<{ implemented: string; added: boolean }> = [];
+  useGit(target, async (worktree) => {
+    seen.push({
+      implemented: await readFile(join(worktree, 'implementer.txt'), 'utf8'),
+      added: existsSync(join(worktree, 'judge.txt')),
+    });
+    await writeFiles(worktree, { 'fixer.txt': 'fixer\n' });
+  });
+  const scripted = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.model === JUDGE) {
+      await writeFiles(request.cwd, { 'implementer.txt': 'judge\n', 'judge.txt': 'judge\n' });
+    }
+    return scripted(recorder, request);
+  };
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(seen).toStrictEqual([{ implemented: 'implementer\n', added: false }]);
 });
 
 const FAILURES: Array<[string, Reply[], number, string]> = [

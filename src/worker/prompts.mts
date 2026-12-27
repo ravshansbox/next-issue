@@ -414,11 +414,26 @@ export function panelBlock(number: number, total: number, verdicts?: Verdict[]):
     '## Cross-review',
     `${identity} This is cycle 2 of 2, your final chance to revise your verdict.`,
     'Below are the first verdicts of all reviewers, yours included.',
-    ...verdicts.map(
-      (verdict, index) => `### Reviewer ${index + 1}\n${untrusted(JSON.stringify(verdict))}`,
-    ),
+    ...verdictSections(verdicts),
     'Check the findings against the code and challenge the ones that are wrong. Retain, revise or withdraw your own findings. Do not force consensus: you can disagree with the other reviewers.',
     'End with your final verdict in the same json form. It holds only the findings that you hold yourself.',
+  ]);
+}
+
+function verdictSections(verdicts: Verdict[]): string[] {
+  return verdicts.map(
+    (verdict, index) => `### Reviewer ${index + 1}\n${untrusted(JSON.stringify(verdict))}`,
+  );
+}
+
+export function judgementBlock(verdicts: Verdict[]): string {
+  return paragraphs([
+    '## Judgement',
+    'You are the judge, not one more reviewer. Below are the findings and arguments of the reviewers.',
+    ...verdictSections(verdicts),
+    'Check each finding against the diff and the code. Uphold it, reject it, merge it with other findings or change its severity.',
+    'Add no finding of your own, even where the instructions above ask you to look for problems.',
+    'End with your verdict in the same json form. It holds only the findings that you uphold.',
   ]);
 }
 

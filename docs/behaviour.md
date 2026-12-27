@@ -138,28 +138,35 @@ Format your base branch once before you start, or the first issue may change unr
 - A leading `pi:`, `claude:` or `codex:` always names the CLI, and takes precedence over `cli` and `start --cli`.
 - `models.reviewer` and `models.hunter` also take a non-empty list of settings. See [Several reviewers](#several-reviewers) and [Several hunters](#several-hunters).
 - Amazon Bedrock model IDs and ARNs work with `claude`, with or without `:<thinking>`. When `cli` is not `claude`, add the `claude:` prefix. A model counts as one when it starts with `arn:`, `anthropic.` or a region part and `anthropic.`, such as `us.anthropic.`.
-- When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter and the judge are not retried this way. Ignored files, edits inside submodules, and sockets and named pipes inside nested checkouts are not put back.
+- When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter and the hunt judge are not retried this way. Ignored files, edits inside submodules, and sockets and named pipes inside nested checkouts are not put back.
 - The agents read the project instructions that their CLI finds. `AGENTS.md` works with all three CLIs. In Claude Code, a `CLAUDE.md` takes precedence, so import `AGENTS.md` from it to keep both.
 - `.next-issue/notes.md` carries short lessons from one issue to the next.
 
 ### Several reviewers
 
-List two or more settings in `models.reviewer` to have each review the same diff. Edit the config file for this, as `set` writes a single setting.
+The order of a `models.reviewer` list matters: the last setting only judges, and the others review. Edit the config file for this, as `set` writes a single setting.
+
+| List                                     | Who reviews      | Who judges |
+| ---------------------------------------- | ---------------- | ---------- |
+| `["opus"]`                               | `opus`, as alone | nobody     |
+| `["sonnet", "opus"]`                     | `sonnet`         | `opus`     |
+| `["sonnet", "codex:gpt-5:high", "opus"]` | the first two    | `opus`     |
 
 ```json
 { "models": { "reviewer": ["pi:openai/gpt-5:high", "claude:opus:high"] } }
 ```
 
-A list with one entry runs one reviewer. With more, a review round has at most two cycles:
+A list with one entry works as a single setting. With more entries, a review round runs like this:
 
-1. All reviewers run at once. Each knows its number, but sees no other review of this cycle. When no reviewer has a finding, the change is approved and there is no second cycle.
-2. Otherwise all run once more at once. Each gets all the first verdicts by reviewer number, without model names, and keeps, revises or withdraws its own findings.
+1. All reviewers run at once. When there are two or more, each knows its number, but sees no other review of this cycle.
+2. When there are two or more reviewers and one has a finding, all run once more at once. Each gets all the first verdicts by reviewer number, without model names, and keeps, revises or withdraws its own findings.
+3. When the last verdicts of the reviewers hold no finding, the change is approved and the judge does not run. Otherwise the judge gets the diff and those verdicts by reviewer number, without model names. It upholds, rejects, merges or re-rates the findings, and is told to add none of its own.
 
-Only the verdicts of the last cycle count. Reviewers can disagree: there is no vote, and one fixer gets every finding that is still open, with its reviewer number. The change is approved only when no reviewer has an open finding. The severity rules are those of a single reviewer.
+Only the findings of the judge count as open, under the severity rules of a single reviewer. When none is open, the change is approved.
 
-When a reviewer fails, times out or gives no verdict in either cycle, the issue is handled as when a single reviewer does, and no partial result counts. The harness waits for the other reviewers to end before it cleans up.
+When a reviewer or the judge fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and no partial result counts. The harness waits for the other reviewers to end before it cleans up.
 
-Both cycles together count as one of `maxReviewRounds`. After a fix, the next round starts at cycle 1 on the new diff.
+The reviewers and the judge together count as one of `maxReviewRounds`. After a fix, the next round starts with the reviewers again on the new diff.
 
 The check of an issue that the implementer finds already done uses only the first entry.
 
