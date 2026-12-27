@@ -46,6 +46,11 @@ export async function openJob(
     state.pendingHandOver = earlierPending(pending);
     await writeState(repo, state);
   }
+  if (branch === context.base) {
+    throw new Error(
+      `the branch of issue #${issue.number} would be ${branch}, which is the default branch of the repository, so the issue cannot have its own branch`,
+    );
+  }
   if (state.squashing !== undefined) {
     await restoreSquashWorktree(repo, issue.number, branch, state.squashing);
   }

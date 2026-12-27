@@ -44,6 +44,7 @@ export async function fakeIssues(
   t: TestContext,
   issues: Issues,
   labels: Record<number, string[]> = {},
+  defaultBranch = 'main',
 ): Promise<FakeIssues> {
   const dir = await tempDir();
   const script = join(dir, 'gh.cjs');
@@ -86,7 +87,7 @@ const matches = (number) => {
   );
 };
 if (args[0] === 'repo' && args[1] === 'view') {
-  console.log(JSON.stringify({ defaultBranchRef: { name: 'main' } }));
+  console.log(JSON.stringify({ defaultBranchRef: { name: ${JSON.stringify(defaultBranch)} } }));
 } else if (args[0] === 'issue' && args[1] === 'view') {
   const number = args[2];
   if ([undefined, 'MISSING'].includes(issues[number])) fail('Could not resolve to an issue or pull request');

@@ -169,6 +169,9 @@ async function removeLeftovers(
     });
     await attempt(log, { branch }, async () => {
       for (const { name, sha } of await ports.issueBranches(repo, branch)) {
+        if (name === context.base) {
+          continue;
+        }
         await attempt(log, { branch: name }, async () => {
           const fields = { branch: name };
           if (
@@ -182,6 +185,9 @@ async function removeLeftovers(
       }
     });
     await attempt(log, { branch, remote: config.remote }, async () => {
+      if (branch === context.base) {
+        return;
+      }
       const sha = await ports.remoteBranchHead(repo, config.remote, branch);
       if (
         sha !== '' &&
@@ -271,10 +277,13 @@ export async function finish(
 async function deleteBranches(context: Context, log: Recorder, state: IssueState): Promise<void> {
   const { repo, ports, config } = context;
   const { branch } = state;
-  await removeOrKeep(context, log, 'branch.remote-kept', { branch }, () =>
-    ports.deleteRemoteBranch(repo, config.remote, branch, state.branchHead ?? ''),
-  );
-  for (const name of [branch, ...(await ports.disputeBranches(repo, branch))]) {
+  if (branch !== context.base) {
+    await removeOrKeep(context, log, 'branch.remote-kept', { branch }, () =>
+      ports.deleteRemoteBranch(repo, config.remote, branch, state.branchHead ?? ''),
+    );
+  }
+  const names = [branch, ...(await ports.disputeBranches(repo, branch))];
+  for (const name of names.filter((name) => name !== context.base)) {
     await removeOrKeep(context, log, 'branch.kept', { branch: name }, () =>
       ports.deleteBranch(repo, name),
     );
@@ -327,7 +336,7 @@ export async function putBackBeforeHandOver(
   worktree?: string,
 ): Promise<void> {
   const target = state.reviewing ?? state.squashing;
-  if (target === undefined) {
+  if (target === undefined || state.branch === context.base) {
     return;
   }
   const { repo, ports } = context;

@@ -26,8 +26,9 @@ async function clone(
   t: TestContext,
   issues: Issues,
   labels: Record<number, string[]> = {},
+  defaultBranch = 'main',
 ): Promise<Clone> {
-  const labelsOf = await fakeIssues(t, issues, labels);
+  const labelsOf = await fakeIssues(t, issues, labels, defaultBranch);
   const served = await tempDir();
   await git(served, 'init', '-q', '-b', 'main');
   await git(served, 'commit', '-q', '--allow-empty', '-m', 'base');
@@ -605,6 +606,23 @@ test('a user whose state file of a closed issue changes before they confirm clea
   expect(await exists(stateFile(root, 1007)), run.output()).toBe(true);
   expect(await readFile(stateFile(root, 1007), 'utf8')).toContain('newer work');
   expect(run.output()).toMatch(/kept state file \.next-issue\/1007\.json: .*changed/);
+});
+
+test('a user who runs clean --yes with default branch 42 and closed issue 42 keeps the local and remote base while issue 43 loses its branches', async (t) => {
+  const target = await clone(t, { 42: 'CLOSED', 43: 'CLOSED' }, {}, '42');
+  const { root, served } = target;
+  await git(served, 'branch', '42', 'main');
+  await branch(root, '42');
+  await leftovers(target, 43);
+
+  const run = clean(t, root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(await branches(root)).toContain('42');
+  expect(await branches(served)).toContain('42');
+  expect(run.output()).not.toContain('local branch 42');
+  expect(run.output()).not.toContain('remote branch 42');
+  await expectRemoved(target, 43);
 });
 
 test('a user who runs --help sees the clean command and its --yes option', async (t) => {

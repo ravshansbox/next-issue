@@ -225,7 +225,8 @@ async function findLeftovers(
   if (closed.size === 0) {
     return found;
   }
-  const base = await fetchBase(repo.root, await defaultBranch(repo), remote);
+  const baseBranch = await defaultBranch(repo);
+  const base = await fetchBase(repo.root, baseBranch, remote);
   const remoteBranches = [...closed.keys()].map(String).filter((name) => refs.remote.has(name));
   if (remoteBranches.length > 0) {
     await gitFetch(repo.root, [remote, ...remoteBranches.map((name) => `refs/heads/${name}`)]);
@@ -256,7 +257,7 @@ async function findLeftovers(
       add(`${name}${detached}`, () => deleteWorktree(repo, worktree));
     }
     for (const [branch, sha] of refs.local) {
-      if (branchIssue(branch) !== issue) {
+      if (branch === baseBranch || branchIssue(branch) !== issue) {
         continue;
       }
       const holder = (await holders(worktrees, branch)).find((worktree) => worktree !== removable);
@@ -267,7 +268,7 @@ async function findLeftovers(
       add(`local branch ${branch}${await notLanded(sha)}`, () => deleteLocal(repo, branch, sha));
     }
     const sha = refs.remote.get(String(issue));
-    if (sha !== undefined) {
+    if (sha !== undefined && String(issue) !== baseBranch) {
       add(`remote branch ${issue} on ${remote}${await notLanded(sha)}`, () =>
         deleteRemote(repo, remote, String(issue), sha),
       );
