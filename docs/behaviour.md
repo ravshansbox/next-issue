@@ -213,7 +213,7 @@ When an issue fails and the run cannot hand it over because it cannot reach GitH
 
 ### Hunt for bugs
 
-Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which also turns watching on. While fewer than `huntCap` issues are ready, a hunter agent looks for bugs and files them as ready issues with the `source:hunt` label. A run claims them with no check by a person.
+Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which also turns watching on. While fewer than `huntCap` issues are ready, a hunter agent looks for bugs and files them as ready issues with the `source:hunt` label. A run claims them with no check by a person, as soon as it has a free slot: it does not wait for its other issues to end.
 
 `huntSeverity` or `--hunt-severity` sets the lowest severity that it files. Before the hunter applies this threshold, it assesses the likely exposure, the user impact and the available workarounds. Losing work in normal use is high, while a rare configuration or a cosmetic wrong result alone is not. It skips a finding below the threshold instead of raising its severity. The built-in instructions also make it explain the supported workflow and the expectation that the failure violates, skip proposed enhancements without such evidence, and check related paths for the same cause before it files separate reports. To give the hunter your own instructions, write `.next-issue/hunt.md`.
 

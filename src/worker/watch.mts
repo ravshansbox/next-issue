@@ -42,13 +42,15 @@ export async function watchIssues(watch: Watch): Promise<LoopResult> {
       return hunt;
     },
   };
+  const { lookNow, wake } = wakeable(watch.lookNow);
   const hunting =
     hunter === undefined
       ? undefined
-      : keepHunting({ ...watch, hunter }, running, failed, ended.signal);
+      : keepHunting({ ...watch, hunter }, running, failed, ended.signal, wake);
   try {
     return await watchPasses(failed, () => currentHunt, {
       ...watch,
+      lookNow,
       process: async (issue, slot) => {
         running.add(issue.number);
         try {
@@ -66,11 +68,33 @@ export async function watchIssues(watch: Watch): Promise<LoopResult> {
   }
 }
 
+function wakeable(outer?: () => AbortSignal): { lookNow: () => AbortSignal; wake: () => void } {
+  let own = new AbortController();
+  let source: AbortSignal | undefined;
+  let combined: AbortSignal | undefined;
+  return {
+    lookNow: () => {
+      const next = outer?.();
+      if (combined === undefined || next !== source) {
+        source = next;
+        combined = next === undefined ? own.signal : AbortSignal.any([next, own.signal]);
+      }
+      return combined;
+    },
+    wake: () => {
+      own.abort();
+      own = new AbortController();
+      combined = undefined;
+    },
+  };
+}
+
 async function keepHunting(
   watch: Watch,
   running: Set<number>,
   failed: ReadonlySet<number>,
   signal: AbortSignal,
+  filed: () => void,
 ): Promise<void> {
   const hunting = watch.hunting ?? onOff(true);
   while (!signal.aborted) {
@@ -82,6 +106,7 @@ async function keepHunting(
       watch.issues,
       () => signal.aborted || watch.stop(),
       signal,
+      filed,
       watch.beforeHunt,
     );
     const changes = [signal, hunting.changed(), watch.watching?.changed()];
@@ -97,6 +122,7 @@ async function huntIssues(
   issues: Loop['issues'],
   stopped: () => boolean,
   signal: AbortSignal,
+  filed: () => void,
   beforeHunt?: () => Promise<void>,
 ): Promise<void> {
   let step = 0;
@@ -123,6 +149,7 @@ async function huntIssues(
       if (await hunter.hunt(hunter.cap - waiting)) {
         step = 0;
         await issues(running).catch(() => undefined);
+        filed();
       }
     }
     if (stopped() || !hunting.on()) {
