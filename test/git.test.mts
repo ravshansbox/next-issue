@@ -37,7 +37,7 @@ test('the worker reads every remote form', () => {
 test('the worker keeps the host of a GitHub Enterprise remote in every form', () => {
   const expected = { host: 'github.example.com', owner: 'acme', name: 'tool' };
   expect(parseRemote('git@github.example.com:acme/tool.git')).toStrictEqual(expected);
-  expect(parseRemote('ssh://git@GitHub.Example.com:2222/acme/tool.git')).toStrictEqual(expected);
+  expect(parseRemote('ssh://git@github.example.com:2222/acme/tool.git')).toStrictEqual(expected);
   expect(parseRemote('https://user@github.example.com/acme/tool.git')).toStrictEqual(expected);
   expect(parseRemote('https://github.example.com:8443/acme/tool')).toStrictEqual(expected);
   expect(parseRemote('acme@acme.ghe.com:acme/tool.git')).toStrictEqual({
@@ -65,13 +65,16 @@ test('a user whose remote names an ssh host alias gets the real host of that ali
   expect(detected.host).toBe('github.example.com');
 });
 
-test('a user whose remote uses the ssh.github.com endpoint on port 443 gets gh calls on github.com', () => {
+test('a user whose remote uses the ssh.github.com endpoint on port 443 gets gh calls on github.com', async () => {
+  const { repo: clone } = await clones();
+  await git(clone.root, 'remote', 'add', 'work', 'git@github.com:acme/tool.git');
   for (const url of [
     'ssh://git@ssh.github.com:443/acme/tool.git',
     'git@ssh.github.com:acme/tool.git',
     'ssh://git@SSH.GitHub.com:443/acme/tool',
   ]) {
-    const repo = { ...parseRemote(url), root: '/tmp' };
+    await git(clone.root, 'remote', 'set-url', 'work', url.trim());
+    const repo = await detectRepo(clone.root, 'work');
     expect(repoArg(repo), url).toBe('github.com/acme/tool');
     expect(hostname(repo), url).toStrictEqual(['--hostname', 'github.com']);
     expect(hostOf(repo), url).toBe('github.com');

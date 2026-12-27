@@ -136,6 +136,36 @@ test('a skill that resolves context for an ssh alias gets the host of the alias'
   });
 });
 
+test.for(['git@github-Work:acme/tool.git', 'ssh://git@github-Work/acme/tool.git'])(
+  'a user whose remote %s names an ssh alias with a capital letter gets the host that ssh resolves for that alias',
+  async (url, t) => {
+    const root = await repository();
+    await must('git', ['remote', 'add', 'origin', url], { cwd: root });
+    const bin = await tempDir();
+    const sshConfig = join(bin, 'ssh_config');
+    await writeFile(sshConfig, 'Host github-Work\n  HostName github.com\n  User git\n');
+    const ssh = await must('sh', ['-c', 'command -v ssh']);
+    await fakeSsh(t, bin, `#!/bin/sh\nexec "${ssh}" -F "${sshConfig}" "$@"\n`);
+    expect(await context(root)).toMatchObject({ host: 'github.com', owner: 'acme', name: 'tool' });
+  },
+);
+
+test.for([
+  ['git@GitHub.com:acme/tool.git', 'github.com'],
+  ['git@SSH.GitHub.com:acme/tool.git', 'github.com'],
+  ['git@GitHub.Example.com:acme/tool.git', 'github.example.com'],
+  ['ssh://git@GitHub.Example.com:2222/acme/tool.git', 'github.example.com'],
+  ['https://GitHub.Example.com/acme/tool.git', 'github.example.com'],
+] as const)(
+  'a user whose remote %s has capital letters and no ssh alias gets the host %s',
+  async ([url, host], t) => {
+    const root = await repository();
+    await must('git', ['remote', 'add', 'origin', url], { cwd: root });
+    await fakeSsh(t, await tempDir(), '#!/bin/sh\nexit 1\n');
+    expect(await context(root)).toMatchObject({ host });
+  },
+);
+
 test('a skill that resolves context for an ssh alias to ssh.github.com gets github.com as the host', async (t) => {
   const root = await repository();
   await must('git', ['remote', 'add', 'work', 'git@gh-443:acme/tool.git'], { cwd: root });

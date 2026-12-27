@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
-import { parseRemote, revision } from '../src/shared/git.mts';
+import { detectRepo, revision } from '../src/shared/git.mts';
 import { hunt, hunter, huntWorktree } from '../src/worker/hunt.mts';
 import { ISSUE_SECTIONS } from '../src/worker/issue-format.mts';
 import { ensureLabel } from '../src/shared/labels.mts';
@@ -369,7 +369,9 @@ test('a user whose remote uses the ssh.github.com endpoint sees the hunter told 
   const target = await harness(t, {
     hunterText: 'Filed.\nissue: https://github.com/acme/tool/issues/3',
   });
-  target.context.repo.host = parseRemote('ssh://git@ssh.github.com:443/acme/tool.git').host;
+  const { repo } = await clones();
+  await git(repo.root, 'remote', 'add', 'work', 'ssh://git@ssh.github.com:443/acme/tool.git');
+  target.context.repo.host = (await detectRepo(repo.root, 'work')).host;
   expect(await hunter(target.context).hunt(1)).toBe(true);
   const prompt = target.prompts[0]!.prompt;
   expect(prompt).toMatch(/gh issue list --repo github\.com\/acme\/tool /);

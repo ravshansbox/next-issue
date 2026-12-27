@@ -39,7 +39,7 @@ export function parseRemote(url: string): Remote {
     const match = pattern.exec(url.trim());
     if (match?.groups) {
       return {
-        host: githubHost(match.groups.host!),
+        host: match.groups.host!,
         owner: match.groups.owner!,
         name: match.groups.name!,
       };
@@ -49,14 +49,15 @@ export function parseRemote(url: string): Remote {
 }
 
 async function sshHost(url: string, host: string): Promise<string> {
-  if (host === 'github.com' || /^https?:/.test(url.trim())) {
-    return host;
+  const known = githubHost(host);
+  if (known === 'github.com' || /^https?:/.test(url.trim())) {
+    return known;
   }
   const result = await run('ssh', ['-G', '--', host]).catch(() => undefined);
   const resolved = /^hostname[^\S\r\n]+(\S+)$/m.exec(result?.stdout ?? '')?.[1];
   return result !== undefined && succeeded(result) && resolved !== undefined
     ? githubHost(resolved)
-    : host;
+    : known;
 }
 
 export async function repoRoot(cwd: string): Promise<string> {
