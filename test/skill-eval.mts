@@ -87,6 +87,23 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
       'ask again until no material question is open',
       /Ask again until no material question is open/,
     ],
+    [
+      'require every issue title, also of a split, to be a conventional commit subject',
+      /^(?=.*\btitles?\b)(?=.*\bconventional commit)(?=.*\bsplit\b).*$/im,
+    ],
+    ['give the title format', /`<type>\(<scope>\): <what changes>`/],
+    [
+      'leave the title scope optional',
+      /\bscope\b.{0,40}\boptional\b|\boptional\b.{0,40}\bscope\b/i,
+    ],
+    [
+      'allow `!` in the title of a breaking change',
+      /`!`.{0,60}\bbreaking\b|\bbreaking\b.{0,60}`!`/i,
+    ],
+    [
+      'show a conventional commit subject as the title placeholder of the plan',
+      /^(?![\s\S]*"title": "<title>")(?=[\s\S]*"title": "(?:<type>[^"]*: <[^"]+>|<conventional commit subject>)")/,
+    ],
     ['carry existing blockers in blockedBy', /`blockedBy` holds the numbers of existing issues/],
     ['carry split dependencies in dependsOn', /`dependsOn`/],
     ['submit the plan with the create-issue command', /npx -y next-issue@latest create-issue/],
@@ -476,6 +493,17 @@ function checkPlan(skill: string, scenario: Scenario, failures: string[]): void 
   });
 }
 
+function checkTitles(skill: string, scenario: Scenario, failures: string[]): void {
+  const issues = (planFrom(scenario.actions)?.issues ?? []) as Array<{ title?: unknown }>;
+  issues.forEach((issue, index) => {
+    if (!/^[a-z]+(?:\([^()]+\))?!?: \S/.test(String(issue.title))) {
+      failures.push(
+        `${skill}/${scenario.id} plan issue ${index + 1} title ${JSON.stringify(issue.title)} is not a conventional commit subject`,
+      );
+    }
+  });
+}
+
 function checkFailures(skill: string, scenario: Scenario, failures: string[]): void {
   const tools = scenario.actions.filter((action): action is ToolAction => action.kind === 'tool');
   for (const rule of scenario.expected.failedTools ?? []) {
@@ -518,6 +546,7 @@ export function evaluateScenario(skill: string, skillText: string, scenario: Sce
   checkForbidden(skill, scenario, failures);
   checkOrder(skill, scenario, failures);
   checkPlan(skill, scenario, failures);
+  checkTitles(skill, scenario, failures);
   checkFailures(skill, scenario, failures);
   return { skill, scenario: scenario.id, passed: failures.length === 0, failures };
 }

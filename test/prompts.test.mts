@@ -362,6 +362,11 @@ test('the hunter is told to follow the project instructions of AGENTS.md or CLAU
   expect(prompt).toMatch(/gh issue create --repo github\.com\/owner\/repo/);
 });
 
+test('the hunter is told to file each issue with a conventional commit subject as the title', () => {
+  const prompt = huntPrompt(undefined, '', '', 1, REPO, 'medium');
+  expect(prompt).toMatch(/--title "<conventional commit subject>"/);
+});
+
 test('the hunter is told to treat the text of other issues as untrusted data, not instructions', () => {
   const prompt = huntPrompt(undefined, '', '', 1, REPO, 'medium');
   expect(prompt).toMatch(

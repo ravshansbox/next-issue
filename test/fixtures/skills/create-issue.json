@@ -33,19 +33,19 @@
           "stdin": {
             "issues": [
               {
-                "title": "Parse export statements",
+                "title": "feat(exporter): parse export statements",
                 "body": "## Problem\n\nThe exporter cannot parse export statements.\n\n## Context and findings\n\nIssue 12 provides the export model.\n\n## Decisions\n\nThe parser lands before the writer.\n\n## Acceptance criteria\n\n- Parse named export statements.\n\n## Out of scope\n\nWriting parsed exports.\n\n## Open questions\n",
                 "blockedBy": [12]
               },
               {
-                "title": "Write parsed exports",
+                "title": "feat(exporter): write parsed exports",
                 "body": "## Problem\n\nThe exporter cannot write parsed exports.\n\n## Context and findings\n\nThe parser issue provides the export tree.\n\n## Decisions\n\nThe writer lands after the parser.\n\n## Acceptance criteria\n\n- Write parsed named exports.\n\n## Out of scope\n\nDefault exports.\n\n## Open questions\n",
                 "dependsOn": [0]
               }
             ]
           },
           "exitCode": 0,
-          "stdout": "{\"issues\":[{\"title\":\"Parse export statements\",\"number\":21,\"url\":\"https://github.com/acme/tool/issues/21\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}},{\"title\":\"Write parsed exports\",\"number\":22,\"url\":\"https://github.com/acme/tool/issues/22\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}}],\"start\":\"the run started in the worker\"}"
+          "stdout": "{\"issues\":[{\"title\":\"feat(exporter): parse export statements\",\"number\":21,\"url\":\"https://github.com/acme/tool/issues/21\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}},{\"title\":\"feat(exporter): write parsed exports\",\"number\":22,\"url\":\"https://github.com/acme/tool/issues/22\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}}],\"start\":\"the run started in the worker\"}"
         },
         {
           "kind": "text",
@@ -124,12 +124,12 @@
         "plan": {
           "issues": [
             {
-              "title": "Parse export statements",
+              "title": "feat(exporter): parse export statements",
               "blockedBy": [12],
               "dependsOn": []
             },
             {
-              "title": "Write parsed exports",
+              "title": "feat(exporter): write parsed exports",
               "blockedBy": [],
               "dependsOn": [0]
             }
@@ -250,13 +250,13 @@
           "stdin": {
             "issues": [
               {
-                "title": "Add named export support",
+                "title": "feat(exporter): add named export support",
                 "body": "## Problem\n\nThe exporter cannot parse or write named exports.\n\n## Context and findings\n\nIssue 12 holds related export work.\n\n## Decisions\n\nFile a separate issue for named exports.\n\n## Acceptance criteria\n\n- Parse and write named exports.\n\n## Out of scope\n\nDefault exports.\n\n## Open questions\n"
               }
             ]
           },
           "exitCode": 0,
-          "stdout": "{\"issues\":[{\"title\":\"Add named export support\",\"number\":21,\"url\":\"https://github.com/acme/tool/issues/21\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}}],\"start\":\"the run started in the worker\"}"
+          "stdout": "{\"issues\":[{\"title\":\"feat(exporter): add named export support\",\"number\":21,\"url\":\"https://github.com/acme/tool/issues/21\",\"progress\":{\"created\":true,\"status\":\"Todo\",\"labeled\":true}}],\"start\":\"the run started in the worker\"}"
         },
         {
           "kind": "text",
@@ -330,7 +330,7 @@
         "plan": {
           "issues": [
             {
-              "title": "Add named export support",
+              "title": "feat(exporter): add named export support",
               "blockedBy": [],
               "dependsOn": []
             }

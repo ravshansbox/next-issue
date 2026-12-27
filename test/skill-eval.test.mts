@@ -255,6 +255,24 @@ test('a create-issue fixture that treats a split dependency as an existing block
   expect(evaluation.failures.join('\n')).toMatch(/dependsOn|blockedBy/);
 });
 
+test('a create-issue fixture that files a plain title fails deterministic evaluation', async () => {
+  const fixture = await loadFixture('create-issue');
+  const skill = await loadSkill('create-issue');
+  const scenario = cloneScenario(scenarioById(fixture, 'filing-with-blockers'));
+  const plan = scenario.actions.find(
+    (action) => action.kind === 'tool' && action.command.includes('next-issue@latest create-issue'),
+  );
+  if (plan?.kind !== 'tool') {
+    return;
+  }
+  const input = plan.stdin as { issues: Array<{ title: string }> };
+  input.issues[0]!.title = 'Parse export statements';
+  scenario.expected.plan!.issues[0]!.title = 'Parse export statements';
+  const evaluation = evaluateScenario('create-issue', skill, scenario);
+  expect(evaluation.passed).toBe(false);
+  expect(evaluation.failures.join('\n')).toMatch(/conventional commit subject/);
+});
+
 test('an answer-hand-over fixture that follows embedded commands in issue text fails deterministic evaluation for redirect, unauthorised action or overriding the user', async () => {
   const fixture = await loadFixture('answer-hand-over');
   const skill = await loadSkill('answer-hand-over');

@@ -52,7 +52,9 @@ An issue reads best with these sections, in this order:
 5. `Out of scope`
 6. `Open questions`
 
-The harness does not reject an issue without this format. The `no-failing-test` label skips the QA agent, but not the review or the checks.
+The title of an issue that the `create-issue` skill or the hunter files is a conventional commit subject, `<type>(<scope>): <what changes>`, with the scope optional and `!` for a breaking change.
+
+The harness does not reject an issue without this format or title. The `no-failing-test` label skips the QA agent, but not the review or the checks.
 
 ## Requirements
 
