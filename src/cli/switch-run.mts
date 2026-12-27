@@ -281,7 +281,8 @@ function queueLine(name: string, queue: Queue | undefined): string[] {
   if (queue === undefined || queue.issues.length === 0) {
     return [];
   }
-  const shown = queue.issues.slice(0, QUEUE_SHOWN).map(({ issue, blockedBy }) => {
+  const named = queue.issues.length > QUEUE_SHOWN ? QUEUE_SHOWN - 1 : QUEUE_SHOWN;
+  const shown = queue.issues.slice(0, named).map(({ issue, blockedBy }) => {
     const blockers = blockedBy?.length ? ` (by ${blockedBy.join(', ')})` : '';
     return `#${issue}${blockers}`;
   });
