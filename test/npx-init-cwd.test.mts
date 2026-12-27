@@ -130,6 +130,10 @@ for (const [agent, worktreeOf] of [
     'the hunter in the hunt worktree',
     async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin')).path,
   ],
+  [
+    'the second hunter in its hunt worktree',
+    async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin', 2)).path,
+  ],
 ] as const) {
   test(`a user who starts the harness with npx has ${agent} run commands without the INIT_CWD of npx`, async (t) => {
     const { repo } = await npxClones();

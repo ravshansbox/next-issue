@@ -4,7 +4,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep 
 export const WORKTREE_DIR = '.worktrees';
 
 const HARNESS_WORKTREE = new RegExp(
-  `^(.*)${sep}${WORKTREE_DIR.replace('.', '\\.')}${sep}next-issue-(?:\\d+|hunt)(?=${sep}|$)`,
+  `^(.*)${sep}${WORKTREE_DIR.replace('.', '\\.')}${sep}next-issue-(?:\\d+|hunt(?:-\\d+)?)(?=${sep}|$)`,
 );
 
 const TOOL_FOLDER = `${sep}${join('node_modules', '.bin')}`;

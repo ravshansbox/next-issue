@@ -3,11 +3,11 @@ import { delimiter, join, sep } from 'node:path';
 import { expect, test, vi, type TestContext } from 'vitest';
 import { must } from '../src/shared/exec.mts';
 import type { Repo } from '../src/shared/git.mts';
-import { huntWorktree } from '../src/worker/hunt.mts';
+import { hunter, huntWorktree } from '../src/worker/hunt.mts';
 import { PORTS } from '../src/worker/ports.mts';
 import { clones, git } from './clones.mts';
 import { fakeClaude, text, toolUse } from './fake-claude.mts';
-import { harness } from './harness.mts';
+import { harness, result } from './harness.mts';
 import { pushBase, useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
 
@@ -144,6 +144,42 @@ test('a user who starts the harness from an activated Python virtual environment
   expect(await imported()).toBe(join(main, 'app.py'));
 }, 120_000);
 
+test('a user who lists two hunters and a judge and starts the harness from an activated Python virtual environment keeps that environment on the main worktree after a hunt', async (t) => {
+  const { repo, other } = await venvClones();
+  const main = await realpath(repo.root);
+  await pushBase(other, PROJECT);
+  await git(main, 'pull', '-q', 'origin', 'main');
+  await must('python3', ['-m', 'venv', '.venv'], { cwd: main });
+  const environment = join(main, '.venv');
+  const python = join(environment, 'bin', 'python');
+  await must(python, ['-m', 'pip', 'install', '-q', '-e', '.'], { cwd: main });
+  const elsewhere = await tempDir();
+  const imported = () =>
+    must(python, ['-c', 'import app; print(app.__file__)'], { cwd: elsewhere });
+  expect(await imported()).toBe(join(main, 'app.py'));
+  await activate(t, environment);
+  const target = await harness(t, {
+    root: main,
+    config: {
+      models: { hunter: ['sonnet', 'haiku', 'opus'] },
+      commands: {
+        setup: 'python3 -m venv .venv && pip install -q -e .',
+        format: 'true',
+        typecheck: 'true',
+        lint: 'true',
+        test: 'true',
+      },
+    },
+  });
+  const { discardChanges, revision, runSetup } = PORTS;
+  Object.assign(target.context.ports, { huntWorktree, discardChanges, revision, runSetup });
+  target.context.ports.runAgent = async () => result('candidate: none');
+
+  await hunter(target.context).hunt(1);
+
+  expect(await imported()).toBe(join(main, 'app.py'));
+}, 120_000);
+
 test('a user who starts the harness with an activated environment of the main worktree has setup, format, the checks and the git hooks use the same environment folder of the issue worktree at the same PATH position', async (t) => {
   const { repo } = await venvClones();
   const { before, after } = await activate(t, join(repo.root, ENVIRONMENT));
@@ -204,6 +240,10 @@ for (const [agent, worktreeOf] of [
   [
     'the hunter in the hunt worktree',
     async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin')).path,
+  ],
+  [
+    'the second hunter in its hunt worktree',
+    async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin', 2)).path,
   ],
 ] as const) {
   test(`a user who starts the harness with an activated environment of the main worktree has ${agent} use the same environment folder of that worktree at the same PATH position`, async (t) => {
