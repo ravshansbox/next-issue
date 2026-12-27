@@ -149,6 +149,30 @@ test('a user who runs set --global in a repository changes only the global file 
   expect(await repositoryFile(root)).toStrictEqual({ commands: COMMANDS, concurrency: 2 });
 });
 
+for (const key of ['models.reviewer', 'models.hunter']) {
+  const role = key.split('.')[1]!;
+
+  test(`a user who runs set --global ${key} with --append and --remove changes only the global list, without copying the repository model`, async () => {
+    const home = await userHome({ cli: 'codex' });
+    const fields = { models: { [role]: 'acme/local' } };
+    const root = await repositoryWith(fields);
+    await run(home, root, 'set', '--global', key, '--append', 'acme/alpha');
+    expect(await globalFile(home)).toStrictEqual({
+      cli: 'codex',
+      models: { [role]: ['acme/alpha'] },
+    });
+    await run(home, root, 'set', '--global', key, '--append', 'acme/beta');
+    expect(await globalFile(home)).toStrictEqual({
+      cli: 'codex',
+      models: { [role]: ['acme/alpha', 'acme/beta'] },
+    });
+    await run(home, root, 'set', '--global', key, '--remove', 'acme/alpha');
+    await run(home, root, 'set', '--global', key, '--remove', 'acme/beta');
+    expect(await globalFile(home)).toStrictEqual({ cli: 'codex' });
+    expect(await repositoryFile(root)).toStrictEqual({ commands: COMMANDS, ...fields });
+  });
+}
+
 const REFUSED = [
   { problem: 'an invalid value', key: 'concurrency', change: ['0'] },
   { problem: 'an unknown key', key: 'foo', change: ['1'] },

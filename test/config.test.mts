@@ -7,6 +7,7 @@ import {
   configValueText,
   loadConfig,
   managedLabels,
+  type ConfigChange,
   setConfigValue,
   writeDefaultConfig,
 } from '../src/shared/config.mts';
@@ -600,6 +601,115 @@ test('a user who appends to or removes from a key that is not a list gets an err
       { kind, value: '2' },
       new RegExp(`\`--${kind}\` works only on a list, and \`concurrency\` is not one`),
     );
+  }
+});
+
+const LIST_ROLES = ['reviewer', 'hunter'] as const;
+
+async function rootWithModels(models: Record<string, unknown>): Promise<string> {
+  return root(JSON.stringify({ commands: COMMANDS, models }));
+}
+
+async function refusedModelChange(
+  models: Record<string, unknown>,
+  key: string,
+  change: ConfigChange,
+  error: RegExp,
+): Promise<void> {
+  const dir = await rootWithModels(models);
+  const before = await readFile(join(dir, CONFIG_FILE), 'utf8');
+  await expect(setConfigValue(dir, key, change)).rejects.toThrow(error);
+  expect(await readFile(join(dir, CONFIG_FILE), 'utf8')).toBe(before);
+}
+
+for (const role of LIST_ROLES) {
+  const key = `models.${role}`;
+
+  test(`a user who appends to a ${key} list gets the model added at the end`, async () => {
+    const dir = await rootWithModels({ [role]: ['b', 'a'] });
+    await setConfigValue(dir, key, { kind: 'append', value: 'c' });
+    expect(await fileOf(dir)).toStrictEqual({
+      commands: COMMANDS,
+      models: { [role]: ['b', 'a', 'c'] },
+    });
+  });
+
+  test(`a user who appends to a single ${key} model gets a list of the old model and then the new one`, async () => {
+    const dir = await rootWithModels({ [role]: 'b' });
+    await setConfigValue(dir, key, { kind: 'append', value: 'a' });
+    expect(await fileOf(dir)).toStrictEqual({
+      commands: COMMANDS,
+      models: { [role]: ['b', 'a'] },
+    });
+  });
+
+  test(`a user who appends to a null or missing ${key} gets a list with only the new model`, async () => {
+    for (const models of [{ [role]: null }, { qa: 'q' }]) {
+      const dir = await rootWithModels(models);
+      await setConfigValue(dir, key, { kind: 'append', value: 'a' });
+      expect(await fileOf(dir)).toStrictEqual({
+        commands: COMMANDS,
+        models: { ...models, [role]: ['a'] },
+      });
+    }
+  });
+
+  test(`a user who appends a model that ${key} holds already gets an error and the file unchanged`, async () => {
+    for (const current of [['a', 'b'], 'a']) {
+      await refusedModelChange(
+        { [role]: current },
+        key,
+        { kind: 'append', value: 'a' },
+        new RegExp(`\\\`models\\.${role}\\\` holds \\\`a\\\` already`),
+      );
+    }
+  });
+
+  test(`a user who removes a model from a ${key} list keeps the others in order`, async () => {
+    const dir = await rootWithModels({ [role]: ['c', 'b', 'a'] });
+    await setConfigValue(dir, key, { kind: 'remove', value: 'b' });
+    expect(await fileOf(dir)).toStrictEqual({
+      commands: COMMANDS,
+      models: { [role]: ['c', 'a'] },
+    });
+  });
+
+  test(`a user who removes the only ${key} model, as a list or a single setting, gets the key deleted`, async () => {
+    for (const current of [['a'], 'a']) {
+      const dir = await rootWithModels({ qa: 'q', [role]: current });
+      await setConfigValue(dir, key, { kind: 'remove', value: 'a' });
+      expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS, models: { qa: 'q' } });
+    }
+  });
+
+  test(`a user who removes a model that ${key} does not hold gets an error and the file unchanged`, async () => {
+    for (const models of [{ [role]: ['a', 'b'] }, { [role]: 'a' }, { [role]: null }, {}]) {
+      await refusedModelChange(
+        models,
+        key,
+        { kind: 'remove', value: 'z' },
+        new RegExp(`\\\`models\\.${role}\\\` does not hold \\\`z\\\``),
+      );
+    }
+  });
+
+  test(`a user who sets ${key} to one model replaces the whole list`, async () => {
+    const dir = await rootWithModels({ [role]: ['a', 'b'] });
+    await setConfigValue(dir, key, { kind: 'value', value: 'c' });
+    expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS, models: { [role]: 'c' } });
+  });
+}
+
+test('a user who appends to or removes from another model role gets an error and the file unchanged', async () => {
+  for (const role of ['default', 'qa', 'implementer', 'fixer']) {
+    for (const kind of ['append', 'remove'] as const) {
+      await refusedModelChange(
+        { [role]: 'a' },
+        `models.${role}`,
+        { kind, value: 'a' },
+        new RegExp(`\\\`--${kind}\\\` works only on a list`),
+      );
+    }
   }
 });
 

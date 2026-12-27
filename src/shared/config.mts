@@ -469,7 +469,7 @@ type ConfigValue = string | number | null | unknown[] | Record<string, unknown>;
 
 type ConfigKey = {
   path: string[];
-  kind: 'number' | 'text' | 'list' | 'group';
+  kind: 'number' | 'text' | 'list' | 'textOrList' | 'group';
   fallback?: ConfigValue;
 };
 
@@ -480,7 +480,8 @@ function configKey(key: string): ConfigKey {
   if (path.length === 2 && Object.hasOwn(GROUPS, field!) && GROUPS[field!]!.includes(name!)) {
     const labels: Record<string, string> = FILE_DEFAULTS.labels;
     const fallback = { commands: undefined, labels: labels[name!], models: null }[field!];
-    return { path, kind: 'text', fallback };
+    const takesList = field === 'models' && (name === 'reviewer' || name === 'hunter');
+    return { path, kind: takesList ? 'textOrList' : 'text', fallback };
   }
   if (path.length !== 1 || !FIELDS.includes(field!)) {
     throw unknown;
@@ -672,11 +673,11 @@ function changedList(
   found: ConfigKey,
   current: unknown,
   change: { kind: 'append' | 'remove'; value: string },
-): unknown[] {
-  if (found.kind !== 'list') {
+): unknown[] | undefined {
+  if (found.kind !== 'list' && found.kind !== 'textOrList') {
     throw new Error(`\`--${change.kind}\` works only on a list, and \`${key}\` is not one`);
   }
-  const list: unknown[] = Array.isArray(current) ? current : [];
+  const list: unknown[] = [current ?? []].flat();
   const holds = list.includes(change.value);
   if (change.kind === 'append') {
     if (holds) {
@@ -687,5 +688,6 @@ function changedList(
   if (!holds) {
     throw new Error(`\`${key}\` does not hold \`${change.value}\``);
   }
-  return list.filter((entry) => entry !== change.value);
+  const kept = list.filter((entry) => entry !== change.value);
+  return found.kind === 'textOrList' && kept.length === 0 ? undefined : kept;
 }

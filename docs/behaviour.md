@@ -144,7 +144,9 @@ Format your base branch once before you start, or the first issue may change unr
 
 ### Several reviewers
 
-The order of a `models.reviewer` list matters: the last setting only judges, and the others review. Edit the config file for this, as `set` writes a single setting.
+The order of a `models.reviewer` list matters: the last setting only judges, and the others review. Build the list with `set models.reviewer --append <model>`, which adds at the end. The appended model judges only when the resulting list holds at least two models. Edit the config file to reorder a list.
+
+`--append` and `--remove <model>` work on `models.reviewer` and `models.hunter`, also with `-g`, where they change the global file only and copy no model into it. `--append` adds a model at the end of the list, turns a single setting into a list of the old model and the new one, and starts a list when the setting is `null` or missing. It refuses a model that is set already. `--remove` keeps the order of the other models, deletes the key with the last model and refuses a model that is not set. `set models.reviewer <model>` still replaces the whole setting with one model.
 
 | List                                     | Who reviews      | Who judges |
 | ---------------------------------------- | ---------------- | ---------- |
@@ -230,7 +232,7 @@ Before the hunter starts, the harness runs the `setup` command in the hunt workt
 
 ### Several hunters
 
-The order of a `models.hunter` list matters: the last setting only judges, and the others hunt. Edit the config file for this, as `set` writes a single setting.
+The order of a `models.hunter` list matters: the last setting only judges, and the others hunt. `set models.hunter --append <model>` adds at the end. The appended model judges only when the resulting list holds at least two models. See [Several reviewers](#several-reviewers) for `--append` and `--remove`; edit the config file to reorder a list.
 
 | List                                     | Who hunts        | Who judges |
 | ---------------------------------------- | ---------------- | ---------- |
