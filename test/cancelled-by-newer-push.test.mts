@@ -37,6 +37,7 @@ case "$*" in
     else
       echo '{"workflow_runs":[{"id":1,"name":"ci","status":"completed","conclusion":"'$conclusion'","run_attempt":1,"event":"push","head_branch":"main"}]}'
     fi ;;
+  *"/jobs?"*) echo '{"jobs":[]}' ;;
   *"/check-runs?"*) echo '{"check_runs":[]}' ;;
   *"/status?"*) echo '{"statuses":[]}' ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;

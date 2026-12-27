@@ -15,6 +15,7 @@ type BaseRun = {
   event: string;
   branch: string;
   jobs?: Job[];
+  fetched?: Job[];
 };
 
 type Job = {
@@ -24,6 +25,7 @@ type Job = {
   conclusion: string;
   started_at: string;
   completed_at: string;
+  overran?: boolean;
 };
 
 type Check = { name: string; status: string; conclusion: string; url: string };
@@ -51,6 +53,10 @@ const FAILED_STATES = new Set(['failure', 'error']);
 const AWAITS_APPROVAL = 'action_required';
 
 const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', AWAITS_APPROVAL]);
+
+const TIME_LIMIT = /^The job\b.* has exceeded the maximum execution time of /i;
+
+const FAIL_FAST = /^The strategy configuration was canceled because/i;
 
 const CUT = 'cut';
 
@@ -83,13 +89,60 @@ async function baseRuns(
   const pushed = jsonLines<BaseRun>(runs).filter(
     (entry) => entry.event === 'push' && entry.branch === branch,
   );
+  const timed = await Promise.all(pushed.map((entry) => withTimeLimits(repo, entry, remainingMs)));
   if (ignored.length === 0) {
-    return pushed;
+    return timed;
   }
   const judged = await Promise.all(
-    pushed.map((entry) => withoutIgnored(repo, entry, ignored, remainingMs)),
+    timed.map((entry) => withoutIgnored(repo, entry, ignored, remainingMs)),
   );
   return judged.filter((entry) => entry !== undefined);
+}
+
+async function runJobs(repo: Repo, run: BaseRun, remainingMs?: () => number): Promise<Job[]> {
+  return jsonLines<Job>(
+    await ghApi(
+      repo,
+      `actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`,
+      '.jobs[] | {databaseId: .id, name, status, conclusion: (.conclusion // ""), started_at: (.started_at // ""), completed_at: (.completed_at // "")} | @json',
+      { paginate: true, remainingMs },
+    ),
+  );
+}
+
+async function withTimeLimits(
+  repo: Repo,
+  run: BaseRun,
+  remainingMs?: () => number,
+): Promise<BaseRun> {
+  if (run.status !== 'completed' || !['cancelled', 'failure'].includes(run.conclusion)) {
+    return run;
+  }
+  let realCancel = false;
+  const jobs = await Promise.all(
+    (await runJobs(repo, run, remainingMs)).map(async (job) => {
+      if (job.conclusion !== 'cancelled') {
+        return job;
+      }
+      const messages = jsonLines<string>(
+        await ghApi(
+          repo,
+          `check-runs/${job.databaseId}/annotations?per_page=100`,
+          '.[] | .message | @json',
+          { paginate: true, remainingMs },
+        ),
+      );
+      if (messages.some((text) => TIME_LIMIT.test(text))) {
+        return { ...job, conclusion: 'timed_out', overran: true };
+      }
+      realCancel ||= !messages.some((text) => FAIL_FAST.test(text));
+      return job;
+    }),
+  );
+  if (!jobs.some((job) => job.overran)) {
+    return { ...run, fetched: jobs };
+  }
+  return { ...run, conclusion: realCancel ? run.conclusion : 'failure', jobs };
 }
 
 async function withoutIgnored(
@@ -102,14 +155,7 @@ async function withoutIgnored(
   if (!waiting && (run.status !== 'completed' || run.conclusion === 'success')) {
     return run;
   }
-  const jobs = jsonLines<Job>(
-    await ghApi(
-      repo,
-      `actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`,
-      '.jobs[] | {databaseId: .id, name, status, conclusion: (.conclusion // ""), started_at: (.started_at // ""), completed_at: (.completed_at // "")} | @json',
-      { paginate: true, remainingMs },
-    ),
-  );
+  const jobs = run.jobs ?? run.fetched ?? (await runJobs(repo, run, remainingMs));
   if (jobs.length === 0) {
     return run;
   }
@@ -347,6 +393,18 @@ async function waitForRestart(
   }
 }
 
+function jobLog(run: BaseRun, job: Job) {
+  const heading = `## ${run.name} / ${job.name}`;
+  const view = ['--job', String(job.databaseId)];
+  return job.overran
+    ? {
+        heading: `${heading}\nThe job exceeded its time limit (\`timeout-minutes\`). The end of its log follows.`,
+        view,
+        wholeLog: true,
+      }
+    : { heading, view };
+}
+
 export async function failedCiLogs(
   repo: Repo,
   sha: string,
@@ -354,14 +412,13 @@ export async function failedCiLogs(
   maxChars: number,
   ignored: string[] = [],
 ): Promise<string> {
-  const failed = (await baseRuns(repo, sha, branch, ignored)).filter(failedRun).flatMap((entry) =>
-    entry.jobs === undefined
-      ? [{ heading: `## ${entry.name}`, view: [String(entry.databaseId)] }]
-      : entry.jobs.filter(failedRun).map((job) => ({
-          heading: `## ${entry.name} / ${job.name}`,
-          view: ['--job', String(job.databaseId)],
-        })),
-  );
+  const failed = (await baseRuns(repo, sha, branch, ignored))
+    .filter(failedRun)
+    .flatMap((entry) =>
+      entry.jobs === undefined
+        ? [{ heading: `## ${entry.name}`, view: [String(entry.databaseId)] }]
+        : entry.jobs.filter(failedRun).map((job) => jobLog(entry, job)),
+    );
   const external = (await externalChecks(repo, sha, ignored)).filter(failedRun).map((entry) => ({
     heading: entry.url === '' ? `## ${entry.name}` : `## ${entry.name}\n${entry.url}`,
     view: undefined,
