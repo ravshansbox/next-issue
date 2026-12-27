@@ -49,9 +49,13 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
       claiming = true;
     }
     const signal = loop.lookNow?.();
+    const startedAgain = joined !== undefined && signal !== joined;
     if (signal !== joined) {
       joined = signal;
       woken = signal && aborted(signal, ended.signal);
+    }
+    if (startedAgain && (!claiming || !slots.open() || loop.stop())) {
+      await loop.issues(new Set(running.keys())).catch(() => undefined);
     }
     if (claiming && (recount || (unclaimed && slots.open()))) {
       recount = false;

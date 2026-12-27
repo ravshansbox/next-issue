@@ -7,6 +7,7 @@ import { processIssue } from '../src/worker/pipeline.mts';
 import { watchRun } from '../src/worker/run.mts';
 import { APPROVE, harness, ISSUE } from './harness.mts';
 import { until } from './helpers.mts';
+import { queueLines } from './queue.mts';
 import { connect, fakeRegistry, fakeRuns, worker } from './worker-harness.mts';
 
 const WAIT_MS = 2000;
@@ -80,6 +81,7 @@ async function runWithHeldImplementer(t: TestContext, concurrency: number) {
   return {
     client,
     order,
+    status: () => queueLines(target),
     start: async (id: string, cancelStop = false) => {
       client.send({ type: 'start', root: '/repo', id, cancelStop });
       await client.next((value) => 'id' in value && value.id === id);
@@ -87,6 +89,9 @@ async function runWithHeldImplementer(t: TestContext, concurrency: number) {
     stop: async () => {
       client.send({ type: 'stop', root: '/repo', id: 'stop' });
       await client.next((value) => 'id' in value && value.id === 'stop');
+    },
+    scheduleUpgrade: () => {
+      stopped = true;
     },
     waitForLater: () => Promise.race([later, delay(WAIT_MS)]),
     finish: async () => {
@@ -107,14 +112,33 @@ test('a user with concurrency 2 who files an issue and runs start while one othe
   expect(run.order.indexOf('qa #8')).toBeLessThan(run.order.indexOf('implementer #7 ends'));
 });
 
-test('a user who files an issue and runs start while every slot is taken sees the new issue wait for a slot', async (t) => {
+test('a user with concurrency 1 who files an issue and runs start while the only slot is busy sees it pending in status and worked on once the slot frees', async (t) => {
   const run = await runWithHeldImplementer(t, 1);
 
   await run.start('after-filing');
-  await run.finish();
+  try {
+    await expect.poll(run.status).toContain('pending: #8');
+    expect(run.order).not.toContain('qa #8');
+  } finally {
+    await run.finish();
+  }
 
   expect(run.order).toContain('qa #8');
   expect(run.order.indexOf('qa #8')).toBeGreaterThan(run.order.indexOf('reviewer #7'));
+});
+
+test('a user who files an issue and runs start while the run waits to upgrade sees it pending in status and left unclaimed', async (t) => {
+  const run = await runWithHeldImplementer(t, 2);
+  run.scheduleUpgrade();
+
+  await run.start('during-upgrade');
+  try {
+    await expect.poll(run.status).toContain('pending: #8');
+  } finally {
+    await run.finish();
+  }
+
+  expect(run.order).not.toContain('qa #8');
 });
 
 test('a user who runs start without cancelling a scheduled stop sees a newly filed issue left unclaimed when the run ends', async (t) => {
