@@ -225,8 +225,19 @@ test('a user who sets models.reviewer to an empty list or a list with an invalid
   }
 });
 
-test('a user who sets a list of models for a role other than the reviewer gets an error that names the field', async () => {
-  for (const role of ['default', 'qa', 'implementer', 'fixer', 'hunter']) {
+test('a user who sets models.hunter to a list of models gets every model in order', async () => {
+  const config = await parse({ models: { hunter: ['a/one', 'pi:b/two:high', 'c/judge'] } });
+  expect(config.models.hunter).toStrictEqual(['a/one', 'pi:b/two:high', 'c/judge']);
+});
+
+test('a user who sets models.hunter to an empty list or a list with an invalid entry gets an error that names the field', async () => {
+  for (const hunter of [[], ['a/one', ''], ['a/one', 3], ['a/one', null]]) {
+    await expect(parse({ models: { hunter } })).rejects.toThrow(/models\.hunter(?! must be text)/);
+  }
+});
+
+test('a user who sets a list of models for a role other than the reviewer or hunter gets an error that names the field', async () => {
+  for (const role of ['default', 'qa', 'implementer', 'fixer']) {
     await expect(parse({ models: { [role]: ['a/one'] } })).rejects.toThrow(
       new RegExp(`models\\.${role} must be text`),
     );

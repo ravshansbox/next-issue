@@ -188,6 +188,7 @@ export type Harness = {
   threads: number[];
   events: Array<Record<string, unknown>>;
   hunts: string[];
+  created: Array<{ title: string; body: string; labels: string[] }>;
   head: () => string;
   stopNow: () => void;
   hung: Promise<void>;
@@ -281,6 +282,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     threads: [],
     events: [],
     hunts: [],
+    created: [],
     head: () => String(headOf(worktree)),
     stopNow: () => stopRunChildren(children),
     hung,
@@ -394,6 +396,12 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       state.hunts.push(base);
       return { path: join(root, 'hunt'), commit: plan.baseCommit ?? 'base' };
     },
+    createIssue: async (_repo, title, body, options) => {
+      state.created.push({ title, body, labels: options?.labels ?? [] });
+      const number = 8 + state.created.length;
+      return { number, url: `https://github.com/acme/tool/issues/${number}` };
+    },
+    findIssue: async () => undefined,
     ignoredPaths: async () => [],
     isDirty: async () => plan.fixerWrites === true,
     latestSubject: async () => plan.earlier,

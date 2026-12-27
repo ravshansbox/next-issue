@@ -4,9 +4,9 @@ import { dirname, join } from 'node:path';
 import { loadContextConfig } from '../shared/config.mts';
 import { message, parseJson } from '../shared/errors.mts';
 import { prettyJson, readTextIfPresent, replaceJson, sortKeys } from '../shared/files.mts';
-import { gh, ghJson, ghOnce } from '../shared/gh.mts';
-import { detectRepo, type Repo } from '../shared/git.mts';
-import { currentRepo, setIssueStatus } from '../shared/github.mts';
+import { gh } from '../shared/gh.mts';
+import { detectRepo } from '../shared/git.mts';
+import { createIssue, currentRepo, findIssue, setIssueStatus } from '../shared/github.mts';
 import { ensureLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { isRecord } from '../shared/records.mts';
 import { stateDir } from '../shared/state.mts';
@@ -35,8 +35,6 @@ type StateIssue = PlanIssue & {
 };
 
 type State = { issues: StateIssue[] };
-
-type FoundIssue = { number: number; title: string; body: string | null; url: string };
 
 function numberList(value: unknown, what: string, least: number): number[] {
   if (value === undefined) {
@@ -175,30 +173,6 @@ async function checkBlockerSupport(root: string): Promise<void> {
   }
 }
 
-async function findCreated(
-  repo: Repo,
-  item: StateIssue,
-  used: Set<number>,
-): Promise<FoundIssue | undefined> {
-  const search = `in:title ${JSON.stringify(item.title)}`;
-  const issues = await ghJson<FoundIssue[]>(repo, [
-    'issue',
-    'list',
-    '--state',
-    'all',
-    '--search',
-    search,
-    '--limit',
-    '100',
-    '--json',
-    'number,title,body,url',
-  ]);
-  return issues.find(
-    (issue) =>
-      issue.title === item.title && (issue.body ?? '') === item.body && !used.has(issue.number),
-  );
-}
-
 function blockersOf(state: State, index: number): number[] {
   const item = state.issues[index]!;
   const fromSplit = (item.dependsOn ?? []).map((dependency) => {
@@ -209,24 +183,6 @@ function blockersOf(state: State, index: number): number[] {
     return number;
   });
   return [...new Set([...item.blockedBy, ...fromSplit])];
-}
-
-async function createOnGitHub(
-  repo: Repo,
-  title: string,
-  body: string,
-  blockers: number[],
-): Promise<{ number: number; url: string }> {
-  const args = ['issue', 'create', '--title', title, '--body-file', '-'];
-  if (blockers.length > 0) {
-    args.push('--blocked-by', blockers.join(','));
-  }
-  const url = await ghOnce(repo, args, body);
-  const match = /\/(\d+)\/?$/.exec(url);
-  if (match === null) {
-    throw new Error(`gh issue create did not return an issue url: ${url}`);
-  }
-  return { number: Number(match[1]), url };
 }
 
 function withRecovery(error: unknown): Error {
@@ -265,7 +221,7 @@ export async function createIssueText(root: string): Promise<string> {
           .filter((number): number is number => number !== undefined),
       );
       if (item.number === undefined && item.pendingCreate === true) {
-        const found = await findCreated(repo, item, used);
+        const found = await findIssue(repo, item.title, item.body, used);
         if (found !== undefined) {
           item.number = found.number;
           item.url = found.url;
@@ -278,7 +234,7 @@ export async function createIssueText(root: string): Promise<string> {
         const blockers = blockersOf(state, index);
         item.pendingCreate = true;
         await saveState(path, state);
-        const created = await createOnGitHub(repo, item.title, item.body, blockers);
+        const created = await createIssue(repo, item.title, item.body, { blockers });
         item.number = created.number;
         item.url = created.url;
         item.created = true;

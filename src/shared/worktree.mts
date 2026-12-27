@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { message } from './errors.mts';
 import { commitAll } from './git-commit.mts';
 import {
@@ -38,8 +38,9 @@ export class BranchFastForwardError extends Error {
   }
 }
 
-export function huntPath(repo: Repo): string {
-  return join(repo.root, WORKTREE_DIR, 'next-issue-hunt');
+export function huntPath(repo: Repo, hunter = 1): string {
+  const suffix = hunter === 1 ? '' : `-${hunter}`;
+  return join(repo.root, WORKTREE_DIR, `next-issue-hunt${suffix}`);
 }
 
 export function worktreePath(repo: Repo, issue: number): string {
@@ -272,7 +273,10 @@ async function releaseFromHunt(repo: Repo, branch: string): Promise<void> {
 }
 
 async function isHunt(repo: Repo, path: string): Promise<boolean> {
-  return samePath(path, huntPath(repo));
+  return (
+    /^next-issue-hunt(-\d+)?$/.test(basename(path)) &&
+    samePath(dirname(path), join(repo.root, WORKTREE_DIR))
+  );
 }
 
 export async function samePath(first: string, second: string): Promise<boolean> {

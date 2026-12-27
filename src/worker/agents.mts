@@ -90,6 +90,10 @@ type StreamMessage =
       result?: string;
       errors?: string[];
       modelUsage: Record<string, ModelUsage>;
+    }
+  | {
+      type: 'rate_limit_event';
+      rate_limit_info: { status: string; resetsAt?: number };
     };
 
 const ACCOUNT_ERRORS: ReadonlySet<AssistantError> = new Set([
@@ -127,11 +131,13 @@ const AGENT_DRAIN_MS = 200;
 export class AccountError extends Error {
   readonly role: string;
   readonly error: AssistantError;
+  readonly resetsAt?: number;
 
-  constructor(role: string, error: AssistantError, failure: string) {
+  constructor(role: string, error: AssistantError, failure: string, resetsAt?: number) {
     super(`The ${role} agent failed with the account error ${error}: ${failure}`);
     this.role = role;
     this.error = error;
+    this.resetsAt = resetsAt;
   }
 }
 
@@ -247,6 +253,7 @@ type Session = {
   sessionId?: string;
   failure?: string;
   accountError?: AssistantError;
+  resetsAt?: number;
   final?: Usage;
 };
 
@@ -372,7 +379,12 @@ async function runAgentInScope(
     }
     refuseWhenStopped();
     if (session.accountError !== undefined) {
-      throw new AccountError(request.name, session.accountError, session.failure ?? '');
+      throw new AccountError(
+        request.name,
+        session.accountError,
+        session.failure ?? '',
+        session.accountError === 'rate_limit' ? session.resetsAt : undefined,
+      );
     }
     if (timer.timedOut()) {
       throw new Error(`The ${request.name} agent did not finish in ${request.timeoutMs} ms.`);
@@ -507,6 +519,10 @@ function observe(log: Recorder, session: Session, message: StreamMessage, cwd: s
   if (message.type === 'system' && message.subtype === 'init') {
     session.model = message.model;
     session.sessionId = message.session_id;
+  } else if (message.type === 'rate_limit_event') {
+    const { status, resetsAt } = message.rate_limit_info;
+    session.resetsAt =
+      status === 'rejected' && resetsAt !== undefined ? resetsAt * 1000 : undefined;
   } else if (
     message.type === 'assistant' &&
     message.parent_tool_use_id === null &&

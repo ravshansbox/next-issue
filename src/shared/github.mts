@@ -299,6 +299,55 @@ export async function setIssueStatus(
   ]);
 }
 
+export type CreatedIssue = { number: number; url: string };
+
+type FoundIssue = CreatedIssue & { title: string; body: string | null };
+
+export async function findIssue(
+  repo: Repo,
+  title: string,
+  body: string,
+  used: Set<number> = new Set(),
+): Promise<CreatedIssue | undefined> {
+  const search = `in:title ${JSON.stringify(title)}`;
+  const issues = await ghJson<FoundIssue[]>(repo, [
+    'issue',
+    'list',
+    '--state',
+    'all',
+    '--search',
+    search,
+    '--limit',
+    '100',
+    '--json',
+    'number,title,body,url',
+  ]);
+  return issues.find(
+    (issue) => issue.title === title && (issue.body ?? '') === body && !used.has(issue.number),
+  );
+}
+
+export async function createIssue(
+  repo: Repo,
+  title: string,
+  body: string,
+  { blockers = [], labels = [] }: { blockers?: number[]; labels?: string[] } = {},
+): Promise<CreatedIssue> {
+  const args = ['issue', 'create', '--title', title, '--body-file', '-'];
+  if (blockers.length > 0) {
+    args.push('--blocked-by', blockers.join(','));
+  }
+  for (const label of labels) {
+    args.push('--label', label);
+  }
+  const url = await ghOnce(repo, args, body);
+  const match = /\/(\d+)\/?$/.exec(url);
+  if (match === null) {
+    throw new Error(`gh issue create did not return an issue url: ${url}`);
+  }
+  return { number: Number(match[1]), url };
+}
+
 export async function commentOnIssue(repo: Repo, issue: number, body: string): Promise<void> {
   await ghOnce(repo, ['issue', 'comment', String(issue), '--body-file', '-'], body);
 }

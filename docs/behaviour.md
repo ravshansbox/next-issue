@@ -135,9 +135,9 @@ Format your base branch once before you start, or the first issue may change unr
 - `models` sets a model per role: `default`, `qa`, `implementer`, `reviewer`, `fixer` and `hunter`. A role with no setting uses `default`.
 - A setting is `<model>`, `<model>:<thinking>`, `<cli>:<model>` or `<cli>:<model>:<thinking>`. Without `:<thinking>`, the CLI picks the thinking level. In a pi setting, with or without the `pi:` prefix, the last part is a thinking level only when pi supports it; otherwise the whole ID goes to pi.
 - A leading `pi:`, `claude:` or `codex:` always names the CLI, and takes precedence over `cli` and `start --cli`.
-- `models.reviewer` also takes a non-empty list of settings. See [Several reviewers](#several-reviewers).
+- `models.reviewer` and `models.hunter` also take a non-empty list of settings. See [Several reviewers](#several-reviewers) and [Several hunters](#several-hunters).
 - Amazon Bedrock model IDs and ARNs work with `claude`, with or without `:<thinking>`. When `cli` is not `claude`, add the `claude:` prefix. A model counts as one when it starts with `arn:`, `anthropic.` or a region part and `anthropic.`, such as `us.anthropic.`.
-- When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter is not retried. Ignored files, edits inside submodules, and sockets and named pipes inside nested checkouts are not put back.
+- When the QA, implementer, reviewer or fixer agent fails with a request timeout, a failed fetch or an interrupted stream, the worker waits 5 seconds, puts the worktree back as it was before the call and runs the agent once more. The failed try spends no budget. A second failure hands the issue over. The hunter and the judge are not retried this way. Ignored files, edits inside submodules, and sockets and named pipes inside nested checkouts are not put back.
 - The agents read the project instructions that their CLI finds. `AGENTS.md` works with all three CLIs. In Claude Code, a `CLAUDE.md` takes precedence, so import `AGENTS.md` from it to keep both.
 - `.next-issue/notes.md` carries short lessons from one issue to the next.
 
@@ -219,6 +219,28 @@ Hunting is off by default. Turn it on with `start --hunt on` or `hunt on`, which
 After a hunt that files nothing, a watching run skips the next hunts while the base commit, the minimum severity, the text of `.next-issue/hunt.md`, the CLI and the hunter model (`models.hunter`, else `models.default`) stay the same. A change to any of them makes it hunt again at the next hunt, which can still wait up to 10 minutes. A change in the number of ready issues does not.
 
 Before the hunter starts, the harness runs the `setup` command in the hunt worktree when it has just created that worktree, or when `setup` has not yet passed there for the current base commit in this run. A skipped hunt runs no `setup`. As in an issue worktree, changes to files that git does not ignore are discarded and ignored files stay. When `setup` fails or takes longer than `setupTimeoutMinutes`, the hunter does not start, the run log records `setup.fail`, the run goes on and the next hunt runs `setup` again. Such a failure does not count towards the two failed setups that end a run.
+
+### Several hunters
+
+The order of a `models.hunter` list matters: the last setting only judges, and the others hunt. Edit the config file for this, as `set` writes a single setting.
+
+| List                                     | Who hunts        | Who judges |
+| ---------------------------------------- | ---------------- | ---------- |
+| `["opus"]`                               | `opus`, as alone | nobody     |
+| `["sonnet", "opus"]`                     | `sonnet`         | `opus`     |
+| `["sonnet", "codex:gpt-5:high", "opus"]` | the first two    | `opus`     |
+
+A list with one entry works as a single setting: that hunter files the issues itself. With more entries:
+
+1. The hunters run at once on the same base commit, each in its own hunt worktree with the same setup and cleanup as a single hunter. They report candidates with their evidence and file nothing. When one fails for a reason other than a quota limit, the hunt fails.
+2. With no candidates, there is no debate and no judgement. With candidates and at least two hunters that reported, they debate once, at once: each gets all findings by hunter number, without model names, challenges the others and keeps, revises or withdraws its own. With one hunter, its findings go straight to the judge.
+3. The judge gets the findings and arguments, resolves disagreements, combines duplicates, ranks the supported bugs and returns those it approves. The judge files nothing. The harness files the approved issues, with the same duplicate check, labels, `huntSeverity` and free places below `huntCap` as a single hunter. When the judge's reply holds no list of approved issues, the hunt fails and the next one asks the judge again.
+
+A rate limit or an overloaded model counts as a quota limit. The model then waits until the reset time that the CLI reports, which only Claude Code does, else 1, 2, 3, 5 and then 10 minutes. A success resets this wait. A limited hunter is left out of the search or the debate, and the judge never hunts in its place. When all hunters are limited, the hunt is skipped and does not count as finding nothing.
+
+A hunter that found nothing, or whose findings the judge rejected, skips the unchanged inputs while the other hunters can still search them. When the judge approves an issue, the hunters that reported candidates search again at the next hunt.
+
+The findings and arguments that await the judge are kept in `.next-issue/hunt-judgement.json`, also across a restart of the worker, until the judge approves nothing or the approved issues are filed. The next hunt then runs the judge alone or, once it has approved, only files the rest, without filing an issue twice. Approved issues beyond the free places at the time of judgement are not filed; approved issues that wait for a free place at a later hunt are kept. A judge's quota wait is kept in the same file. Kept findings and skipped searches are dropped when the base commit, the minimum severity, the text of `.next-issue/hunt.md`, the CLI or the list changes. A damaged file is logged as `hunt.judgement.invalid` and dropped. The hunters' waits and the skipped searches are not kept across a restart.
 
 ## Stop a run
 

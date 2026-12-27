@@ -1,3 +1,4 @@
+import { HUNT_SEVERITIES, type HuntSeverity } from './config.mts';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseJson } from './errors.mts';
@@ -103,6 +104,97 @@ export async function readHuntCheckpoint(repo: Repo): Promise<string | undefined
 export async function writeHuntCheckpoint(repo: Repo, baseSeen: string): Promise<void> {
   await mkdir(stateDir(repo.root), { recursive: true });
   await replaceJson(huntCheckpointPath(repo.root), { baseSeen });
+}
+
+export type HunterReply = { hunter: number; text: string };
+
+export type ApprovedIssue = {
+  title: string;
+  severity: HuntSeverity;
+  body: string;
+  filing?: boolean;
+};
+
+export type HuntJudgement = {
+  inputs: string;
+  findings: HunterReply[];
+  arguments: HunterReply[];
+  limit?: { step: number; until: number };
+  approved?: ApprovedIssue[];
+};
+
+function huntJudgementPath(root: string): string {
+  return join(stateDir(root), 'hunt-judgement.json');
+}
+
+function isHunterReplies(value: unknown): value is HunterReply[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (reply) =>
+        isRecord(reply) && typeof reply.hunter === 'number' && typeof reply.text === 'string',
+    )
+  );
+}
+
+export function readApproved(value: unknown): ApprovedIssue[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const approved: ApprovedIssue[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) {
+      return undefined;
+    }
+    const { title, body, filing } = item;
+    const severity = HUNT_SEVERITIES.find((known) => known === item.severity);
+    if (typeof title !== 'string' || typeof body !== 'string' || severity === undefined) {
+      return undefined;
+    }
+    approved.push({ title, severity, body, ...(filing === true && { filing }) });
+  }
+  return approved;
+}
+
+function readLimit(value: unknown): HuntJudgement['limit'] {
+  return isRecord(value) && typeof value.step === 'number' && typeof value.until === 'number'
+    ? { step: value.step, until: value.until }
+    : undefined;
+}
+
+export async function readHuntJudgement(repo: Repo): Promise<HuntJudgement | undefined> {
+  const path = huntJudgementPath(repo.root);
+  const text = await readTextIfPresent(path);
+  if (text === undefined) {
+    return undefined;
+  }
+  const parsed = parseJson(text, () => `the pending hunt judgement ${path} is not valid JSON`);
+  if (
+    !isRecord(parsed) ||
+    typeof parsed.inputs !== 'string' ||
+    !isHunterReplies(parsed.findings) ||
+    !isHunterReplies(parsed.arguments)
+  ) {
+    throw new Error(`the pending hunt judgement ${path} does not hold a valid judgement`);
+  }
+  const limit = readLimit(parsed.limit);
+  const approved = readApproved(parsed.approved);
+  return {
+    inputs: parsed.inputs,
+    findings: parsed.findings,
+    arguments: parsed.arguments,
+    ...(limit && { limit }),
+    ...(approved && { approved }),
+  };
+}
+
+export async function writeHuntJudgement(repo: Repo, judgement: HuntJudgement): Promise<void> {
+  await mkdir(stateDir(repo.root), { recursive: true });
+  await replaceJson(huntJudgementPath(repo.root), judgement);
+}
+
+export async function dropHuntJudgement(repo: Repo): Promise<void> {
+  await rm(huntJudgementPath(repo.root), { force: true });
 }
 
 export function runsDir(root: string): string {

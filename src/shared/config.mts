@@ -71,7 +71,7 @@ export type Config = {
     implementer?: string;
     reviewer?: string | string[];
     fixer?: string;
-    hunter?: string;
+    hunter?: string | string[];
   };
   labels: {
     ready: string;
@@ -398,8 +398,8 @@ function parseModels(value: unknown): Config['models'] {
     if (model === undefined || model === null) {
       continue;
     }
-    if (role === 'reviewer' && Array.isArray(model)) {
-      parsed.reviewer = modelList(model, `models.${role}`);
+    if ((role === 'reviewer' || role === 'hunter') && Array.isArray(model)) {
+      parsed[role] = modelList(model, `models.${role}`);
     } else {
       parsed[role] = text(model, `models.${role}`, false);
     }
@@ -411,7 +411,7 @@ function modelList(models: unknown[], field: string): string[] {
   if (models.length === 0) {
     throw new Error(`${CONFIG_FILE}: ${field} must not be an empty list.`);
   }
-  return models.map((model) => text(model, `each entry of ${field}`, false));
+  return models.map((model) => text(model, `${field} entry`, false));
 }
 
 function parseLabels(value: unknown, defaultLabels: Config['labels']): Config['labels'] {
