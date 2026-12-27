@@ -27,7 +27,8 @@ function short(value: unknown): string {
   if (typeof value === 'number') {
     return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(6)));
   }
-  return truncate(oneLine(value), 120, '...');
+  const text = typeof value === 'object' && !Array.isArray(value) ? JSON.stringify(value) : value;
+  return truncate(oneLine(text), 120, '...');
 }
 
 function oneLine(value: unknown): string {

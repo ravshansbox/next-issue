@@ -866,6 +866,48 @@ test('a user who pipes logs sees a title without its control characters and each
   expect(read()).toMatch(/^\S+ #1 issue\.start title=a\[31m b cd e f\n$/);
 });
 
+async function renderedLog(t: TestContext, records: object[]): Promise<string[]> {
+  const { root } = await runLog(
+    records.map((record) => JSON.stringify({ ts: '2026-01-02T03:04:05.000Z', ...record })),
+  );
+  const { child, read, exited } = followLogs(root, []);
+  t.onTestFinished(async () => {
+    await child.kill('SIGKILL');
+  });
+  await until(() => read().split('\n').length > records.length, 'every record in the output');
+  child.kill('SIGINT');
+  expect(await exited).toBe(0);
+  return read()
+    .trimEnd()
+    .split('\n')
+    .map((line) => line.replace(/^\S+ /, ''));
+}
+
+test('a user who pipes logs sees the object fields of queue records as compact JSON', async (t) => {
+  const lines = await renderedLog(t, [
+    {
+      kind: 'queue',
+      pending: { issues: [{ issue: 12 }], hitLimit: false },
+      blocked: { issues: [], hitLimit: false },
+    },
+    { kind: 'queue.blockers', blockers: { '12': [3] } },
+  ]);
+  expect(lines).toStrictEqual([
+    'queue pending={"issues":[{"issue":12}],"hitLimit":false} blocked={"issues":[],"hitLimit":false}',
+    'queue.blockers blockers={"12":[3]}',
+  ]);
+});
+
+test('a user who pipes logs sees an object field with long JSON cut at 120 characters', async (t) => {
+  const lines = await renderedLog(t, [{ kind: 'xy', data: { note: 'a'.repeat(200) } }]);
+  expect(lines).toStrictEqual([`xy data={"note":"${'a'.repeat(108)}...`]);
+});
+
+test('a user who pipes logs sees an empty field as a dash and a list of plain values joined by commas', async (t) => {
+  const lines = await renderedLog(t, [{ kind: 'xy', empty: null, issues: [3, 12] }]);
+  expect(lines).toStrictEqual(['xy empty=- issues=3,12']);
+});
+
 test('a user who pipes logs sees a tool call as the role and kind, the tool name and the long Bash command in full', async (t) => {
   const command = `echo ${'a'.repeat(300)}`;
   const long = JSON.stringify({

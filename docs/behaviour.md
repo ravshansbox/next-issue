@@ -183,7 +183,7 @@ The `labels` field renames these labels. An empty `labels.ready` makes the harne
 
 A worker with no run exits once 30 seconds have passed since it started or its last client disconnected. A worker that must restart for a newer version does not wait.
 
-Follow a run with `logs`, and check it with `status`. `workers` lists the workers of all your repositories.
+Follow a run with `logs`, and check it with `status`. `logs` prints a field that holds an object as compact JSON and, as with a long text field, cuts it to 120 characters, ending in `...`. `workers` lists the workers of all your repositories.
 
 `status` prints the status once. In a terminal, `status --watch` keeps it on screen and redraws it in place every second. Between runs, also after the worker stops, it shows `no run is going in this repository`, and it shows the next run of the repository when that starts. It cuts off what does not fit on the screen. Press Ctrl+C to exit; the run and its settings stay as they are. An open `status --watch` counts as a client, so a worker with no run does not exit while it is open.
 
