@@ -78,7 +78,7 @@ type WorkerOptions = {
   successorLaunch?: (version: string) => Launch;
   successorClock?: Clock;
   npmClock?: Clock;
-  versionCheck?: (version: string) => Launch;
+  versionCheck?: (version: string, root: string) => Launch & { cwd?: string };
   log?: (text: string) => void;
   daemonLaunch?: Launch;
   daemonRetryMs?: number;
@@ -290,9 +290,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
   };
 
   const runnable = async (version: string): Promise<boolean> => {
-    const check = (options.versionCheck ?? npxVersionCheck)(version);
+    const check = (options.versionCheck ?? npxVersionCheck)(version, options.root);
     try {
-      await must(check.command, check.args, { timeoutMs: VERSION_CHECK_MS });
+      await must(check.command, check.args, {
+        cwd: check.cwd,
+        timeoutMs: VERSION_CHECK_MS,
+      });
       return true;
     } catch (error) {
       process.stderr.write(

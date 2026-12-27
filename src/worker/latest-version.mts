@@ -21,6 +21,6 @@ export function npxLaunch(version: string): Launch {
   return { command: 'npx', args: ['-y', `next-issue@${version}`, 'serve'] };
 }
 
-export function npxVersionCheck(version: string): Launch {
-  return { command: 'npx', args: ['-y', `next-issue@${version}`, '--version'] };
+export function npxVersionCheck(version: string, root: string): Launch & { cwd?: string } {
+  return { command: 'npx', args: ['-y', `next-issue@${version}`, 'get'], cwd: root };
 }
