@@ -57,9 +57,14 @@ export async function squashOnto(
 
 type Push = { pushed: true } | { pushed: false; error: string };
 
-export async function pushToBase(cwd: string, remote: string, base: string): Promise<Push> {
+export async function pushToBase(
+  cwd: string,
+  remote: string,
+  base: string,
+  commit: string,
+): Promise<Push> {
   const result = await oneFetchAtATime(() =>
-    run('git', ['push', '--no-follow-tags', remote, `HEAD:refs/heads/${base}`], { cwd }),
+    run('git', ['push', '--no-follow-tags', remote, `${commit}:refs/heads/${base}`], { cwd }),
   );
   return succeeded(result) ? { pushed: true } : { pushed: false, error: result.stderr };
 }
@@ -247,7 +252,7 @@ async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
     const reverted = await revision(cwd);
     await pushing(reverted);
     if (
-      (await pushToBase(cwd, remote, base)).pushed ||
+      (await pushToBase(cwd, remote, base, reverted)).pushed ||
       (await isOnBase(cwd, base, remote, reverted))
     ) {
       await confirmed(reverted);

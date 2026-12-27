@@ -65,12 +65,12 @@ test('a user whose checks pass after writing files, and whose push the base refu
     {},
   );
   let pushes = 0;
-  target.context.ports.pushToBase = async (cwd, remote, base) => {
+  target.context.ports.pushToBase = async (...args) => {
     pushes += 1;
     if (pushes === 1) {
       await pushBase(other, { 'moved.txt': 'moved\n' });
     }
-    return pushToBase(cwd, remote, base);
+    return pushToBase(...args);
   };
   const report = await target.run();
   expect(report.outcome).toBe('done');

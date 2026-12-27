@@ -59,7 +59,7 @@ for (const { updatedBy, conflict } of [
         await writeFile(join(root, 'issue.txt'), 'formatted issue\n');
       }),
     ).toBe(true);
-    expect((await pushToBase(root, 'origin', 'main')).pushed).toBe(true);
+    expect((await pushToBase(root, 'origin', 'main', 'HEAD')).pushed).toBe(true);
 
     await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
     expect(await git(other, 'show', 'HEAD:issue.txt')).toBe('formatted issue');
@@ -120,7 +120,7 @@ async function landAfterSubmoduleRemoval(conflict: boolean): Promise<void> {
   expect(await git(root, 'ls-tree', '--name-only', 'HEAD', '--', 'vendor')).toBe('');
   expect(await git(root, 'show', 'HEAD:setup.txt')).toBe('setup output');
   await discardChanges(root, candidate, '7');
-  expect((await pushToBase(root, 'origin', 'main')).pushed).toBe(true);
+  expect((await pushToBase(root, 'origin', 'main', 'HEAD')).pushed).toBe(true);
 
   await git(other, 'pull', '-q', '--ff-only', 'origin', 'main');
   expect(await git(other, 'ls-tree', '--name-only', 'HEAD', '--', 'setup.txt')).toBe('');

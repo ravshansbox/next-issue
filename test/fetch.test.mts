@@ -82,7 +82,7 @@ test('the worker pushes issue 3 to main while it sets up the worktree of issue 4
   await commit(path, 'b.txt');
   await refuseOverlappingFetches(t);
   const [landed, added] = await Promise.all([
-    pushToBase(path, 'origin', 'main'),
+    pushToBase(path, 'origin', 'main', 'HEAD'),
     addWorktree(repo, 4, '4', 'main', 'origin', false),
   ]);
   expect(landed.pushed).toBe(true);

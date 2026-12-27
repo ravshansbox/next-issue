@@ -59,9 +59,9 @@ test('a user whose local check switches to another branch gets that branch kept 
   });
   let afterCleanup: Record<string, string> | undefined;
   const pushToBase = target.context.ports.pushToBase;
-  target.context.ports.pushToBase = async (worktree, remote, base) => {
-    afterCleanup = await snapshot(worktree);
-    return pushToBase(worktree, remote, base);
+  target.context.ports.pushToBase = async (...args) => {
+    afterCleanup = await snapshot(args[0]);
+    return pushToBase(...args);
   };
   const report = await target.run();
   expect(report.outcome).toBe('done');

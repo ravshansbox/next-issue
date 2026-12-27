@@ -90,7 +90,7 @@ test('a user who sets push.recurseSubmodules to check has the worker refuse a pu
   await commit(vendor, 'unpushed.txt');
   await git(repo.root, 'commit', '-qam', 'Bump vendor');
 
-  const push = await pushToBase(repo.root, 'origin', 'main');
+  const push = await pushToBase(repo.root, 'origin', 'main', 'HEAD');
 
   expect(push.pushed).toBe(false);
   await git(other, 'fetch', '-q', 'origin');

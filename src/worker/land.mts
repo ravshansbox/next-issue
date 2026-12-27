@@ -173,7 +173,7 @@ async function pushChange(job: Run): Promise<Round | string> {
     if (checked === false) {
       continue;
     }
-    if (checked !== true) {
+    if (typeof checked !== 'string') {
       return checked;
     }
     if (approved && state.phase === 'review') {
@@ -185,21 +185,20 @@ async function pushChange(job: Run): Promise<Round | string> {
         return withdrawn;
       }
     }
-    const sha = await ports.revision(worktree);
     releaseSettled(state);
     const halted = state.halted;
     delete state.checkLandedFirst;
-    state.pushing = sha;
+    state.pushing = checked;
     state.halted = true;
     await writeState(repo, state);
     let failure = '';
-    const pushed = await log.step('land', { base, sha }, async () => {
-      const push = await ports.pushToBase(worktree, config.remote, base);
+    const pushed = await log.step('land', { base, sha: checked }, async () => {
+      const push = await ports.pushToBase(worktree, config.remote, base, checked);
       if (push.pushed) {
         return true;
       }
       failure = push.error;
-      return ports.isOnBase(worktree, base, config.remote, sha).catch((error: unknown) => {
+      return ports.isOnBase(worktree, base, config.remote, checked).catch((error: unknown) => {
         if (runStopped()) {
           throw error;
         }
@@ -216,7 +215,7 @@ async function pushChange(job: Run): Promise<Round | string> {
     }
     state.pushing = undefined;
     if (pushed) {
-      state.landed = [...(state.landed ?? []), sha];
+      state.landed = [...(state.landed ?? []), checked];
     } else if (halted !== true) {
       delete state.halted;
     }
@@ -224,7 +223,7 @@ async function pushChange(job: Run): Promise<Round | string> {
     if (pushed) {
       job.repairing = false;
       await updateLocalBase(job);
-      return sha;
+      return checked;
     }
     if (!(await ports.baseMoved(worktree, base, config.remote))) {
       return escalateAndFinish(

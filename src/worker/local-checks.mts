@@ -10,7 +10,7 @@ import { CHECKS } from '../shared/config.mts';
 import { outputBlock } from '../shared/text.mts';
 import { setUpMergedBase } from './worktree-setup.mts';
 
-export async function localChecks(job: Run): Promise<Finished | boolean> {
+export async function localChecks(job: Run): Promise<Finished | string | false> {
   const { context, state, worktree, branch } = job;
   const { ports, repo } = context;
   const change = await ports.revision(worktree);
@@ -29,7 +29,7 @@ export async function localChecks(job: Run): Promise<Finished | boolean> {
     state.squashing = undefined;
     await writeState(repo, state);
   }
-  return failed === undefined ? true : failedCheck(job, failed.command, failed.result);
+  return failed === undefined ? change : failedCheck(job, failed.command, failed.result);
 }
 
 interface Failed {

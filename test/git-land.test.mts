@@ -40,7 +40,7 @@ test('the worker squashes the change into one commit on top of the base and land
   expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
   expect(await git(path, 'rev-parse', 'HEAD^')).toBe(await git(path, 'rev-parse', 'origin/main'));
   expect(await git(path, 'log', '-1', '--format=%s')).toBe('feat: add b and c');
-  expect((await pushToBase(path, 'origin', 'main')).pushed).toBe(true);
+  expect((await pushToBase(path, 'origin', 'main', 'HEAD')).pushed).toBe(true);
   await git(other, 'pull', '-q', 'origin', 'main');
   expect(await git(other, 'rev-parse', 'HEAD')).toBe(await git(path, 'rev-parse', 'HEAD'));
 });
@@ -51,7 +51,7 @@ test('a user with push.followTags enabled lands a change without publishing a lo
   await git(path, 'tag', '-a', 'v1.0.0', '-m', 'Release draft', 'origin/main');
 
   expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
-  expect(await pushToBase(path, 'origin', 'main')).toStrictEqual({ pushed: true });
+  expect(await pushToBase(path, 'origin', 'main', 'HEAD')).toStrictEqual({ pushed: true });
   await git(other, 'fetch', '-q', 'origin');
   expect(await git(other, 'rev-parse', 'origin/main')).toBe(await git(path, 'rev-parse', 'HEAD'));
   expect(await git(other, 'ls-remote', '--tags', 'origin', 'refs/tags/v1.0.0')).toBe('');
@@ -183,7 +183,7 @@ test('the worker refuses to push a change that is behind the base', async () => 
   const { path, other } = await branch();
   await commit(other, 'd.txt');
   await git(other, 'push', '-q', 'origin', 'main');
-  const push = await pushToBase(path, 'origin', 'main');
+  const push = await pushToBase(path, 'origin', 'main', 'HEAD');
   expect(push.pushed).toBe(false);
   expect(push.pushed ? '' : push.error).toMatch(/rejected/);
   await git(path, 'fetch', '-q', 'origin');
@@ -197,7 +197,7 @@ test('the worker gets the error of git when the remote refuses a push on an unch
   await writeFile(join(hooks, 'pre-push'), '#!/bin/sh\necho permission denied >&2\nexit 1\n');
   await chmod(join(hooks, 'pre-push'), 0o755);
   await git(path, 'config', 'core.hooksPath', hooks);
-  const push = await pushToBase(path, 'origin', 'main');
+  const push = await pushToBase(path, 'origin', 'main', 'HEAD');
   expect(push.pushed).toBe(false);
   expect(push.pushed ? '' : push.error).toMatch(/permission denied/);
   await git(path, 'fetch', '-q', 'origin');
@@ -207,7 +207,7 @@ test('the worker gets the error of git when the remote refuses a push on an unch
 test('the worker pushes a revert to the base and leaves the change on the branch on top of it', async () => {
   const { path, other } = await branch();
   await squashOnto(path, 'origin/main', 'feat: add b and c');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   const landed = await git(path, 'rev-parse', 'HEAD');
   const saved: string[] = [];
   const confirmed: string[] = [];
@@ -239,10 +239,10 @@ test('the worker pushes a revert to the base and leaves the change on the branch
 test('the worker puts the reverted change back on a branch that the base reset, and leaves a branch that already holds it', async () => {
   const { path } = await branch();
   await squashOnto(path, 'origin/main', 'feat: add b and c');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   await git(path, 'checkout', '-q', '--detach');
   await git(path, 'revert', '--no-edit', 'HEAD');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   const reverted = await git(path, 'rev-parse', 'HEAD');
   await git(path, 'checkout', '-q', '-B', '3', reverted);
   const reapply = {
@@ -264,7 +264,7 @@ test('the worker puts the reverted change back on a branch that the base reset, 
 test('the worker puts the branch back as it was when it cannot push a revert', async () => {
   const { path, other } = await branch();
   await squashOnto(path, 'origin/main', 'feat: add b and c');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   const landed = await git(path, 'rev-parse', 'HEAD');
   await writeFile(join(path, 'stray.txt'), 'x\n');
   await git(other, 'pull', '-q', 'origin', 'main');
@@ -289,7 +289,7 @@ test('the worker puts the branch back as it was when it cannot push a revert', a
 async function landed(): Promise<{ path: string; other: string; sha: string }> {
   const { path, other } = await branch();
   await squashOnto(path, 'origin/main', 'feat: add b and c');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   const sha = await git(path, 'rev-parse', 'HEAD');
   await git(other, 'pull', '-q', 'origin', 'main');
   return { path, other, sha };
@@ -323,7 +323,7 @@ test('the worker rolls back a landed change and reapplies it when a commit hook 
   await git(path, 'config', 'core.hooksPath', hooks);
   expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
   expect(await git(path, 'log', '-1', '--format=%B')).toBe('feat: add b and c');
-  expect(await pushToBase(path, 'origin', 'main')).toStrictEqual({ pushed: true });
+  expect(await pushToBase(path, 'origin', 'main', 'HEAD')).toStrictEqual({ pushed: true });
   const sha = await git(path, 'rev-parse', 'HEAD');
 
   expect(await revertOnBase(path, revertOf(sha))).toBe('pushed');
@@ -425,6 +425,19 @@ test('the worker reports the stop and puts the branch back when the run stops be
   ).rejects.toThrow(/The run stopped\./);
   expect(await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('3');
   expect(await git(path, 'rev-parse', 'HEAD')).toBe(sha);
+});
+
+test('a user who adds a commit after the worker records a revert gets the recorded revert on the base without that commit', async () => {
+  const { path, other, sha } = await landed();
+  const recorded: string[] = [];
+  const pushing = async (reverted: string) => {
+    recorded.push(reverted);
+    await commit(path, 'later.txt');
+  };
+  expect(await revertOnBase(path, { ...revertOf(sha), pushing })).toBe('pushed');
+  await git(other, 'pull', '-q', 'origin', 'main');
+  expect([await git(other, 'rev-parse', 'HEAD')]).toStrictEqual(recorded);
+  await expect(readFile(join(other, 'later.txt'))).rejects.toThrow();
 });
 
 test('the worker retries a revert push that loses a race on the new base tip', async () => {
@@ -552,7 +565,7 @@ async function revertSubjects(other: string): Promise<string[]> {
 test('the worker tells a branch whose head the base already holds from one with a commit the base lacks', async () => {
   const { path, other } = await branch();
   expect(await isLanded(path, 'main', 'origin')).toBe(false);
-  expect((await pushToBase(path, 'origin', 'main')).pushed).toBe(true);
+  expect((await pushToBase(path, 'origin', 'main', 'HEAD')).pushed).toBe(true);
   await commit(other, 'd.txt');
   await git(other, 'pull', '-q', '--rebase', 'origin', 'main');
   await git(other, 'push', '-q', 'origin', 'main');

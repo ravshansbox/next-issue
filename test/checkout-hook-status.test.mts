@@ -44,7 +44,7 @@ async function issueWorktree(): Promise<{ repo: Repo; path: string }> {
 async function landedChange(): Promise<{ repo: Repo; path: string; revert: Revert }> {
   const { repo, path } = await issueWorktree();
   await squashOnto(path, 'origin/main', 'feat: add b');
-  await pushToBase(path, 'origin', 'main');
+  await pushToBase(path, 'origin', 'main', 'HEAD');
   const revert = {
     base: 'main',
     remote: 'origin',
