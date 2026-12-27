@@ -57,6 +57,7 @@ const FIX_OUTCOMES: Record<FixKind, string> = {
   local: 'fixed local checks',
   tests: 'fixed tests',
   conflict: 'resolved conflict',
+  revert: 'resolved revert conflict',
 };
 
 export function fixNote(kind: FixKind, reply: string): ChangeNote {

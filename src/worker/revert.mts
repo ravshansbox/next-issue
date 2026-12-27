@@ -1,5 +1,7 @@
 import { runStopped } from '../shared/children.mts';
 import { pushBranch } from './branch-push.mts';
+import { runFixer } from './fix.mts';
+import { conflictDetail } from './conflict.mts';
 import { BranchConflict } from './git-land.mts';
 import { message } from '../shared/errors.mts';
 import { commitMessage, fallbackTitle, type Run, titleSubject } from './job.mts';
@@ -87,6 +89,15 @@ export async function revert(job: Run): Promise<string> {
       shas,
       message: commitMessage(titleSubject('revert', issue), issue),
       reapply: reapplyMessage(job),
+      resolve: async (sha, files, unmarked) => {
+        await runFixer(
+          job,
+          `git could not revert the commit ${sha} of this issue on ${base}, because a later change conflicts with it.`,
+          conflictDetail(files, unmarked),
+          [],
+          'revert',
+        );
+      },
       pushing: async (sha) => {
         state.reverting = sha;
         await writeState(repo, state);

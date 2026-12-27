@@ -107,13 +107,20 @@ export async function unmergedFiles(cwd: string): Promise<string[]> {
 
 const MERGE_FILES = ['index', 'MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE'];
 
+const REVERT_FILES = ['index'];
+
 export async function holdMerge(cwd: string): Promise<(() => Promise<void>) | undefined> {
-  if (!(await merging(cwd))) {
+  const files = (await merging(cwd))
+    ? MERGE_FILES
+    : (await reverting(cwd))
+      ? REVERT_FILES
+      : undefined;
+  if (files === undefined) {
     return undefined;
   }
   const folder = await git(cwd, ['rev-parse', '--absolute-git-dir']);
   const saved = await Promise.all(
-    MERGE_FILES.map(async (name) => {
+    files.map(async (name) => {
       const path = join(folder, name);
       return { path, content: await readFile(path) };
     }),
@@ -136,6 +143,10 @@ export async function holdMerge(cwd: string): Promise<(() => Promise<void>) | un
 
 async function merging(cwd: string): Promise<boolean> {
   return succeeds(cwd, ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD']);
+}
+
+async function reverting(cwd: string): Promise<boolean> {
+  return succeeds(cwd, ['rev-parse', '--quiet', '--verify', 'REVERT_HEAD']);
 }
 
 const DEFAULT_MARKER_SIZE = 7;
@@ -185,7 +196,11 @@ async function refuseUnmerged(cwd: string, merge: Merge): Promise<void> {
   }
 }
 
-async function hasConflictMarkers(cwd: string, files: string[], before: string): Promise<boolean> {
+export async function hasConflictMarkers(
+  cwd: string,
+  files: string[],
+  before: string,
+): Promise<boolean> {
   for (const file of files) {
     const text = await readTextOrEmpty(join(cwd, file));
     for (const size of await markerSizes(cwd, file, before)) {

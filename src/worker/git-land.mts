@@ -16,10 +16,16 @@ import {
   remoteRef,
   revision,
   succeeds,
+  worktreeTree,
 } from '../shared/git.mts';
 import { sleepBeforeRetry } from '../shared/gh.mts';
-import { commitEverything, commitStaged, type Format } from '../shared/git-commit.mts';
-import { unmergedFiles } from './git-merge.mts';
+import {
+  commitEverything,
+  commitStaged,
+  type Format,
+  stageParentFiles,
+} from '../shared/git-commit.mts';
+import { hasConflictMarkers, unmergedFiles } from './git-merge.mts';
 
 export class BranchConflict extends Error {
   readonly files: string[];
@@ -105,6 +111,7 @@ export type Revert = {
   reapply: string;
   pushing: (sha: string) => Promise<void>;
   confirmed: (sha: string) => Promise<void>;
+  resolve?: (sha: string, files: string[], unmarked: string[]) => Promise<void>;
 };
 
 type Reverted = 'pushed' | 'failed' | 'already reverted' | { refused: string };
@@ -243,6 +250,49 @@ async function trialRevert(
   return undefined;
 }
 
+async function worktreeEntries(cwd: string, files: string[]): Promise<string[]> {
+  if (files.length === 0) {
+    return [];
+  }
+  const tree = await worktreeTree(cwd);
+  return Promise.all(files.map((file) => git(cwd, ['ls-tree', tree, '--', file])));
+}
+
+async function resolveRevert(
+  cwd: string,
+  target: string,
+  shas: string[],
+  resolve: NonNullable<Revert['resolve']>,
+): Promise<boolean> {
+  await gitWithoutHooks(cwd, ['checkout', '--force', '--detach', target]);
+  await git(cwd, ['clean', '-fd']);
+  for (const sha of shas.toReversed()) {
+    if (await succeeds(cwd, ['-c', 'merge.conflictStyle=diff3', 'revert', '--no-commit', sha])) {
+      continue;
+    }
+    const files = await unmergedFiles(cwd);
+    if (files.length === 0) {
+      return false;
+    }
+    const unmarked: string[] = [];
+    for (const file of files) {
+      if (!(await hasConflictMarkers(cwd, [file], target))) {
+        unmarked.push(file);
+      }
+    }
+    const before = await worktreeEntries(cwd, unmarked);
+    await resolve(sha, files, unmarked);
+    const after = await worktreeEntries(cwd, unmarked);
+    const untouched = before.some((entry, index) => entry !== '' && entry === after[index]);
+    if (untouched || (await hasConflictMarkers(cwd, files, target))) {
+      return false;
+    }
+    await stageParentFiles(cwd);
+    await succeeds(cwd, ['revert', '--quit']);
+  }
+  return !(await stagedTreeMatches(cwd, target));
+}
+
 async function onceReachable<T>(work: () => Promise<T>): Promise<T> {
   for (;;) {
     try {
@@ -260,21 +310,36 @@ async function onceReachable<T>(work: () => Promise<T>): Promise<T> {
 }
 
 async function pushRevert(cwd: string, revert: Revert): Promise<Reverted> {
-  const { base, remote, branch, shas, message, reapply, pushing, confirmed } = revert;
+  const { base, remote, branch, shas, message, reapply, pushing, confirmed, resolve } = revert;
+  let resolved: { target: string; commit: string } | undefined;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
     const target = await onceReachable(() => fetchBase(cwd, base, remote));
-    const trial = await trialRevert(cwd, target, shas);
-    if (trial === undefined || (!trial.reverted && trial.commit !== target)) {
-      return 'failed';
-    }
-    if (trial.reverted) {
+    const head = await git(cwd, ['rev-parse', target]);
+    const trial = resolved?.target === head ? undefined : await trialRevert(cwd, target, shas);
+    const conflicted = trial === undefined || (!trial.reverted && trial.commit !== target);
+    if (trial?.reverted === true) {
       await git(cwd, ['revert', '--abort']);
       await git(cwd, ['cherry-pick', '--no-commit', ...shas]);
       await commitOnBranch(cwd, reapply, branch);
       return 'already reverted';
     }
-    await commitStaged(cwd, message, { hooks: false });
-    const reverted = await revision(cwd);
+    let reverted: string;
+    if (conflicted && resolved?.target === head) {
+      reverted = resolved.commit;
+      await gitWithoutHooks(cwd, ['checkout', '--force', '--detach', reverted]);
+    } else {
+      if (
+        conflicted &&
+        (resolve === undefined || !(await resolveRevert(cwd, head, shas, resolve)))
+      ) {
+        return 'failed';
+      }
+      await commitStaged(cwd, message, { hooks: false });
+      reverted = await revision(cwd);
+      if (conflicted) {
+        resolved = { target: head, commit: reverted };
+      }
+    }
     await pushing(reverted);
     const push = await pushToBase(cwd, remote, base, reverted);
     if (push.pushed || (await onceReachable(() => isOnBase(cwd, base, remote, reverted)))) {

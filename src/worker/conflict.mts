@@ -133,14 +133,16 @@ async function mergeBase(
   return undefined;
 }
 
+export function conflictDetail(files: string[], unmarked: string[]): string {
+  const listed = files.join('\n');
+  return unmarked.length > 0
+    ? `${listed}\n\nFiles that hold no conflict marker:\n${unmarked.join('\n')}`
+    : listed;
+}
+
 function fixConflict(job: Run, files: string[], unmarked: string[]): Promise<string> {
   const reason = `The change conflicts with ${job.context.base}.`;
-  const listed = files.join('\n');
-  const detail =
-    unmarked.length > 0
-      ? `${listed}\n\nFiles that hold no conflict marker:\n${unmarked.join('\n')}`
-      : listed;
-  return runFixer(job, reason, detail, [], 'conflict');
+  return runFixer(job, reason, conflictDetail(files, unmarked), [], 'conflict');
 }
 
 async function resolve(job: Run, merge: Merge, unmarked: string[]): Promise<boolean> {

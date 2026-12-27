@@ -467,7 +467,7 @@ export function donePrompt(
   ]);
 }
 
-export type FixKind = 'checks' | 'local' | 'tests' | 'review' | 'conflict';
+export type FixKind = 'checks' | 'local' | 'tests' | 'review' | 'conflict' | 'revert';
 
 const UNRELATED_RULE = [
   'The checks can fail for a reason this change did not cause: a test that is already broken on the base branch, one that exercises code the diff does not touch, or one that fails only under load.',
@@ -493,6 +493,14 @@ const CONFLICT_RULE = [
   'Leave the merge in progress. The harness commits the merge and pushes it.',
 ].join('\n');
 
+const REVERT_RULE = [
+  'The harness is reverting a failed change on the base branch, and git could not revert the files listed under Detail, leaving conflict markers in those that can hold them.',
+  'This replaces the task of the issue: remove what the commit named under Reason changed, keep every later change on the base branch, and remove every conflict marker.',
+  'Detail names apart the files that hold no conflict marker, such as a deleted, renamed or binary file. Resolve each of those by changing or deleting the file. One left as it is counts as unresolved.',
+  'Do not repair or redo the failed change. The harness commits the revert and pushes it.',
+  'If you cannot resolve a conflict, leave its markers in place.',
+].join('\n');
+
 const KIND_RULES: Record<Exclude<FixKind, 'review'>, string> = {
   checks: [
     UNRELATED_RULE,
@@ -501,6 +509,7 @@ const KIND_RULES: Record<Exclude<FixKind, 'review'>, string> = {
   local: UNRELATED_RULE,
   tests: UNRELATED_RULE,
   conflict: CONFLICT_RULE,
+  revert: REVERT_RULE,
 };
 
 function kindRules(kind: FixKind): string {
