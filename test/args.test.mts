@@ -65,6 +65,10 @@ test('a user who passes start, init, serve, stop, logs, watch or hunt first gets
   expect(parseArgs(['serve']).command).toBe('serve');
 });
 
+test('a user who passes --watch to status with no value gets the status command', () => {
+  expect(parseArgs(['status', '--watch']).command).toBe('status');
+});
+
 test('a user who passes an unknown option gets the run stopped', () => {
   expect(() => parseArgs(['--nope'])).toThrow(/Unknown argument: `--nope`/);
 });

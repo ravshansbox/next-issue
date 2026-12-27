@@ -37,6 +37,7 @@ export type Args = {
   cli?: Cli;
   huntSeverity?: HuntSeverity;
   on?: boolean;
+  live?: boolean;
   severity?: HuntSeverity;
   key?: string;
   change?: ConfigChange;
@@ -108,6 +109,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --yes           delete without asking
   stop              stop the going run after its current issues
   status            show the going run, its worker, its waiting, pending, blocked and running issues
+    --watch         keep the status on screen, redrawn every second, also between runs; Ctrl+C exits
   logs              show the latest run log and follow it
   workers           show the workers of all your repositories, with their runs and running issues; works outside a repository
   context           print the repository, host, remote, main worktree root and effective labels as JSON
@@ -259,6 +261,8 @@ function readArgs(passed: string[]): {
       changes.push({ kind: LIST_FLAGS.get(arg)!, value: argv[index]! });
     } else if (SWITCHES.has(arg)) {
       args[SWITCHES.get(arg)!] = true;
+    } else if (args.command === 'status' && arg === '--watch') {
+      args.live = true;
     } else if (arg === '--yes') {
       args.yes = true;
     } else if (arg === '--cli') {

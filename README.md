@@ -97,6 +97,7 @@ Put personal settings, such as `cli` and `models`, in the optional `~/.config/ne
 | `clean`                                       | List the leftovers of closed issues, ask once and delete them                                  |
 | `stop`                                        | Stop the going run after its current issues                                                    |
 | `status`                                      | Show the versions, the going run and the waiting, pending, blocked and running issues          |
+| `status --watch`                              | Keep the status on screen, also between runs; Ctrl+C exits                                     |
 | `logs`                                        | Show the latest run log and follow it                                                          |
 | `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository           |
 | `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |

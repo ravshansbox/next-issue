@@ -23,6 +23,7 @@ import { daemon } from './worker/daemon.mts';
 import { serve } from './worker/serve.mts';
 import { workersText } from './cli/workers.mts';
 import { startInWorker } from './cli/start.mts';
+import { watchStatus } from './cli/watch-status.mts';
 import { STATE_DIR } from './shared/state.mts';
 import { packageVersion } from './shared/version.mts';
 import { runGoing, statusInWorker, stopInWorker, switchInWorker } from './cli/switch-run.mts';
@@ -96,6 +97,9 @@ async function main(): Promise<number> {
     return 0;
   }
   if (args.command === 'status') {
+    if (args.live === true) {
+      return watchStatus(root, (text) => write(process.stdout, text));
+    }
     await write(process.stdout, await statusInWorker(root));
     return 0;
   }

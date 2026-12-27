@@ -184,6 +184,8 @@ A worker with no run exits once 30 seconds have passed since it started or its l
 
 Follow a run with `logs`, and check it with `status`. `workers` lists the workers of all your repositories.
 
+`status` prints the status once. In a terminal, `status --watch` keeps it on screen and redraws it in place every second. Between runs, also after the worker stops, it shows `no run is going in this repository`, and it shows the next run of the repository when that starts. It cuts off what does not fit on the screen. Press Ctrl+C to exit; the run and its settings stay as they are. An open `status --watch` counts as a client, so a worker with no run does not exit while it is open.
+
 While a run is going, `status` and `workers` list the ready issues that no run has claimed: `pending` names the unblocked ones and `blocked` names the blocked ones with their open blockers. Both are as of the last read of the open issues, and an issue leaves them when the run starts work on it. Each line names at most 5 issues, oldest first, then the number left out, shown as a minimum such as `95+ more` when the search reached `issueLimit`. Issues with saved state on this machine are not listed. A blocker is left out when it cannot be read.
 
 When npm has a newer version, the worker moves the run to it between issues. A run that halts ends instead, and the new version does not start it again.

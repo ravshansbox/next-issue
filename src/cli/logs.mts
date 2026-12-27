@@ -112,7 +112,7 @@ async function readChunk(
 
 type Stopper = { readonly stopped: boolean; stop: () => void; pause: () => Promise<void> };
 
-function stopper(): Stopper {
+export function stopper(interval = POLL_MS): Stopper {
   let stopped = false;
   const sleeper: Sleeper = {};
   return {
@@ -124,12 +124,12 @@ function stopper(): Stopper {
       sleeper.wake?.();
     },
     async pause() {
-      await wakeableSleep(sleeper, POLL_MS, stopped);
+      await wakeableSleep(sleeper, interval, stopped);
     },
   };
 }
 
-function listenForStop(stop: () => void): () => void {
+export function listenForStop(stop: () => void): () => void {
   process.on('SIGINT', stop);
   process.stdout.on('error', stop);
   return () => {
