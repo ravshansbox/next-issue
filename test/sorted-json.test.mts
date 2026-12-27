@@ -36,7 +36,7 @@ esac
 }
 
 const SORTED_COMMANDS =
-  '{"format": "true", "lint": "true", "setup": "true", "test": "true", "typecheck": "true"}';
+  '{"format": "true", "lint": "true", "setup": "true", "testChanged": "true", "typecheck": "true"}';
 
 function start(root: string): Promise<number> {
   return runRepo(root, parseArgs(['start', '--watch', 'off']), {
