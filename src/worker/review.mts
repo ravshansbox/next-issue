@@ -34,7 +34,7 @@ import {
 
 export async function reviewRound(job: Run): Promise<Round> {
   const { context, issue, state } = job;
-  const { repo, config, ports } = context;
+  const { repo, config } = context;
   const exhausted = await spendBudget(
     job,
     'reviewRounds',
@@ -46,27 +46,29 @@ export async function reviewRound(job: Run): Promise<Round> {
   }
 
   const earlier = history(state.reviewLog);
-  const open = await refundIfCut(job, 'reviewRounds', async () => {
+  const review = await refundIfCut(job, 'reviewRounds', async () => {
     await setStatus(context, issue.number, config.labels.inReview);
     await setNativeStatus(context, job.log, issue.number, 'In review');
-    const verdicts = await runReviewers(job, earlier);
-    if (verdicts === undefined) {
+    const reviewed = await runReviewers(job, earlier);
+    if (reviewed === undefined) {
       return undefined;
     }
+    const { head, verdicts } = reviewed;
     const { round, limit } = budgetUse(job, 'reviewRounds');
     const findings = panelOpenFindings(verdicts, round >= limit);
     recordVerdict(job, verdicts, findings);
     const body = formatVerdict(verdicts, findings);
     await commentOrLog(job, body.split('\n', 1)[0]!, () => body);
-    return findings;
+    return { head, open: findings };
   });
-  if (open === undefined) {
+  if (review === undefined) {
     return escalateAndFinish(job, 'The reviewer gave no verdict.', 'no verdict');
   }
 
+  const { head, open } = review;
   if (open.length === 0) {
     state.phase = 'approved';
-    state.approvedHead = await ports.revision(job.worktree);
+    state.approvedHead = head;
     await writeState(repo, state);
     return landApproved(job);
   }
@@ -105,7 +107,10 @@ function recordVerdict(job: Run, verdicts: Verdict[], open: Finding[]): void {
   });
 }
 
-async function runReviewers(job: Run, earlier: string[]): Promise<Verdict[] | undefined> {
+async function runReviewers(
+  job: Run,
+  earlier: string[],
+): Promise<{ head: string; verdicts: Verdict[] } | undefined> {
   const { context, issue, log, state, worktree, comments } = job;
   const { config, ports } = context;
   const before = await ports.revision(worktree);
@@ -159,12 +164,12 @@ async function runReviewers(job: Run, earlier: string[]): Promise<Verdict[] | un
     const verdicts = reviews.flatMap((review) => parseVerdict(review.text) ?? []);
     return verdicts.length === reviews.length ? verdicts : undefined;
   };
-  const first = await cycle(1);
-  if (!panel || first === undefined || first.every((verdict) => verdict.findings.length === 0)) {
-    return first;
+  let verdicts = await cycle(1);
+  if (panel && verdicts?.some((verdict) => verdict.findings.length > 0)) {
+    refuseWhenStopped();
+    verdicts = await cycle(2, verdicts);
   }
-  refuseWhenStopped();
-  return cycle(2, first);
+  return verdicts && { head: before, verdicts };
 }
 
 export async function undoingReview<T>(

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, type TestContext, test, vi } from 'vitest';
 import { HookError } from '../src/shared/git-commit.mts';
 import { readState } from '../src/shared/state.mts';
+import { agentHeading } from '../src/shared/text.mts';
 import { processIssue } from '../src/worker/pipeline.mts';
 import { clones, git } from './clones.mts';
 import { APPROVE, harness, type Harness, ISSUE, type Plan, roles } from './harness.mts';
@@ -194,4 +195,49 @@ test('a user who adds a commit to an approved issue waiting to land after its la
   expect(report.outcome).toBe('needs-human');
   expect(report.reason).toBe('review budget');
   expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8']);
+});
+
+async function commitWhilePostingApproval(t: TestContext, plan: Plan) {
+  const target = await harness(t, plan);
+  const { ports } = target.context;
+  let worktree = '';
+  const runAgent = ports.runAgent;
+  ports.runAgent = async (recorder, request) => {
+    if (request.name === 'reviewer') {
+      worktree = request.cwd;
+    }
+    return runAgent(recorder, request);
+  };
+  const commentOnIssue = ports.commentOnIssue;
+  let committed = false;
+  ports.commentOnIssue = async (repo, issue, body) => {
+    if (!committed && body.startsWith(agentHeading('Review', 'approved'))) {
+      committed = true;
+      await ports.commitAll(worktree, 'person commit');
+    }
+    return commentOnIssue(repo, issue, body);
+  };
+  const pushes = rolesAtEachPush(target);
+  const report = await target.run();
+  return { target, report, pushes };
+}
+
+test('a user who adds a commit while the approving verdict is posted gets that commit reviewed before the push to the base branch', async (t) => {
+  const { report, pushes } = await commitWhilePostingApproval(t, {
+    config: { maxReviewRounds: 2 },
+    verdicts: [APPROVE, APPROVE],
+  });
+  expect(report.outcome, report.reason).toBe('done');
+  expect(pushes).toStrictEqual([['qa', 'implementer', 'reviewer', 'reviewer']]);
+});
+
+test('a user who adds a commit while the verdict of the last review round is posted gets the issue handed over with nothing pushed', async (t) => {
+  const { target, report, pushes } = await commitWhilePostingApproval(t, {
+    config: { maxReviewRounds: 1 },
+    verdicts: [APPROVE],
+  });
+  expect(report.outcome).toBe('needs-human');
+  expect(report.reason).toBe('review budget');
+  expect(pushes).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
 });
