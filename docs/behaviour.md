@@ -7,7 +7,7 @@ What the harness does, and what you need to know to run it. See the [README](../
 The harness takes the open issues one by one, oldest first, and for each one:
 
 1. Claims the issue and gives it its own git worktree and branch under `.worktrees/`. The `post-checkout` hook does not run when the harness creates this worktree or the hunt worktree, or for any later checkout that the harness does in them, so use the `setup` command to prepare them. The other Git hooks are skipped when the harness creates a worktree too.
-2. A QA agent writes the tests first. An issue with no behaviour to test skips this step. The harness formats and commits the tests without running the git commit hooks, so a `pre-commit` hook that runs the tests does not stop them. The hooks still run on the implementer commit and on the commit that lands. The harness sees those tests fail before the implementer starts and pass before the review. It runs `testChanged` for this, or `test` when `testChanged` is not set. The implementer and the reviewer get the end of the failing output, so no agent has to show a failing run.
+2. A QA agent writes the tests first. An issue with no behaviour to test skips this step. The harness formats and commits the tests without running the git commit hooks, so a `pre-commit` hook that runs the tests does not stop them. The hooks still run on the implementer commit and on the commit that lands. The harness sees those tests fail before the implementer starts and pass before the review. It runs `testChanged` for this. The implementer and the reviewer get the end of the failing output, so no agent has to show a failing run.
 3. An implementer agent does the work and the harness commits it. When a git hook or the `format` command stops a commit, a fixer agent repairs it. The commit keeps its subject, unless a `prepare-commit-msg` or `commit-msg` hook failed: then it takes the subject of the fixer. Preparing the fixer and checking what it changed leave staged submodule revisions intact, even if their checkouts are still on the old revisions. When the implementer finds the issue already done, a reviewer checks that claim and, when it agrees, the harness closes the issue with nothing landed. When the QA agent committed tests that the harness did not see fail, those tests are reviewed and landed as the change instead. When the implementer finds the issue already done and the harness saw the tests fail, those tests do not land. When the implementer asks questions, the harness puts them in the hand-over comment and under `Open questions` in the issue body. Each question runs from its `question:` line to the next marker line, such as `question:`, `commit:` or `summary:`, or to the end of the reply. Blank lines and code blocks do not end it, so closing text after the last question shows too.
 4. A reviewer agent judges the diff. A fixer agent deals with the findings, and the review runs again.
 5. The harness merges the base branch into the change, squashes it into one commit, runs your checks and pushes the commit to the base branch, with no pull request. Before the change is first pushed to the base branch, when an agent changes the code during this step, such as to resolve a conflict or fix a failed check, format command or git hook, the reviewer reviews the change again before the push. This counts towards `maxReviewRounds`. An approval applies only to the reviewed commit: the harness reviews another commit on the issue branch before landing the change, such as one a person added, including one added while the change waits for another issue to land, even when a resumed run merges a newer base branch first. A repair after the checks fail on the base branch, and any further fix made while landing that repair, runs your local checks but gets no fresh reviewer approval. From the subject of each commit, the harness removes the square brackets of the GitHub skip instructions `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` and `[actions skip]`, in any letter case, and keeps the words, so the workflows still run.
@@ -69,7 +69,7 @@ The harness does not reject an issue without this format or title. The `no-faili
 
 `npx -y next-issue@latest init` asks for your commands, writes `.next-issue/config.json` and installs the skills. Run it in a terminal. It replaces an existing config file with one that holds only your commands.
 
-`init` suggests no `test` command for the placeholder `test` script that `npm init` writes. When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills, and the [`set-up-repository`](#skills) skill can add the missing tools. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
+When you give an empty answer for a required command with no suggestion, `init` leaves that command out, asks the next question and names the missing commands at the end. It still installs the skills, and the [`set-up-repository`](#skills) skill can add the missing tools. `start` refuses to run, and names every missing command, until you set each one, such as with `npx -y next-issue@latest set commands.lint oxlint`. `set` saves a command while others are still missing.
 
 The [README](../README.md#configuration) lists the config fields. Read or change one with `get` and `set`. An unknown field or a wrong value stops the run. A change applies during a going run, with no restart: the worker rereads the file before each claim, hunt and watch pass. An issue in progress keeps the config it was claimed with. A lower `concurrency` stops no issue in progress. A change to `remote` or `keepRunDays` applies from the next run. A value given with `--cli`, `--hunt-severity` or a later switch stays over the config. When the changed file is invalid, the run logs a `config.invalid` warning with the error and keeps the last valid config.
 
@@ -107,14 +107,13 @@ A global file that is not valid JSON, or holds an unknown field, a repository-on
 
 No person checks a change before it lands, so the config must hold these shell commands in `commands`:
 
-| Command       | Purpose                                                                               |
-| ------------- | ------------------------------------------------------------------------------------- |
-| `setup`       | Installs the dependencies; use `true` when there is nothing to install                |
-| `format`      | Writes the formatting; it runs before each commit that can reach the base             |
-| `typecheck`   | Fails on a problem; runs before each push                                             |
-| `lint`        | Fails on a problem; runs before each push                                             |
-| `test`        | The full test suite; runs locally only when `testChanged` is not set, so run it in CI |
-| `testChanged` | Optional. Tests the uncommitted changes. Without it, `test` runs wherever it would    |
+| Command       | Purpose                                                                   |
+| ------------- | ------------------------------------------------------------------------- |
+| `setup`       | Installs the dependencies; use `true` when there is nothing to install    |
+| `format`      | Writes the formatting; it runs before each commit that can reach the base |
+| `typecheck`   | Fails on a problem; runs before each push                                 |
+| `lint`        | Fails on a problem; runs before each push                                 |
+| `testChanged` | Fails on a problem; tests the uncommitted changes; runs before each push  |
 
 `setup` and the check commands run in `bash -c` with the environment of the harness and read no shell profile, so they find the same tools in the same `PATH` order. To load a profile in `setup`, set it to `bash -lc '<command>'`.
 
@@ -122,7 +121,7 @@ Two differences apply to a command that runs in a worktree of the harness, inclu
 
 A Python virtual environment of the main worktree is treated the same way. When `VIRTUAL_ENV` points inside the main worktree, such a command does not inherit it, and the `PATH` entry `$VIRTUAL_ENV/bin` is replaced in its place by the `bin` folder of the same environment folder in the worktree. So `setup` must create the environment in the worktree, for example `python3 -m venv .venv && pip install -e .`: `pip install -e .` alone no longer finds the `pip` of the main worktree. An environment outside the main worktree stays in `VIRTUAL_ENV` and `PATH` unchanged.
 
-The full suite (`test`) runs against the committed tree, including any temporary commit of `setup` output made for the local checks before landing. Only `testChanged` sees the issue changes as uncommitted.
+Only `testChanged` sees the issue changes as uncommitted; `typecheck` and `lint` run against the committed tree, including any temporary commit of `setup` output made for the local checks before landing. The harness does not run the full test suite, so CI must run it. A repository that cannot select changed tests can set `testChanged` to its full test command.
 
 In a worktree of the harness, it discards changes that the `setup` command makes to files that git does not ignore, including commits, so they do not land. Ignored files, such as `node_modules`, stay.
 

@@ -138,7 +138,6 @@ export function qaPrompt(
   comments: string[],
   reply: string[] = [],
   testCommand: string,
-  fullSuite = false,
 ): string {
   return paragraphs([
     'You are the QA agent. Prepare the tests that reproduce the issue below in this worktree before the implementer writes the fix.',
@@ -152,13 +151,7 @@ export function qaPrompt(
     'Reuse existing code and patterns, stay consistent with the repository and pick the simpler option.',
     'Report only results you have observed.',
     'Check an API, a command or a url in the repository or its dependencies before you use it. Do not invent one.',
-    joinFilled(
-      [
-        `Run \`${testCommand}\` and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output.`,
-        fullSuite ? '' : 'Do not run the full test suite locally.',
-      ],
-      ' ',
-    ),
+    `Run \`${testCommand}\` and see the new test fail before you finish; in your final message, name the test you expect to fail and quote its failing output. Do not run the full test suite locally.`,
     'When the issue needs no failing regression test, such as a documentation or config change, or test maintenance where the tests themselves are the deliverable, make no change and end your final message with one line in the form `no-tests: <reason>`. That reply skips only the failing-test prerequisite, not verification, and the reviewer checks the diff. If you make a change, write no `no-tests` line.',
     COMMIT_RULES,
   ]);

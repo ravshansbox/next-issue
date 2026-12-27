@@ -36,7 +36,7 @@ async function retried(
 
 function redUntilImplemented(target: Harness): void {
   target.context.ports.runCheck = async (command) => {
-    const red = command === HARNESS_COMMANDS.test && !roles(target).includes('implementer');
+    const red = command === HARNESS_COMMANDS.testChanged && !roles(target).includes('implementer');
     return { code: red ? 1 : 0, output: '', timedOut: false };
   };
 }

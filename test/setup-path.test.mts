@@ -42,7 +42,7 @@ test('a user whose login profile puts another version of a tool first gets the i
         format: 'true',
         typecheck: 'echo "setup used $(cat .venv)"; test "$(cat .venv)" = "$(project-python)"',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

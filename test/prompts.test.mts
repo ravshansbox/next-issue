@@ -164,8 +164,8 @@ test('the reviewer gets the reply of the implementer and falls back to a no repl
 
 test('the QA prompt names the configured testChanged command when commands.testChanged is set', () => {
   const prompt = qaPrompt(ISSUE, [], [], TEST_CHANGED);
-  expect(prompt).toContain(TEST_CHANGED);
-  expect(prompt).toMatch(/run/i);
+  expect(prompt).toContain(`Run \`${TEST_CHANGED}\``);
+  expect(prompt).toContain('Do not run the full test suite locally.');
 });
 
 test('the implementer and the review fixer are not asked to run testChanged before the change or to quote a failing run when commands.testChanged is set', () => {
@@ -191,11 +191,6 @@ test('the reviewer asks for no failing run in the reply of the implementer when 
     TEST_CHANGED,
   );
   expect(prompt).not.toMatch(/reply of the implementer has no failing run/i);
-});
-
-test('the reviewer asks for no failing run when commands.testChanged is not set', () => {
-  const prompt = reviewPrompt(ISSUE, [], 'diff', [], 'implementer');
-  expect(prompt).not.toMatch(/failing run/i);
 });
 
 test('a later reviewer gets the reply of the fixer and no new demand for a failing run', () => {

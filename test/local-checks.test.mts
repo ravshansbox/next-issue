@@ -48,7 +48,7 @@ test('a user whose local check switches to another branch gets that branch kept 
         format: 'true',
         typecheck: 'git checkout -q other',
         lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt && echo temp > check-temp.txt`,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -89,7 +89,7 @@ test('a user whose local check switches to another branch and fails gets that br
         format: 'true',
         typecheck: 'git checkout -q other',
         lint: `${observe(observed)}; test "$(git branch --show-current)" = 7 && test -f setup-output.txt && git checkout -q other && echo temp > check-temp.txt && exit 1`,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -122,7 +122,6 @@ test('a user with commands in the config and no package.json gets the setup run 
     format: 'cargo fmt --check',
     typecheck: 'cargo check',
     lint: 'cargo clippy -- -D warnings',
-    test: 'cargo test',
     testChanged: 'cargo test --changed',
   };
   const target = await harness(t, { config: { commands } });
@@ -146,7 +145,7 @@ for (const [problem, code, note] of [
   ['fails', 1, /`npm run test` failed with code 1/],
   ['times out', 'timeout', /`npm run test` did not finish in 7 minutes/],
 ] as const) {
-  test(`a user whose config has no commands.testChanged and whose commands.test ${problem} before the push gets nothing pushed`, async (t) => {
+  test(`a user whose commands.testChanged ${problem} before the push gets nothing pushed`, async (t) => {
     const target = await harness(t, {
       config: { maxCiFixes: 0, checksTimeoutMinutes: 7 },
       checkCodes: [0, 0, 0, code],
@@ -156,34 +155,14 @@ for (const [problem, code, note] of [
     expect(report.reason).toBe('local checks failed: npm run test');
     expect(target.landed).toStrictEqual([]);
     expect(target.checks.map((entry) => entry.command)).toStrictEqual([
-      HARNESS_COMMANDS.test,
+      HARNESS_COMMANDS.testChanged,
       HARNESS_COMMANDS.typecheck,
       HARNESS_COMMANDS.lint,
-      HARNESS_COMMANDS.test,
+      HARNESS_COMMANDS.testChanged,
     ]);
     expect(target.comments.at(-1)!).toMatch(note);
   });
 }
-
-test('a user whose config sets commands.testChanged gets testChanged run as the test check instead of commands.test', async (t) => {
-  const commands = {
-    setup: 'true',
-    format: 'true',
-    typecheck: 'tsc --noEmit',
-    lint: 'oxlint',
-    test: 'vitest run',
-    testChanged: 'vitest --changed',
-  };
-  const target = await harness(t, { config: { commands } });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(target.checks.map((entry) => entry.command)).toStrictEqual([
-    commands.testChanged,
-    commands.typecheck,
-    commands.lint,
-    commands.testChanged,
-  ]);
-});
 
 test('a user whose check fails gets the fixer with the command and its output, and the fixed change merged, checked again and pushed as one commit', async (t) => {
   const target = await harness(t, {
@@ -232,23 +211,6 @@ test('a user whose check keeps failing gets the issue handed over with the comma
   expect(target.comments.at(-1)!).toMatch(/`vitest --changed` failed/);
   expect(target.comments.at(-1)!).toMatch(/vitest --changed broke/);
   expect(target.labels.at(-1)!.label).toBe('status:needs-human');
-});
-
-test('a user whose configured commands.testChanged fails gets that command named, no fallback to commands.test, and nothing pushed', async (t) => {
-  const target = await harness(t, {
-    config: {
-      maxCiFixes: 0,
-      commands: { ...HARNESS_COMMANDS, testChanged: 'vitest --changed' },
-    },
-    checkCodes: [0, 0, 0, 1],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('local checks failed: vitest --changed');
-  expect(target.checks.map((entry) => entry.command)).toContain('vitest --changed');
-  expect(target.checks.map((entry) => entry.command)).not.toContain(HARNESS_COMMANDS.test);
-  expect(target.comments.at(-1)!).toMatch(/`vitest --changed` failed/);
-  expect(target.landed).toStrictEqual([]);
 });
 
 test('a user whose check does not finish in time gets the issue handed over with the timeout named once the budget runs out, and nothing pushed', async (t) => {

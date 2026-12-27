@@ -19,7 +19,7 @@ function configFor(marker: string) {
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
 }

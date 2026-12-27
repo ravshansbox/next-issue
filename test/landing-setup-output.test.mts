@@ -32,7 +32,7 @@ test('a worker checks a fixture committed by setup and lands only the issue chan
         format: 'true',
         typecheck: 'rm fixture.txt',
         lint: `test ! -f ${marker} || test -f fixture.txt`,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

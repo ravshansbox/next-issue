@@ -29,7 +29,7 @@ test('a user who resumes an issue in review after setup commits a fixture gets o
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
   const first = await harness(t, {
@@ -69,7 +69,7 @@ test('a user whose first setup commits a fixture on a fresh issue gets only the 
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
   const target = await harness(t, { root: repo.root, config });

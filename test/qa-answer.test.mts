@@ -108,13 +108,13 @@ for (const [reason, result] of STILL_UNFIXED) {
   });
 }
 
-test('a user with no commands.testChanged who answers a QA tests pass hand-over sees the QA agent get the answer and the change land', async (t) => {
+test('a user whose testChanged command is the package script and who answers a QA tests pass hand-over sees the QA agent get the answer and the change land', async (t) => {
   const handed = await handedOver(t, { checkCodes: [0] });
   expect(handed.reason).toBe('QA tests pass');
 
   const resumed = await retry(t, handed.first, { answer: GUIDANCE });
   resumed.context.ports.runCheck = async (command) => {
-    const red = command === HARNESS_COMMANDS.test && !roles(resumed).includes('implementer');
+    const red = command === HARNESS_COMMANDS.testChanged && !roles(resumed).includes('implementer');
     return { code: red ? 1 : 0, output: '', timedOut: false };
   };
   const report = await resumed.run();
@@ -124,24 +124,20 @@ test('a user with no commands.testChanged who answers a QA tests pass hand-over 
   expect(report.outcome).toBe('done');
 });
 
-const IMPLEMENTER_QUESTIONS: Array<[string, Plan]> = [
-  ['after a failing QA test run', { config: { commands: COMMANDS }, checkCodes: [1] }],
-  ['with no commands.testChanged', { checkCodes: [1] }],
-];
-
-for (const [situation, plan] of IMPLEMENTER_QUESTIONS) {
-  test(`a user who answers questions of the implementer ${situation} sees the implementer get the answer with no second QA call`, async (t) => {
-    const handed = await handedOver(t, { ...plan, implementerText: [QUESTIONS], fresh: ISSUE });
-    expect(handed.reason).toBe('questions');
-
-    const resumed = await retry(t, handed.first, {
-      answer: GUIDANCE,
-      config: plan.config,
-    });
-    const report = await resumed.run();
-
-    expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
-    expect(resumed.prompts[0]!.prompt).toContain(GUIDANCE);
-    expect(report.outcome).toBe('done');
+test('a user who answers questions of the implementer after a failing QA test run sees the implementer get the answer with no second QA call', async (t) => {
+  const config = { commands: COMMANDS };
+  const handed = await handedOver(t, {
+    config,
+    checkCodes: [1],
+    implementerText: [QUESTIONS],
+    fresh: ISSUE,
   });
-}
+  expect(handed.reason).toBe('questions');
+
+  const resumed = await retry(t, handed.first, { answer: GUIDANCE, config });
+  const report = await resumed.run();
+
+  expect(roles(resumed)).toStrictEqual(['implementer', 'reviewer']);
+  expect(resumed.prompts[0]!.prompt).toContain(GUIDANCE);
+  expect(report.outcome).toBe('done');
+});

@@ -54,7 +54,7 @@ for (const [how, startedWithNpx] of [
           format: 'true',
           typecheck: 'true',
           lint: 'true',
-          test: 'true',
+          testChanged: 'true',
         },
       },
     });
@@ -92,7 +92,7 @@ test('a user who starts the harness with npx has worktree commands, hooks and ag
         format: record('format'),
         typecheck: record('typecheck'),
         lint: record('lint'),
-        test: record('test'),
+        testChanged: record('test'),
       },
     },
   });

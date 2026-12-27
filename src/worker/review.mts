@@ -20,7 +20,6 @@ import { landApproved } from './land.mts';
 import { capDiff, history, panelBlock, reviewPrompt, type CutDiff } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { writeState } from '../shared/state.mts';
-import { testCommand } from '../shared/config.mts';
 import { agentHeading, paragraphs } from '../shared/text.mts';
 import {
   blockingFindings,
@@ -138,7 +137,7 @@ async function runReviewers(job: Run, earlier: string[]): Promise<Verdict[] | un
     state.fixerReply === undefined ? 'implementer' : 'fixer',
     state.fixerReply ?? state.implementerReply,
     state.qaReply,
-    testCommand(config.commands),
+    config.commands.testChanged,
     cutDiff,
     qaRedOutput(job),
     ignored,

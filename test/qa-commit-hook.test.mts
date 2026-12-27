@@ -28,7 +28,6 @@ async function hookedTarget(
         format,
         typecheck: 'true',
         lint: 'true',
-        test: TESTS,
         testChanged: TESTS,
       },
     },

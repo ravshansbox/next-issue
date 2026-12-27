@@ -23,7 +23,7 @@ test('a user who answers an implementer question on a fresh issue does not land 
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
   const first = await harness(t, {

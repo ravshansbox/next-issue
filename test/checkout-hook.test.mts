@@ -38,7 +38,7 @@ test('a user whose post-checkout hook needs the setup command gets the issue lan
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

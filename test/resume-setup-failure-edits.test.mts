@@ -11,7 +11,7 @@ const COMMANDS = {
   format: 'true',
   typecheck: 'true',
   lint: 'true',
-  test: 'true',
+  testChanged: 'true',
 };
 
 const WRITE_SETUP_FILES = 'echo setup > a.txt; echo junk > junk.txt';

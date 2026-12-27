@@ -12,7 +12,7 @@ const COMMANDS = {
   format: 'true',
   typecheck: 'true',
   lint: 'true',
-  test: 'true',
+  testChanged: 'true',
 };
 
 const TIMED_OUT = 'The fixer agent did not finish in 1800000 ms.';

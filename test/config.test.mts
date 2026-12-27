@@ -8,7 +8,6 @@ import {
   loadConfig,
   managedLabels,
   setConfigValue,
-  testCommand,
   writeDefaultConfig,
 } from '../src/shared/config.mts';
 import { COMMANDS } from './helpers.mts';
@@ -31,23 +30,23 @@ async function root(content?: string): Promise<string> {
 test('a user with no config file gets an error that names each of the five commands', async () => {
   await expect(loadConfig(await root())).rejects.toThrow(
     expect.objectContaining({
-      message: `${CONFIG_FILE} lacks the commands setup, format, typecheck, lint and test. Set each to a shell command, and setup to true when there is nothing to install.`,
+      message: `${CONFIG_FILE} lacks the commands setup, format, typecheck, lint and testChanged. Set each to a shell command, and setup to true when there is nothing to install.`,
     }),
   );
 });
 
 test('a user whose config file has no commands gets an error that names each of the five commands', async () => {
   await expect(loadConfig(await root('{}'))).rejects.toThrow(
-    /lacks the commands setup, format, typecheck, lint and test\./,
+    /lacks the commands setup, format, typecheck, lint and testChanged\./,
   );
 });
 
 test('a user whose commands lack some of the five gets an error that names each missing one', async () => {
   await expect(
-    parse({ commands: { setup: 'true', typecheck: 'tsc', test: 'npm test' } }),
+    parse({ commands: { setup: 'true', typecheck: 'tsc', testChanged: 'npm test' } }),
   ).rejects.toThrow(/lacks the commands format and lint\./);
   await expect(
-    parse({ commands: { setup: 'true', format: 'f', typecheck: 't', test: 'x' } }),
+    parse({ commands: { setup: 'true', format: 'f', typecheck: 't', testChanged: 'x' } }),
   ).rejects.toThrow(/lacks the command lint\./);
 });
 
@@ -57,23 +56,20 @@ test('a user who sets the five commands gets each as written', async () => {
     format: 'cargo fmt --check',
     typecheck: 'cargo check',
     lint: 'cargo clippy -- -D warnings',
-    test: 'cargo test',
+    testChanged: 'cargo test --changed',
   };
   expect((await parse({ commands })).commands).toStrictEqual(commands);
 });
 
-test('a user who sets commands.testChanged gets it as written, and a user who does not set it gets only the required commands', async () => {
-  const commands = {
-    setup: 'true',
-    format: 'prettier --write .',
-    typecheck: 'tsc --noEmit',
-    lint: 'oxlint',
-    test: 'vitest run',
-    testChanged: 'vitest --changed',
-  };
-  expect((await parse({ commands })).commands).toStrictEqual(commands);
-  const without = await parse({});
-  expect('testChanged' in without.commands).toBe(false);
+test('a user whose config lacks only commands.testChanged gets an error that names it as a missing command', async () => {
+  const { testChanged: _testChanged, ...commands } = COMMANDS;
+  await expect(parse({ commands })).rejects.toThrow(/lacks the command testChanged\./);
+});
+
+test('a user whose config still holds commands.test gets an error that names test as an unknown command', async () => {
+  await expect(parse({ commands: { ...COMMANDS, test: 'vitest run' } })).rejects.toThrow(
+    /unknown command: test$/,
+  );
 });
 
 test('a user whose commands hold an unknown key, an empty command or are not an object gets an error that names it', async () => {
@@ -408,7 +404,7 @@ test('a user who gets a key sees its value, with the default for a key not in th
   expect(await configValueText(dir, 'labels.ready')).toBe('status:todo\n');
   expect(await configValueText(dir, 'labels.done')).toBe('shipped\n');
   expect(await configValueText(dir, 'models.default')).toBe('null\n');
-  expect(await configValueText(dir, 'commands.test')).toBe(`${COMMANDS.test}\n`);
+  expect(await configValueText(dir, 'commands.testChanged')).toBe(`${COMMANDS.testChanged}\n`);
   expect(await configValueText(dir, 'ignoredChecks')).toBe('[\n  "build"\n]\n');
 });
 
@@ -418,19 +414,6 @@ test('a user who gets huntSeverity sees medium by default, and after setting it 
   await setConfigValue(dir, 'huntSeverity', { kind: 'value', value: 'high' });
   expect(await configValueText(dir, 'huntSeverity')).toBe('high\n');
   expect(await fileOf(dir)).toStrictEqual({ ...SET_FILE, huntSeverity: 'high' });
-});
-
-test('a user who gets commands.testChanged when it is absent gets an error that it is not set', async () => {
-  await expect(configValueText(await setRoot(), 'commands.testChanged')).rejects.toThrow(
-    /`commands\.testChanged` is not set and has no default/,
-  );
-});
-
-test('a user who gets commands.testChanged when the file sets it sees its value', async () => {
-  const dir = await root(
-    JSON.stringify({ ...SET_FILE, commands: { ...COMMANDS, testChanged: 'vitest --changed' } }),
-  );
-  expect(await configValueText(dir, 'commands.testChanged')).toBe('vitest --changed\n');
 });
 
 test('a user who sets commands.testChanged writes it, and getting it afterwards returns it', async () => {
@@ -467,6 +450,7 @@ test('a user who gets or sets an unknown key gets an error that names it and the
     'models.implementor',
     'concurrency.x',
     'toString.x',
+    'commands.test',
     '',
   ]) {
     await expect(configValueText(await setRoot(), key)).rejects.toThrow(
@@ -542,18 +526,15 @@ test('a user who sets a model role with --null writes null, and a key that does 
     ...SET_FILE,
     models: { fixer: 'f', implementer: null },
   });
-  for (const key of ['concurrency', 'labels.ready', 'commands.test', 'ignoredChecks', 'cli']) {
+  for (const key of [
+    'concurrency',
+    'labels.ready',
+    'commands.testChanged',
+    'ignoredChecks',
+    'cli',
+  ]) {
     await refusedSet(key, { kind: 'null' }, new RegExp(`\`${key}\` does not take \`null\``));
   }
-});
-
-test('a user who sets commands.testChanged with --default removes it from the file, so the test command runs instead', async () => {
-  const dir = await root(
-    JSON.stringify({ commands: { ...COMMANDS, testChanged: 'vitest --changed' } }),
-  );
-  await setConfigValue(dir, 'commands.testChanged', { kind: 'default' });
-  expect(await fileOf(dir)).toStrictEqual({ commands: COMMANDS });
-  expect(testCommand((await loadConfig(dir)).commands)).toBe(COMMANDS.test);
 });
 
 test('a user who sets a required command with --default gets an error that it has none and the file unchanged', async () => {
@@ -636,7 +617,9 @@ test('a user who sets one command while other required commands are missing gets
   const dir = await root(JSON.stringify({ commands: { setup: 'true' } }));
   await setConfigValue(dir, 'commands.lint', { kind: 'value', value: 'oxlint' });
   expect(await fileOf(dir)).toStrictEqual({ commands: { setup: 'true', lint: 'oxlint' } });
-  await expect(loadConfig(dir)).rejects.toThrow(/lacks the commands format, typecheck and test\./);
+  await expect(loadConfig(dir)).rejects.toThrow(
+    /lacks the commands format, typecheck and testChanged\./,
+  );
 });
 
 test('a user who sets an unknown key or an invalid value while required commands are missing gets an error that names it and the file unchanged', async () => {

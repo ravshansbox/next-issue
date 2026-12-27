@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { CHECKS, COMMAND_NAMES, type Commands } from '../shared/config.mts';
+import { COMMAND_NAMES, type Commands } from '../shared/config.mts';
 import { hasCode } from '../shared/errors.mts';
 
 const COMMAND_QUESTIONS: Record<(typeof COMMAND_NAMES)[number], string> = {
@@ -10,19 +10,12 @@ const COMMAND_QUESTIONS: Record<(typeof COMMAND_NAMES)[number], string> = {
   format: 'Shell command that writes the formatting of the files',
   typecheck: 'Shell command that checks the types and fails on a problem',
   lint: 'Shell command that runs the linter and fails on a problem',
-  test: 'Shell command that runs the tests and fails on a problem',
+  testChanged: 'Shell command that runs the tests of the changed files and fails on a problem',
 };
-
-const TEST_CHANGED_QUESTION =
-  'Optional shell command that runs the tests of the changed files and fails on a problem';
 
 const LEFT_FOR_LATER = ', where an empty answer leaves the command for later';
 
-const NO_TEST_CHANGED = ', where an empty answer means the test command runs instead';
-
-const SCRIPT_COMMANDS = ['format', ...CHECKS] as const;
-
-const NPM_PLACEHOLDER_TEST = 'echo "Error: no test specified" && exit 1';
+const SCRIPT_COMMANDS = ['format', 'typecheck', 'lint'] as const;
 
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
 
@@ -102,10 +95,7 @@ async function suggestCommands(ask: Ask, found: Package | undefined): Promise<Pa
   const scripts = found.packageJson.scripts ?? {};
   const suggestions: Partial<Commands> = { setup: `${manager} install` };
   for (const name of SCRIPT_COMMANDS) {
-    if (
-      Object.hasOwn(scripts, name) &&
-      !(name === 'test' && scripts.test === NPM_PLACEHOLDER_TEST)
-    ) {
+    if (Object.hasOwn(scripts, name)) {
       suggestions[name] = `${manager} run ${name}`;
     }
   }
@@ -158,14 +148,6 @@ async function askCommands(ask: Ask, suggestions: Partial<Commands>): Promise<Pa
     if (answer !== '') {
       commands[name] = answer;
     }
-  }
-  const emptyAnswer = suggestions.testChanged === undefined ? NO_TEST_CHANGED : '';
-  const question = `${TEST_CHANGED_QUESTION}${emptyAnswer} (testChanged)`;
-  const testChanged =
-    (await ask(withSuggestion(question, suggestions.testChanged))) ||
-    (suggestions.testChanged ?? '');
-  if (testChanged !== '') {
-    commands.testChanged = testChanged;
   }
   return commands;
 }

@@ -22,7 +22,7 @@ test('a user whose setup links the ignored .env of the main worktree into each i
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

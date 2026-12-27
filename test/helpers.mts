@@ -10,7 +10,7 @@ export const COMMANDS = {
   format: 'true',
   typecheck: 'true',
   lint: 'true',
-  test: 'true',
+  testChanged: 'true',
 };
 
 const IDENTITY = ['-c', 'user.name=t', '-c', 'user.email=t@t'];

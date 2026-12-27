@@ -56,7 +56,7 @@ async function lintedByYarn(t: TestContext, startedWithNpx: boolean) {
         format: 'true',
         typecheck: 'true',
         lint: 'yarn run lint',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -94,7 +94,7 @@ test('a user who starts the harness with npx has setup, format, the checks and t
         format: record('format'),
         typecheck: record('typecheck'),
         lint: record('lint'),
-        test: record('test'),
+        testChanged: record('test'),
       },
     },
   });

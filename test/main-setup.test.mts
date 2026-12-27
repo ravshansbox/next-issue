@@ -44,7 +44,7 @@ async function mainHarness(
     ...plan,
     root: repo.root,
     config: {
-      commands: { setup, format: 'true', typecheck: 'true', lint: 'true', test: 'true' },
+      commands: { setup, format: 'true', typecheck: 'true', lint: 'true', testChanged: 'true' },
       ...config,
     },
   });

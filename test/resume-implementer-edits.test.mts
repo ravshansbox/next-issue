@@ -12,7 +12,7 @@ const CONFIG = {
     format: 'true',
     typecheck: 'true',
     lint: 'true',
-    test: 'true',
+    testChanged: 'true',
   },
 };
 

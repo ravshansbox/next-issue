@@ -22,16 +22,11 @@ import {
 } from './files.mts';
 import { allOf, oneOf } from './text.mts';
 
-export const CHECKS = ['typecheck', 'lint', 'test'] as const;
+export const CHECKS = ['typecheck', 'lint', 'testChanged'] as const;
 
 export const COMMAND_NAMES = ['setup', 'format', ...CHECKS] as const;
 
-export const OPTIONAL_COMMAND_NAMES = ['testChanged'] as const;
-
-const CONFIG_COMMAND_NAMES = [...COMMAND_NAMES, ...OPTIONAL_COMMAND_NAMES] as const;
-
-export type Commands = Record<(typeof COMMAND_NAMES)[number], string> &
-  Partial<Record<(typeof OPTIONAL_COMMAND_NAMES)[number], string>>;
+export type Commands = Record<(typeof COMMAND_NAMES)[number], string>;
 
 export const CLIS = ['pi', 'claude', 'codex'] as const;
 
@@ -304,7 +299,13 @@ export async function loadContextConfig(root: string): Promise<Config> {
   }
   if (raw === undefined) {
     return parseConfig({
-      commands: { setup: 'true', format: 'true', typecheck: 'true', lint: 'true', test: 'true' },
+      commands: {
+        setup: 'true',
+        format: 'true',
+        typecheck: 'true',
+        lint: 'true',
+        testChanged: 'true',
+      },
     });
   }
   return parseConfig(readJson(raw));
@@ -353,13 +354,9 @@ export function parseConfig(
   return config;
 }
 
-export function testCommand(commands: Commands): string {
-  return commands.testChanged ?? commands.test;
-}
-
 function parseCommands(value: unknown, options: { allowMissingCommands?: boolean }): Commands {
   const commands = value === undefined ? {} : record(value, 'commands');
-  rejectUnknown(commands, CONFIG_COMMAND_NAMES, 'command');
+  rejectUnknown(commands, COMMAND_NAMES, 'command');
   const missing = COMMAND_NAMES.filter((name) => commands[name] === undefined);
   if (missing.length > 0 && options.allowMissingCommands !== true) {
     throw new Error(
@@ -367,7 +364,7 @@ function parseCommands(value: unknown, options: { allowMissingCommands?: boolean
     );
   }
   return Object.fromEntries(
-    CONFIG_COMMAND_NAMES.flatMap((name) =>
+    COMMAND_NAMES.flatMap((name) =>
       commands[name] === undefined ? [] : [[name, text(commands[name], `commands.${name}`, false)]],
     ),
   ) as Commands;
@@ -470,7 +467,7 @@ export type ConfigChange =
   | { kind: 'remove'; value: string };
 
 const GROUPS: Record<string, readonly string[]> = {
-  commands: CONFIG_COMMAND_NAMES,
+  commands: COMMAND_NAMES,
   labels: LABEL_NAMES,
   models: MODEL_ROLES,
 };
@@ -664,8 +661,7 @@ function changedValue(
     return null;
   }
   if (change.kind === 'default') {
-    const optional = OPTIONAL_COMMAND_NAMES.some((name) => key === `commands.${name}`);
-    if (found.fallback === undefined && !optional) {
+    if (found.fallback === undefined) {
       throw new Error(`\`${key}\` has no default`);
     }
     return undefined;

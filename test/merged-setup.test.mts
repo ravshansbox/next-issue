@@ -6,7 +6,7 @@ import { harness, ISSUE, roles } from './harness.mts';
 import { pushBase, remoteMain, useGit } from './real-git.mts';
 
 function commands(setup: string, check: string) {
-  return { setup, format: check, typecheck: check, lint: check, test: check };
+  return { setup, format: check, typecheck: check, lint: check, testChanged: check };
 }
 
 const COPY_SUMS = 'if [ -f deps.txt ]; then cat deps.txt > sums.txt; fi';

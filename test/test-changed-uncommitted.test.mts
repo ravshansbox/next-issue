@@ -21,7 +21,6 @@ test('a user whose testChanged command selects tests from uncommitted changes ge
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
         testChanged,
       },
     },

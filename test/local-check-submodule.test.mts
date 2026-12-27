@@ -48,7 +48,7 @@ test('a user whose setup generates a file inside a submodule gets the local chec
         format: 'true',
         typecheck: 'true',
         lint: 'test -f vendor/generated.conf',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -94,7 +94,7 @@ test('a worker whose setup refreshes a submodule rejects a change that fails aga
         format: 'true',
         typecheck: 'test -f vendor/generated.conf',
         lint: `test ! -f ${marker} || test ! -f implementer.txt || test -f vendor/new-api.txt`,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -136,7 +136,7 @@ test.for(BASES)(
           format: 'true',
           typecheck: 'echo updated > vendor/source.txt',
           lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
-          test: 'true',
+          testChanged: 'true',
         },
       },
     });
@@ -180,7 +180,7 @@ test.for(BASES)(
           format: 'true',
           typecheck: 'true',
           lint: `test ! -f ${marker} || grep -qx updated vendor/source.txt`,
-          test: 'true',
+          testChanged: 'true',
         },
       },
     });

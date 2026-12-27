@@ -7,7 +7,7 @@ import { landedFiles, useGit } from './real-git.mts';
 import { tempDir } from './temp-dir.mts';
 
 const commands = (setup: string) => ({
-  commands: { setup, format: 'true', typecheck: 'true', lint: 'true', test: 'true' },
+  commands: { setup, format: 'true', typecheck: 'true', lint: 'true', testChanged: 'true' },
 });
 const ISSUE = {
   number: 7,

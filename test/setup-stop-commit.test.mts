@@ -33,7 +33,7 @@ test('a user who stops a run during the landing setup after it commits a fixture
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
   const first = await harness(t, { root: repo.root, config });

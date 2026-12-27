@@ -24,7 +24,7 @@ test('a user who resumes after the implementer committed and changed HEAD keeps 
       format: 'true',
       typecheck: 'true',
       lint: 'true',
-      test: 'true',
+      testChanged: 'true',
     },
   };
   const first = await harness(t, { root: repo.root, config, issue: ISSUE });

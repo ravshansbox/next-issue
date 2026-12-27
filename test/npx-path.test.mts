@@ -50,7 +50,7 @@ async function realTools(
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
         ...commands,
         setup: `if [ -f .git ]; then ${commands.setup}; fi`,
       },

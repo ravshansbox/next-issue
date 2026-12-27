@@ -39,7 +39,6 @@ test('a user who sets submodule.recurse and initialised a submodule that setup l
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
         testChanged: 'test -f implementer.txt',
       },
     },

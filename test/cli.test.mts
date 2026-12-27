@@ -491,22 +491,35 @@ test('a user who runs set for a command while other required commands are missin
   const root = await repository();
   await writeFile(join(root, '.next-issue/config.json'), '{ "commands": {} }\n');
   await configCommand(root, ['set', 'commands.lint', 'oxlint']);
-  await configCommand(root, ['set', 'commands.test', 'vitest run']);
+  await configCommand(root, ['set', 'commands.testChanged', 'vitest run']);
   expect(await configText(root)).toStrictEqual({
-    commands: { lint: 'oxlint', test: 'vitest run' },
+    commands: { lint: 'oxlint', testChanged: 'vitest run' },
   });
 });
 
-test('a user who runs set commands.testChanged --default sees only that key removed from the file and exit code 0, and get says it is not set', async () => {
+test('a user who runs set commands.testChanged --default sees that it has no default, exit code 1 and the file unchanged', async () => {
   const root = await repository();
-  await configCommand(root, ['set', 'commands.testChanged', 'vitest --changed']);
-  const { stdout } = await configCommand(root, ['set', 'commands.testChanged', '--default']);
-  expect(stdout).toBe('');
-  expect(await configText(root)).toStrictEqual({ commands: COMMANDS });
-  await expect(configCommand(root, ['get', 'commands.testChanged'])).rejects.toMatchObject({
+  await expect(
+    configCommand(root, ['set', 'commands.testChanged', '--default']),
+  ).rejects.toMatchObject({
     code: 1,
-    stderr: expect.stringContaining('`commands.testChanged` is not set'),
+    stderr: expect.stringContaining('`commands.testChanged` has no default'),
   });
+  expect(await configText(root)).toStrictEqual({ commands: COMMANDS });
+});
+
+test('a user who runs get commands.test or set commands.test sees that the key is unknown, exit code 1 and the file unchanged', async () => {
+  const root = await repository();
+  for (const argv of [
+    ['get', 'commands.test'],
+    ['set', 'commands.test', 'vitest run'],
+  ]) {
+    await expect(configCommand(root, argv)).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('unknown config key: `commands.test`'),
+    });
+  }
+  expect(await configText(root)).toStrictEqual({ commands: COMMANDS });
 });
 
 test('a user who runs get or set without .next-issue/config.json sees an error that says to run init and exit code 1', async () => {

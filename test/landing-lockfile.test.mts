@@ -39,7 +39,7 @@ test('a worker rejects a stale lockfile even when setup commits a repair and lea
         format: 'true',
         typecheck: 'true',
         lint: command,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

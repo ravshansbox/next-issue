@@ -19,7 +19,7 @@ async function run(t: TestContext, repo: Repo, testCommand: string, plan: Plan =
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: testCommand,
+        testChanged: testCommand,
       },
     },
   });
@@ -42,7 +42,7 @@ test('a user who corrects the test command and answers a QA tests pass hand-over
       { author: 'maintainer', body: first.target.comments.at(-1)! },
       {
         author: 'maintainer',
-        body: 'The test command skipped the new test. I corrected commands.test, try again.',
+        body: 'The test command skipped the new test. I corrected commands.testChanged, try again.',
       },
     ],
   });

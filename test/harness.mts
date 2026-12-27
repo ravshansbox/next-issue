@@ -74,7 +74,7 @@ export const HARNESS_COMMANDS = {
   format: 'npm run format',
   typecheck: 'npm run typecheck',
   lint: 'npm run lint',
-  test: 'npm run test',
+  testChanged: 'npm run test',
 };
 
 export const PUSH_REJECTED = '! [rejected] HEAD -> main (fetch first)';

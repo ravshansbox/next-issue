@@ -17,7 +17,7 @@ import { type Connection, findWorker } from '../src/shared/worker-client.mts';
 import { workerPaths } from '../src/shared/worker-paths.mts';
 import { baseGh, idleGh } from './fake-gh.mts';
 import { harness, ISSUE } from './harness.mts';
-import { repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
+import { COMMANDS, repository, serveBase, sleep, until, writeConfig } from './helpers.mts';
 import { answerQueue, queued, queueLines } from './queue.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
 import { tempDir } from './temp-dir.mts';
@@ -232,21 +232,36 @@ test('a user whose config has no commands runs start and gets exit code 1, an er
   const started = startCommand(t, root, []);
   expect(await started.exited).toBe(1);
   expect(started.stderr()).toMatch(
-    /\.next-issue\/config\.json lacks the commands setup, format, typecheck, lint and test\./,
+    /\.next-issue\/config\.json lacks the commands setup, format, typecheck, lint and testChanged\./,
   );
   expect(fake.calls.length).toBe(0);
 });
 
-test('a user whose commands lack lint and test runs start and gets exit code 1, an error that names both and no run', async (t) => {
+test('a user whose commands lack lint and testChanged runs start and gets exit code 1, an error that names both and no run', async (t) => {
   const root = await repository(ORIGIN);
   await writeConfig(root, { commands: { setup: 'true', format: 'true', typecheck: 'true' } });
   const fake = fakeRuns();
   await fakeWorker(t, root, fake.runRepo);
   const started = startCommand(t, root, []);
   expect(await started.exited).toBe(1);
-  expect(started.stderr()).toMatch(/lacks the commands lint and test\./);
+  expect(started.stderr()).toMatch(/lacks the commands lint and testChanged\./);
   expect(fake.calls.length).toBe(0);
 });
+
+test(
+  'a user whose config still holds commands.test runs start and gets exit code 1, an error that names test as an unknown command and no run',
+  { timeout: 30_000 },
+  async (t) => {
+    const root = await repository(ORIGIN);
+    await writeConfig(root, { commands: { ...COMMANDS, test: 'true' } });
+    const fake = fakeRuns();
+    await fakeWorker(t, root, fake.runRepo);
+    const started = startCommand(t, root, []);
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toMatch(/unknown command: test$/m);
+    expect(fake.calls.length).toBe(0);
+  },
+);
 
 async function assertShipped(folder: string, name: string): Promise<void> {
   const files = await readdir(join(SKILLS, name));

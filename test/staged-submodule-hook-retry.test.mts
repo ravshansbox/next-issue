@@ -48,7 +48,7 @@ test('a user whose fixer only corrects a rejected commit subject gets the staged
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

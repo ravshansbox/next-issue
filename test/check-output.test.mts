@@ -30,7 +30,7 @@ async function checked(
         format: 'true',
         typecheck: 'true',
         lint: check,
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

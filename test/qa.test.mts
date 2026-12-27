@@ -58,17 +58,17 @@ test('a user whose config sets commands.testChanged and whose behaviour issue ge
   expect(target.landed).toStrictEqual(['3']);
 });
 
-test('a user whose config has no commands.testChanged sees commands.test fail before the implementer starts and pass before the review and the push', async (t) => {
+test('a user sees commands.testChanged fail before the implementer starts and pass before the review and the push, with a QA agent told to run it and not the full suite', async (t) => {
   const target = await harness(t, { qaText: QA_TESTS, checkCodes: [1, 0] });
   const report = await target.run();
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.checks.map((entry) => entry.command)).toStrictEqual([
-    HARNESS_COMMANDS.test,
-    HARNESS_COMMANDS.test,
+    HARNESS_COMMANDS.testChanged,
+    HARNESS_COMMANDS.testChanged,
     HARNESS_COMMANDS.typecheck,
     HARNESS_COMMANDS.lint,
-    HARNESS_COMMANDS.test,
+    HARNESS_COMMANDS.testChanged,
   ]);
   expect(
     target.events.filter((record) => record.kind === 'check.output').map((record) => record.stage),
@@ -77,31 +77,10 @@ test('a user whose config has no commands.testChanged sees commands.test fail be
   for (const role of ['qa', 'implementer', 'reviewer']) {
     expect(promptOf(target, role)).not.toMatch(/do not run tests locally/i);
   }
-  expect(promptOf(target, 'qa')).toContain(`Run \`${HARNESS_COMMANDS.test}\``);
+  expect(promptOf(target, 'qa')).toContain(`Run \`${HARNESS_COMMANDS.testChanged}\``);
+  expect(promptOf(target, 'qa')).toContain('Do not run the full test suite locally.');
   expect(untrustedBlocks(promptOf(target, 'implementer'))).toContain('npm run test broke');
   expect(untrustedBlocks(promptOf(target, 'reviewer'))).toContain('npm run test broke');
-});
-
-test('a user whose config has no commands.testChanged sees the issue handed over when commands.test passes after QA', async (t) => {
-  const target = await harness(t, { qaText: QA_TESTS, checkCodes: [0] });
-  const report = await target.run();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('QA tests pass');
-  expect(roles(target)).toStrictEqual(['qa']);
-  expect(target.landed).toStrictEqual([]);
-  expect(target.comments.at(-1)!).toMatch(/The test command `npm run test` passed after QA/);
-});
-
-test('a user whose config has no commands.testChanged sees a failing commands.test after the implementer fixed before the review', async (t) => {
-  const target = await harness(t, {
-    checkCodes: [1, 0],
-    fixerText: 'Fixed the flag.\ncommit: fix: add the flag',
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer', 'reviewer']);
-  expect(promptOf(target, 'fixer')).toMatch(/`npm run test` failed/);
-  expect(promptOf(target, 'fixer')).not.toMatch(/do not run tests locally/i);
 });
 
 test('a user whose config sets commands.testChanged and whose issue gets a passing QA test run sees the issue handed over before the implementer starts', async (t) => {
@@ -129,7 +108,7 @@ test('a user whose QA agent makes no change without a no-tests line sees the iss
   expect(target.landed).toStrictEqual([]);
 });
 
-test('a user whose QA agent replies no-tests sees the implementer and reviewer run with no QA commit and no QA test run while commands.test runs as the local test check', async (t) => {
+test('a user whose QA agent replies no-tests sees the implementer and reviewer run with no QA commit and no QA test run while commands.testChanged runs as the local test check', async (t) => {
   const target = await harness(t, {
     qaText: 'no-tests: documentation only\ncommit: docs: update the guide',
   });
@@ -138,26 +117,14 @@ test('a user whose QA agent replies no-tests sees the implementer and reviewer r
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer']);
   expect(target.comments.some((comment) => /QA: committed/.test(comment))).toBe(false);
   expect(target.checks.map((entry) => entry.command)).toStrictEqual([
-    HARNESS_COMMANDS.test,
+    HARNESS_COMMANDS.testChanged,
     HARNESS_COMMANDS.typecheck,
     HARNESS_COMMANDS.lint,
-    HARNESS_COMMANDS.test,
+    HARNESS_COMMANDS.testChanged,
   ]);
   expect(
     target.events.some((record) => record.kind === 'check.output' && record.stage === 'qa'),
   ).toBe(false);
-});
-
-test('a user whose config sets commands.testChanged sees the QA gate and the implementer check run that command', async (t) => {
-  const target = await harness(t, {
-    config: { commands: CHANGED_COMMANDS },
-    qaText: QA_TESTS,
-    checkCodes: [1, 0],
-  });
-  const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(target.checks[0]!.command).toBe('vitest --changed');
-  expect(target.checks[1]!.command).toBe('vitest --changed');
 });
 
 test('a user whose configured testChanged run fails after the implementer sees the fixer commit and the change land green', async (t) => {
@@ -171,6 +138,8 @@ test('a user whose configured testChanged run fails after the implementer sees t
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'fixer', 'reviewer']);
   expect(report.ciFixes).toBe(1);
   expect(target.landed).toStrictEqual(['3']);
+  expect(promptOf(target, 'fixer')).toContain('`vitest --changed` failed');
+  expect(promptOf(target, 'fixer')).not.toMatch(/do not run tests locally/i);
 });
 
 test('a user whose configured testChanged run stays red after the implementer sees the issue handed over when the check budget runs out', async (t) => {

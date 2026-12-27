@@ -85,7 +85,7 @@ async function recordedByCommands(t: TestContext, repo: Repo, seenBy: string) {
         format: record('format'),
         typecheck: record('typecheck'),
         lint: record('lint'),
-        test: record('test'),
+        testChanged: record('test'),
       },
     },
   });
@@ -131,7 +131,7 @@ test('a user who starts the harness from an activated Python virtual environment
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });
@@ -167,7 +167,7 @@ test('a user who lists two hunters and a judge and starts the harness from an ac
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'true',
+        testChanged: 'true',
       },
     },
   });

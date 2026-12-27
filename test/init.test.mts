@@ -21,7 +21,7 @@ const ANSWERED = {
   format: 'cargo fmt --check',
   typecheck: 'cargo check',
   lint: 'cargo clippy -- -D warnings',
-  test: 'cargo test',
+  testChanged: 'cargo test',
 };
 
 const ANSWERS = `${Object.values(ANSWERED).join('\n')}\n\n`;
@@ -114,11 +114,11 @@ test('a user with a malformed global file who runs init gets the config file and
   await assertInstalled(join(root, '.claude/skills'));
 });
 
-test('a user who runs init in a terminal is asked for setup, format, typecheck, lint and test in that order and gets the answers in commands of the config file', async () => {
+test('a user who runs init in a terminal is asked for setup, format, typecheck, lint and testChanged in that order and gets the answers in commands of the config file', async () => {
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  const asked = ['setup', 'format', 'typecheck', 'lint', 'test'].map((name) =>
+  const asked = ['setup', 'format', 'typecheck', 'lint', 'testChanged'].map((name) =>
     stdout.indexOf(`(${name})`),
   );
   expect(asked[0]! >= 0, stdout).toBeTruthy();
@@ -134,7 +134,7 @@ function assertNamesMissing(stdout: string, missing: string[]): void {
     .split('\n')
     .find((line) => /\bstart\b.*\bneeds?\b|\bneeds?\b.*\bstart\b/.test(line));
   expect(report, stdout).toBeDefined();
-  for (const name of ['setup', 'format', 'typecheck', 'lint', 'test']) {
+  for (const name of ['setup', 'format', 'typecheck', 'lint', 'testChanged']) {
     const named = new RegExp(`\\b${name}\\b`).test(report!);
     expect(named, `${name} in ${report}`).toBe(missing.includes(name));
   }
@@ -152,7 +152,7 @@ test('a user who gives an empty answer to the typecheck and lint questions of in
   const { stdout } = await init(root, home, [], 'true\ncargo fmt --check\n\n\ncargo test\n\n');
   const config = JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8'));
   expect(config).toStrictEqual({
-    commands: { setup: 'true', format: 'cargo fmt --check', test: 'cargo test' },
+    commands: { setup: 'true', format: 'cargo fmt --check', testChanged: 'cargo test' },
   });
   await assertInstalled(join(root, '.claude', 'skills'));
   await assertInstalled(join(root, '.agents', 'skills'));
@@ -165,7 +165,7 @@ test('a user who gives an empty answer to every command question of init gets ex
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n');
   expect(await writtenCommands(root)).toStrictEqual({});
   await assertInstalled(join(root, '.claude', 'skills'));
-  assertNamesMissing(stdout, ['setup', 'format', 'typecheck', 'lint', 'test']);
+  assertNamesMissing(stdout, ['setup', 'format', 'typecheck', 'lint', 'testChanged']);
 });
 
 function skillAdvice(stdout: string): string | undefined {
@@ -201,7 +201,7 @@ test('a user with no command suggestion who runs init reads at each required que
   const home = await tempDir();
   const root = await repository();
   const { stdout } = await init(root, home, []);
-  for (const name of ['setup', 'format', 'typecheck', 'lint', 'test']) {
+  for (const name of ['setup', 'format', 'typecheck', 'lint', 'testChanged']) {
     expect(question(stdout, name), name).toMatch(LEAVES_FOR_LATER);
   }
 });
@@ -239,7 +239,7 @@ test('a user with a root next-issue.config.json who leaves a command out of init
       setup: 'true',
       format: 'cargo fmt --check',
       lint: 'cargo clippy',
-      test: 'cargo test',
+      testChanged: 'cargo test',
     },
   });
   await assertInstalled(join(root, '.claude', 'skills'));
@@ -447,18 +447,19 @@ async function packageRepository(fields: object, lockfiles: string[] = []): Prom
   return root;
 }
 
-const ALL_SCRIPTS = { format: 'x', typecheck: 'x', lint: 'x', test: 'x' };
+const ALL_SCRIPTS = { format: 'x', typecheck: 'x', lint: 'x', 'test:changed': 'x' };
 
 async function writtenCommands(root: string): Promise<unknown> {
   return JSON.parse(await readFile(join(root, CONFIG_FILE), 'utf8')).commands;
 }
 
 function assertAsksTestChangedWithoutPrefill(stdout: string): void {
-  const [asked] = stdout.slice(stdout.indexOf('(test)')).split('\n');
+  expect(stdout).not.toMatch(/\(test\)/);
+  const asked = question(stdout, 'testChanged');
   expect(asked).toMatch(/\(testChanged\)/);
-  expect(asked).not.toMatch(/\(testChanged\).*\[/);
-  expect(asked).toMatch(/optional/i);
-  expect(asked).toMatch(/the test command runs instead/i);
+  expect(asked).not.toContain('[');
+  expect(asked).not.toMatch(/optional/i);
+  expect(asked).toMatch(LEAVES_FOR_LATER);
 }
 
 async function assertFailsUnwritten(
@@ -478,7 +479,7 @@ async function assertFailsUnwritten(
   expect(await readdir(home)).toStrictEqual([]);
 }
 
-test('a user whose package.json names pnpm in packageManager and has the four scripts runs init, accepts every prefill with Enter and gets the pnpm commands in the config file', async () => {
+test('a user whose package.json names pnpm in packageManager and has the four scripts, with test:changed, runs init, accepts every prefill with Enter and gets the pnpm commands in the config file', async () => {
   const home = await tempDir();
   const root = await packageRepository({ packageManager: 'pnpm@9.1.0', scripts: ALL_SCRIPTS }, [
     'package-lock.json',
@@ -492,7 +493,7 @@ test('a user whose package.json names pnpm in packageManager and has the four sc
     format: 'pnpm run format',
     typecheck: 'pnpm run typecheck',
     lint: 'pnpm run lint',
-    test: 'pnpm run test',
+    testChanged: 'pnpm run test:changed',
   });
 });
 
@@ -513,7 +514,7 @@ test('a user with a single lockfile and no packageManager field runs init and se
       format: `${manager} run format`,
       typecheck: `${manager} run typecheck`,
       lint: `${manager} run lint`,
-      test: `${manager} run test`,
+      testChanged: `${manager} run test:changed`,
     });
   }
 });
@@ -554,20 +555,20 @@ test('a user who answers the package manager question with another name than npm
 test('a user whose package.json has no typecheck script runs init, reads that an empty answer leaves typecheck for later and gets the other prefills without typecheck in commands', async () => {
   const home = await tempDir();
   const root = await packageRepository({
-    scripts: { format: 'x', lint: 'x', test: 'x' },
+    scripts: { format: 'x', lint: 'x', 'test:changed': 'x' },
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   expect(question(stdout, 'typecheck')).toMatch(LEAVES_FOR_LATER);
   expect(stdout).toMatch(/\(format\) \[npm run format\]/);
   expect(stdout).toMatch(/\(lint\) \[npm run lint\]/);
-  for (const name of ['setup', 'format', 'lint', 'test']) {
+  for (const name of ['setup', 'format', 'lint', 'testChanged']) {
     expect(question(stdout, name), name).not.toMatch(LEAVES_FOR_LATER);
   }
   expect(await writtenCommands(root)).toStrictEqual({
     setup: 'npm install',
     format: 'npm run format',
     lint: 'npm run lint',
-    test: 'npm run test',
+    testChanged: 'npm run test:changed',
   });
   assertNamesMissing(stdout, ['typecheck']);
 });
@@ -589,75 +590,21 @@ test('a user who types an answer to a prefilled command question in init gets th
     format: 'yarn prettier --write .',
     typecheck: 'yarn run typecheck',
     lint: 'yarn run lint',
-    test: 'yarn vitest',
+    testChanged: 'yarn vitest',
   });
 });
 
-test('a user who accepts the testChanged prompt with Enter after overriding the test suggestion sees an optional question with no prefill and gets no testChanged in commands', async () => {
+test('a user whose package.json has a test script but no test:changed script runs init, accepts every prefill with Enter and is asked for testChanged as a required command with no prefill, not for test', async () => {
   const home = await tempDir();
   const root = await packageRepository({
-    packageManager: 'yarn@4.0.0',
-    scripts: ALL_SCRIPTS,
-  });
-  const { stdout } = await init(root, home, [], '\n\n\n\n\nvitest run\n\n');
-  assertAsksTestChangedWithoutPrefill(stdout);
-  expect(await writtenCommands(root)).toStrictEqual({
-    setup: 'yarn install',
-    format: 'yarn run format',
-    typecheck: 'yarn run typecheck',
-    lint: 'yarn run lint',
-    test: 'vitest run',
-  });
-});
-
-test('a user who enters a testChanged command in init gets it in commands without changing commands.test', async () => {
-  const home = await tempDir();
-  const root = await repository();
-  const { stdout } = await init(
-    root,
-    home,
-    [],
-    `${Object.values(ANSWERED).join('\n')}\ncargo test --changed\n`,
-  );
-  assertAsksTestChangedWithoutPrefill(stdout);
-  expect(await writtenCommands(root)).toStrictEqual({
-    ...ANSWERED,
-    testChanged: 'cargo test --changed',
-  });
-});
-
-test('a user with no root package.json runs init and is asked no package manager question and sees an optional testChanged question with no prefill', async () => {
-  const home = await tempDir();
-  const root = await repository();
-  const { stdout } = await init(root, home, []);
-  expect(stdout).not.toMatch(/npm\/pnpm\/yarn\/bun/);
-  assertAsksTestChangedWithoutPrefill(stdout);
-  expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
-});
-
-test('a user whose package.json has a test:changed script runs init, accepts every prefill with Enter and gets that script as the testChanged suggestion in commands without changing the test command', async () => {
-  const home = await tempDir();
-  const root = await packageRepository({
-    packageManager: 'pnpm@9.1.0',
-    scripts: { ...ALL_SCRIPTS, 'test:changed': 'vitest run --changed' },
-  });
-  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
-  expect(stdout).toMatch(/\(testChanged\) \[pnpm run test:changed\]/);
-  expect(stdout).not.toMatch(/the test command runs instead/i);
-  expect(await writtenCommands(root)).toStrictEqual({
-    setup: 'pnpm install',
-    format: 'pnpm run format',
-    typecheck: 'pnpm run typecheck',
-    lint: 'pnpm run lint',
-    test: 'pnpm run test',
-    testChanged: 'pnpm run test:changed',
-  });
-});
-
-test('a user whose package.json has other test script spellings but no test:changed script runs init, accepts every prefill with Enter and sees an optional testChanged question with no prefill and gets no testChanged in commands', async () => {
-  const home = await tempDir();
-  const root = await packageRepository({
-    scripts: { ...ALL_SCRIPTS, 'test-changed': 'x', testChanged: 'x' },
+    scripts: {
+      format: 'x',
+      typecheck: 'x',
+      lint: 'x',
+      test: 'x',
+      'test-changed': 'x',
+      testChanged: 'x',
+    },
   });
   const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
   assertAsksTestChangedWithoutPrefill(stdout);
@@ -666,28 +613,33 @@ test('a user whose package.json has other test script spellings but no test:chan
     format: 'npm run format',
     typecheck: 'npm run typecheck',
     lint: 'npm run lint',
-    test: 'npm run test',
   });
+  assertNamesMissing(stdout, ['testChanged']);
 });
 
-test('a user whose package.json holds only the placeholder test script of npm init and who presses Enter at the test question of init gets no test command in the config file and output that names test as needed by start', async () => {
+test('a user with no root package.json runs init and is asked no package manager question and no test question, only a required testChanged question with no prefill', async () => {
   const home = await tempDir();
   const root = await repository();
-  const scripts = { test: 'echo "Error: no test specified" && exit 1' };
-  await writeFile(join(root, 'package.json'), `${JSON.stringify({ name: 'app', scripts })}\n`);
-  const { stdout } = await init(
-    root,
-    home,
-    [],
-    '\n\nprettier --write .\ntsc --noEmit\noxlint\n\n\n',
-  );
-  expect(question(stdout, 'test')).not.toContain('[');
-  expect(question(stdout, 'test')).toMatch(LEAVES_FOR_LATER);
-  expect(await writtenCommands(root)).toStrictEqual({
-    setup: 'npm install',
-    format: 'prettier --write .',
-    typecheck: 'tsc --noEmit',
-    lint: 'oxlint',
+  const { stdout } = await init(root, home, []);
+  expect(stdout).not.toMatch(/npm\/pnpm\/yarn\/bun/);
+  assertAsksTestChangedWithoutPrefill(stdout);
+  expect(await writtenCommands(root)).toStrictEqual(ANSWERED);
+});
+
+test('a user whose package.json has a test:changed script runs init, accepts every prefill with Enter and gets that script as testChanged and no test command', async () => {
+  const home = await tempDir();
+  const root = await packageRepository({
+    packageManager: 'pnpm@9.1.0',
+    scripts: { ...ALL_SCRIPTS, test: 'vitest run', 'test:changed': 'vitest run --changed' },
   });
-  assertNamesMissing(stdout, ['test']);
+  const { stdout } = await init(root, home, [], '\n\n\n\n\n\n\n');
+  expect(stdout).toMatch(/\(testChanged\) \[pnpm run test:changed\]/);
+  expect(stdout).not.toMatch(/\(test\)/);
+  expect(await writtenCommands(root)).toStrictEqual({
+    setup: 'pnpm install',
+    format: 'pnpm run format',
+    typecheck: 'pnpm run typecheck',
+    lint: 'pnpm run lint',
+    testChanged: 'pnpm run test:changed',
+  });
 });

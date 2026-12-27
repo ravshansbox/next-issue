@@ -33,7 +33,7 @@ async function staleLockfile(
         format: 'true',
         typecheck: 'true',
         lint: 'true',
-        test: 'test ! -f qa.txt || test -f implementer.txt',
+        testChanged: 'test ! -f qa.txt || test -f implementer.txt',
       },
     },
     ...plan,

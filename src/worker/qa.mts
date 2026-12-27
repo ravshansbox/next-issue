@@ -11,7 +11,6 @@ import { qaPrompt } from './prompts.mts';
 import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import { outputBlock } from '../shared/text.mts';
 import { writeState } from '../shared/state.mts';
-import { testCommand } from '../shared/config.mts';
 
 type TestRun = CheckResult & { command: string };
 
@@ -32,17 +31,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
   const before = await ports.revision(worktree);
   const undoAgent = await holdFiles(job, before);
   const result = await log.step('qa', {}, () =>
-    runRole(
-      job,
-      'qa',
-      qaPrompt(
-        issue,
-        comments,
-        reply,
-        testCommand(context.config.commands),
-        context.config.commands.testChanged === undefined,
-      ),
-    ),
+    runRole(job, 'qa', qaPrompt(issue, comments, reply, context.config.commands.testChanged)),
   );
   if (parseNoTests(result.text) !== undefined) {
     await evenWhenStopped(undoAgent);
@@ -78,7 +67,7 @@ export async function prepareQa(job: Run): Promise<Finished | undefined> {
 async function requireRed(job: Run): Promise<Finished | undefined> {
   const { context, log, state } = job;
   const { config } = context;
-  const result = await runTest(job, 'qa', testCommand(config.commands));
+  const result = await runTest(job, 'qa', config.commands.testChanged);
   if (result.timedOut) {
     return escalateAndFinish(
       job,
@@ -107,7 +96,7 @@ export function qaRedOutput(job: Run): string | undefined {
 export async function verifyImplementer(job: Run): Promise<Finished | undefined> {
   const { context, state, worktree } = job;
   const { ports, config } = context;
-  const command = testCommand(config.commands);
+  const command = config.commands.testChanged;
   if (state.testedHead === (await ports.revision(worktree))) {
     return undefined;
   }
@@ -164,9 +153,7 @@ async function runTest(job: Run, stage: 'qa' | 'implementer', command: string): 
   const { context, log, worktree, branch } = job;
   const { config, ports } = context;
   const head = await ports.revision(worktree);
-  if (config.commands.testChanged !== undefined) {
-    await ports.uncommit(worktree, head, context.base, config.remote);
-  }
+  await ports.uncommit(worktree, head, context.base, config.remote);
   const result = await log.step('check', { cmd: command, stage }, () =>
     ports.runCheck(command, worktree, minutesToMs(config.checksTimeoutMinutes), config.logMaxChars),
   );
