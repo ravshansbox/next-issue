@@ -133,7 +133,7 @@ test('the worker no longer keeps a minor finding open in the last round', () => 
   expect(openFindings({ summary: '', findings: [] }, true)).toStrictEqual([]);
 });
 
-const ONE_REVIEWER = { reviewers: [{}] };
+const ONE_REVIEWER = [{}];
 
 test('the worker shows the head, the summary and every finding of a verdict', () => {
   const text = formatVerdict(BLOCKING, BLOCKING.findings, ONE_REVIEWER);

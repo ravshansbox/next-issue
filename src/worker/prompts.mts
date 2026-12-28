@@ -14,7 +14,6 @@ import {
 } from '../shared/text.mts';
 import { parseNoTests } from './agent-reply.mts';
 import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
-import type { Verdict } from './verdict.mts';
 
 const README_RULE =
   'Keep each README to what a user needs to start and use the tool. Put edge cases and internal behaviour in other docs.';
@@ -418,43 +417,6 @@ export function reviewPrompt(
     'Mark a finding blocking only for a wrong result, a missing part of the issue, a regression or a broken convention.',
     'End your final message with the result as a json block in a ```json fence, in the form {"summary": "<short summary>", "findings": [{"severity": "blocking" or "minor", "detail": "<what is wrong and where>"}]}.',
     'Give one entry per finding, and an empty list when nothing is wrong. The findings decide the outcome, so a problem that you leave out counts as no problem.',
-  ]);
-}
-
-export function panelBlock(number: number, total: number, verdicts?: Verdict[]): string {
-  const identity = `You are reviewer ${number} of ${total}.`;
-  if (verdicts === undefined) {
-    return paragraphs([
-      '## Review panel',
-      `${identity} This is cycle 1 of 2.`,
-      'Do an independent review: do not rely on the other reviewers to find anything.',
-      'When any reviewer has a finding, a final cross-review follows, in which each reviewer sees the first verdicts of all.',
-    ]);
-  }
-  return paragraphs([
-    '## Cross-review',
-    `${identity} This is cycle 2 of 2, your final chance to revise your verdict.`,
-    'Below are the first verdicts of all reviewers, yours included.',
-    ...verdictSections(verdicts),
-    'Check the findings against the code and challenge the ones that are wrong. Retain, revise or withdraw your own findings. Do not force consensus: you can disagree with the other reviewers.',
-    'End with your final verdict in the same json form. It holds only the findings that you hold yourself.',
-  ]);
-}
-
-function verdictSections(verdicts: Verdict[]): string[] {
-  return verdicts.map(
-    (verdict, index) => `### Reviewer ${index + 1}\n${untrusted(JSON.stringify(verdict))}`,
-  );
-}
-
-export function judgementBlock(verdicts: Verdict[]): string {
-  return paragraphs([
-    '## Judgement',
-    'You are the judge, not one more reviewer. Below are the findings and arguments of the reviewers.',
-    ...verdictSections(verdicts),
-    'Check each finding against the diff and the code. Uphold it, reject it, merge it with other findings or change its severity.',
-    'Add no finding of your own, even where the instructions above ask you to look for problems.',
-    'End with your verdict in the same json form. It holds only the findings that you uphold.',
   ]);
 }
 

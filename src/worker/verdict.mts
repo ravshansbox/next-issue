@@ -117,34 +117,20 @@ export function panelSummary(verdicts: Verdict[]): string {
     : verdicts.map((verdict, index) => `Reviewer ${index + 1}: ${verdict.summary}`).join(' ');
 }
 
-export type Participants = { reviewers: Participant[]; judge?: Participant };
-
-function participantHeading(role: string, participant: Participant): string {
-  return attributed(`### ${role}`, participant);
-}
-
-function reviewerHeadings({ reviewers }: Participants): string[] {
-  return reviewers.map((reviewer, index) =>
-    participantHeading(reviewers.length === 1 ? 'Reviewer' : `Reviewer ${index + 1}`, reviewer),
-  );
+function reviewerHeading(reviewer: Participant, index: number, total: number): string {
+  return attributed(total === 1 ? '### Reviewer' : `### Reviewer ${index + 1}`, reviewer);
 }
 
 export function formatVerdict(
   reviewed: Verdict | Verdict[],
   open: Finding[],
-  participants: Participants,
+  reviewers: Participant[],
 ): string {
   const verdicts = [reviewed].flat();
   const approved = open.length === 0;
   const head = agentHeading('Review', approved ? 'approved' : 'changes requested');
-  const { judge } = participants;
-  const reviewers = reviewerHeadings(participants);
-  const headings =
-    judge === undefined
-      ? reviewers
-      : [[...reviewers, participantHeading('Judge', judge)].join('\n\n')];
   const sections = verdicts.flatMap((verdict, index) => [
-    headings[index]!,
+    reviewerHeading(reviewers[index]!, index, reviewers.length),
     verdict.summary,
     findingLines(verdict),
   ]);
@@ -152,6 +138,7 @@ export function formatVerdict(
   return paragraphs([head, ...sections, note]);
 }
 
-export function formatFindings(findings: Finding[]): string {
-  return findings.map((finding) => `- ${finding.detail}`).join('\n');
+export function formatFindings(findings: Finding[], reviewer?: number): string {
+  const source = reviewer === undefined ? '' : `Reviewer ${reviewer}: `;
+  return findings.map((finding) => `- ${source}${finding.detail}`).join('\n');
 }

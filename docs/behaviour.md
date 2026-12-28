@@ -150,37 +150,25 @@ Format your base branch once before you start, or the first issue may change unr
 
 ### Several reviewers
 
-The order of a `models.reviewer` list matters: the last setting only judges, and the others review. Build the list with `set models.reviewer --append <model>`, which adds at the end. The appended model judges only when the resulting list holds at least two models. Edit the config file to reorder a list.
+Every model in a `models.reviewer` list reviews. Build the list with `set models.reviewer --append <model>`, which adds at the end.
 
 `--append` and `--remove <model>` work on `models.reviewer`, also with `-g`, where they change the global file only and copy no model into it. `--append` adds a model at the end of the list, turns a single setting into a list of the old model and the new one, and starts a list when the setting is `null` or missing. It refuses a model that is set already. `--remove` keeps the order of the other models, deletes the key with the last model and refuses a model that is not set. `set models.reviewer <model>` still replaces the whole setting with one model.
-
-| List                                     | Who reviews      | Who judges |
-| ---------------------------------------- | ---------------- | ---------- |
-| `["opus"]`                               | `opus`, as alone | nobody     |
-| `["sonnet", "opus"]`                     | `sonnet`         | `opus`     |
-| `["sonnet", "codex:gpt-5:high", "opus"]` | the first two    | `opus`     |
 
 ```json
 { "models": { "reviewer": ["pi:openai/gpt-5:high", "claude:opus:high"] } }
 ```
 
-A list with one entry works as a single setting. With more entries, a review round runs like this:
+A list with one entry works as a single setting. With more entries, every model reviews the diff once in each review round, all at the same time, and none sees another review of that round. The open findings of all reviewers go to the fixer together, under the severity rules of a single reviewer. The fixer and the later review rounds see the reviewer number of each finding, without model names. When no reviewer has an open finding, the change is approved.
 
-1. All reviewers run at once. When there are two or more, each knows its number, but sees no other review of this cycle.
-2. When there are two or more reviewers and one has a finding, all run once more at once. Each gets all the first verdicts by reviewer number, without model names, and keeps, revises or withdraws its own findings.
-3. When the last verdicts of the reviewers hold no finding, the change is approved and the judge does not run. Otherwise the judge gets the diff and those verdicts by reviewer number, without model names. It upholds, rejects, merges or re-rates the findings, and is told to add none of its own.
+When a reviewer fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and nothing is approved. The harness waits for the other reviewers to end before it cleans up.
 
-Only the findings of the judge count as open, under the severity rules of a single reviewer. When none is open, the change is approved.
+Finished reviews are kept in the state of the issue, also across a restart of the worker. The next try of the same review round, such as one after a quota limit, calls only the reviewers that have not given a verdict. The reviewers all run again when the head commit of the issue branch, the issue title or body (apart from the `## Plan` heading, its tasks and blank lines), the comments given to the reviewer or the `models.reviewer` setting has changed. Kept reviews are not reused in a later review round, and are dropped when an agent changes HEAD.
 
-When a reviewer or the judge fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and nothing is approved. The harness waits for the other reviewers to end before it cleans up.
+The review comment on GitHub heads each reviewer with its model and thinking level, such as `Reviewer · gpt-5 · high` for one reviewer, and `Reviewer 1 · gpt-5 · high` and so on, in list order, for several, each followed by the verdict and findings of that reviewer. The agents do not see these models and levels in one another's reviews.
 
-Finished reviews are kept in the state of the issue, also across a restart of the worker. The next try of the same review round, such as one after a quota limit, calls only the reviewers and the judge that have not given a verdict. The reviewers all run again when the head commit of the issue branch, the issue title or body (apart from the `## Plan` heading, its tasks and blank lines), the comments given to the reviewer or the `models.reviewer` setting has changed. Kept reviews are not reused in a later review round, and are dropped when an agent changes HEAD.
+The heading of a comment that reports a commit of the QA agent, the implementer or a fixer, and the fixer comment for disputed or settled findings, also shows the model and thinking level of the invocation that produced it, after the outcome with a middle dot, such as `### next-issue · Implementer: committed` followed by `opus` and `high`. A later fixer invocation with other settings shows its own values. A value that is unknown is left out: a thinking level that no setting names, or a model that neither the setting nor the CLI names. When neither is known, the heading ends with the outcome. The `Reviewer` headings of a review comment follow the same rules. A model on GitHub uses a readable name: a Bedrock inference profile ARN is shown by its profile name, without the full ARN or its account id. An ARN with no readable profile name is left out like an unknown model. The same rules apply to hunted issue bodies.
 
-The review comment on GitHub heads each reviewer with its model and thinking level, such as `Reviewer · gpt-5 · high` for one reviewer, and `Reviewer 1 · gpt-5 · high` and so on, in list order, for several. When the judge runs, the comment names the reviewers, then shows only the verdict and findings of the judge under a heading such as `Judge · opus · high`. The agents do not see these models and levels in one another's reviews.
-
-The heading of a comment that reports a commit of the QA agent, the implementer or a fixer, and the fixer comment for disputed or settled findings, also shows the model and thinking level of the invocation that produced it, after the outcome with a middle dot, such as `### next-issue · Implementer: committed` followed by `opus` and `high`. A later fixer invocation with other settings shows its own values. A value that is unknown is left out: a thinking level that no setting names, or a model that neither the setting nor the CLI names. When neither is known, the heading ends with the outcome. The `Reviewer` and `Judge` headings of a review comment follow the same rules. A model on GitHub uses a readable name: a Bedrock inference profile ARN is shown by its profile name, without the full ARN or its account id. An ARN with no readable profile name is left out like an unknown model. The same rules apply to hunted issue bodies.
-
-The reviewers and the judge together count as one of `maxReviewRounds`. After a fix, the next round starts with the reviewers again on the new diff.
+The reviewers together count as one of `maxReviewRounds`. After a fix, the next round starts with the reviewers again on the new diff.
 
 The check of an issue that the implementer finds already done uses only the first entry.
 

@@ -118,17 +118,7 @@ test('a user whose reviewer is a Bedrock ARN with no profile name sees only the 
   expect(headings(reviewComments(target)[0]!)).toStrictEqual(['Reviewer · `high`']);
 });
 
-test('a user with two reviewers and a judge with no thinking level set sees a model only in the judge heading', async (t) => {
-  const { target } = await reviewed(t, ['zulu-model', 'yankee-model', 'xray-model'], {
-    'zulu-model': [changes('Zulu finding.'), changes('Zulu finding.')],
-  });
-
-  await target.run();
-
-  expect(headings(reviewComments(target)[0]!)).toContain('Judge · `xray-model`');
-});
-
-test('a user with two reviewers who find nothing sees each numbered with its model and thinking level and no judge heading in the review comment', async (t) => {
+test('a user with three reviewers who find nothing sees each numbered with its model and thinking level and no judge heading in the review comment', async (t) => {
   const { target } = await reviewed(t, ['zulu-model:high', 'yankee-model', 'xray-model:max']);
 
   await target.run();
@@ -136,37 +126,30 @@ test('a user with two reviewers who find nothing sees each numbered with its mod
   expect(headings(reviewComments(target)[0]!)).toStrictEqual([
     'Reviewer 1 · `zulu-model` · `high`',
     'Reviewer 2 · `yankee-model`',
+    'Reviewer 3 · `xray-model` · `max`',
   ]);
 });
 
-test('a user whose judge runs sees the reviewers and the judge identified with only the verdict of the judge, while the cross-review and judging prompts name no model or thinking level', async (t) => {
-  const { target, prompts } = await reviewed(
-    t,
-    ['zulu-model:high', 'yankee-model:low', 'xray-model:max'],
-    {
-      'zulu-model:high': [changes('Zulu finding.'), changes('Zulu finding.')],
-      'yankee-model:low': [changes('Yankee finding.'), changes('Yankee finding.')],
-      'xray-model:max': [{ ...changes('Merged finding.'), summary: 'Judge summary.' }],
-    },
-  );
+test('a user with two reviewers sees the verdict and findings of each under its own heading in the review comment, while no review prompt names a model or thinking level', async (t) => {
+  const { target, prompts } = await reviewed(t, ['zulu-model:high', 'yankee-model:low'], {
+    'zulu-model:high': [{ ...changes('Zulu finding.'), summary: 'Zulu summary.' }],
+    'yankee-model:low': [{ ...changes('Yankee finding.'), summary: 'Yankee summary.' }],
+  });
 
   const report = await target.run();
 
   expect(report.outcome, report.reason).toBe('done');
   const comment = reviewComments(target)[0]!;
-  expect(headings(comment)).toStrictEqual(
-    expect.arrayContaining([
-      'Reviewer 1 · `zulu-model` · `high`',
-      'Reviewer 2 · `yankee-model` · `low`',
-      'Judge · `xray-model` · `max`',
-    ]),
-  );
-  expect(comment).toContain('Judge summary.');
-  expect(comment).toContain('Merged finding.');
-  expect(comment).not.toContain('Zulu finding.');
-  expect(comment).not.toContain('Yankee finding.');
-  expect(comment.indexOf('Reviewer 1 ·')).toBeLessThan(comment.indexOf('Reviewer 2 ·'));
+  expect(headings(comment)).toStrictEqual([
+    'Reviewer 1 · `zulu-model` · `high`',
+    'Reviewer 2 · `yankee-model` · `low`',
+  ]);
+  const [zulu, yankee] = comment.split('Reviewer 2 ·');
+  expect(zulu).toContain('Zulu summary.');
+  expect(zulu).toContain('Zulu finding.');
+  expect(yankee).toContain('Yankee summary.');
+  expect(yankee).toContain('Yankee finding.');
   for (const prompt of prompts) {
-    expect(prompt).not.toMatch(/zulu-model|yankee-model|xray-model|`(high|low|max)`/);
+    expect(prompt).not.toMatch(/zulu-model|yankee-model|`(high|low)`/);
   }
 });
