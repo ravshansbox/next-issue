@@ -57,6 +57,7 @@ export type Run = {
   baseHead?: string;
   baseBriefing?: string;
   slot?: Slot;
+  afterRestore?: () => Promise<void>;
 };
 
 export type Finished = { done: true; report: IssueReport };
@@ -246,6 +247,7 @@ export async function runAgents(
       await REAL_CLOCK.sleep(AGENT_RETRY_WAIT_MS);
       refuseWhenStopped();
       await restore();
+      await job.afterRestore?.();
       outcomes = await settle(
         outcomes.map((outcome, index) =>
           outcome.status === 'fulfilled'

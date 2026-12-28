@@ -352,6 +352,11 @@ export function writeStateNow(repo: Repo, state: IssueState): void {
   replaceJsonNow(file(repo, state.issue), state);
 }
 
+export function planPath(repo: Repo, issue: number): string {
+  return join(stateDir(repo.root), `plan-${issue}.md`);
+}
+
 export async function dropState(repo: Repo, issue: number): Promise<void> {
   await rm(file(repo, issue), { force: true });
+  await rm(planPath(repo, issue), { force: true });
 }

@@ -2,6 +2,7 @@ import { parseCommitSubject, parseDone, parseQuestions } from './agent-reply.mts
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { commitWork } from './fix.mts';
+import { editBody } from './editors.mts';
 import { escalateAndFinish, finishDone } from './handover.mts';
 import { numbered, withOpenQuestions } from './issue-format.mts';
 import {
@@ -14,10 +15,11 @@ import {
   runRole,
   ignoredByAgents,
 } from './job.mts';
+import { trackingPlan } from './plan.mts';
 import { donePrompt, implementPrompt } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { undoingReview } from './review.mts';
-import { writeState } from '../shared/state.mts';
+import { planPath, writeState } from '../shared/state.mts';
 import { agentHeading } from '../shared/text.mts';
 import { blockingFindings, formatFindings, parseVerdict } from './verdict.mts';
 
@@ -26,19 +28,26 @@ export async function implement(job: Run): Promise<Round> {
   const before = await context.ports.revision(worktree);
   const undoAgent = await holdFiles(job, before);
   const result = await log.step('implement', {}, () =>
-    runRole(
-      job,
-      'implementer',
-      implementPrompt(
-        issue,
-        comments,
-        reply,
-        state.unpostedQuestions,
-        state.qaReply,
-        context.config.commands.testChanged,
-        qaRedOutput(job),
-      ),
-    ),
+    trackingPlan(job, async () => {
+      const answer = await runRole(
+        job,
+        'implementer',
+        implementPrompt(
+          issue,
+          comments,
+          reply,
+          state.unpostedQuestions,
+          state.qaReply,
+          context.config.commands.testChanged,
+          qaRedOutput(job),
+          planPath(context.repo, issue.number),
+        ),
+      );
+      if (parseQuestions(answer.text).length > 0) {
+        await job.afterRestore?.();
+      }
+      return answer;
+    }),
   );
   state.implementerReply = result.text;
   delete state.unpostedQuestions;
@@ -81,24 +90,12 @@ async function askQuestions(
 }
 
 async function addQuestions(job: Run, questions: string[]): Promise<void> {
-  const { context, issue, log, state } = job;
-  const { repo, ports } = context;
-  let fresh = await ports.issueEditors(repo, issue.number);
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (!(await ports.canWrite(repo, fresh.editors.body))) {
-      log.event('questions.body-untrusted', { editor: fresh.editors.body });
-      state.unpostedQuestions = questions;
-      return;
-    }
-    const latest = await ports.issueEditors(repo, issue.number);
-    if (latest.body !== fresh.body || latest.editors.body !== fresh.editors.body) {
-      fresh = latest;
-      continue;
-    }
-    await ports.editIssueBody(repo, issue.number, withOpenQuestions(latest.body, questions));
-    return;
+  const { log, state } = job;
+  const untrusted = await editBody(job, (body) => withOpenQuestions(body, questions));
+  if (untrusted !== undefined) {
+    log.event('questions.body-untrusted', { editor: untrusted.editor });
+    state.unpostedQuestions = questions;
   }
-  throw new Error('The issue body kept changing while adding questions.');
 }
 
 async function useEarlierCommit(job: Run): Promise<Round | undefined> {

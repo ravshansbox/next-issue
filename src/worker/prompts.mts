@@ -98,6 +98,18 @@ function redRunBlock(testCommand: string | undefined, redOutput: string | undefi
       ]);
 }
 
+function planRules(path: string | undefined): string {
+  return path === undefined
+    ? ''
+    : [
+        '## Plan',
+        `The harness shows your plan in the \`## Plan\` section of the issue while you work. It copies the plan from ${path}, so do not edit the issue yourself.`,
+        'After you investigate and before you implement, write the steps that are specific to this issue to that file, one `- [ ] <step>` line each. Do not copy the acceptance criteria. Write no plan when you make no change.',
+        'As soon as you finish a step, change its line to `- [x] <step>`. Revise the unfinished steps when you learn more.',
+        'When the file already holds a plan, continue it: keep the completed steps and do not add a second plan.',
+      ].join('\n');
+}
+
 export function implementPrompt(
   issue: Issue,
   comments: string[],
@@ -106,6 +118,7 @@ export function implementPrompt(
   qaReply?: string,
   testCommand?: string,
   redOutput?: string,
+  planPath?: string,
 ): string {
   const noFailingTest = hasLabel(issue.labels, NO_FAILING_TEST_LABEL);
   const noTests = qaReply !== undefined && parseNoTests(qaReply) !== undefined;
@@ -129,6 +142,7 @@ export function implementPrompt(
     ENGINEERING_RULES,
     'Add or update tests when the repository has a test suite.',
     testsLine,
+    planRules(planPath),
     COMMIT_RULES,
   ]);
 }
