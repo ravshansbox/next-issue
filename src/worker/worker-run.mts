@@ -302,5 +302,12 @@ export function runControls(run: Run, update: (next: Progress) => void): RunCont
     onHunter: (busy) => {
       run.huntBusy = busy;
     },
+    endingByPerson: () => {
+      if (run.stoppedByPerson !== true) {
+        return false;
+      }
+      update({ ...run.progress, cancellable: false });
+      return true;
+    },
   };
 }

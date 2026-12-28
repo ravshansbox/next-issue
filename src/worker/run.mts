@@ -2,12 +2,14 @@ import type { Args } from '../shared/args.mts';
 import { recordCommands } from './command-records.mts';
 import { type Cli, type Config, type HuntSeverity, loadConfig } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
+import { evenWhenStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { withDefaultTimeout } from '../shared/exec.mts';
 import { writeJson } from '../shared/files.mts';
 import { slug } from '../shared/gh.mts';
 import { detectRepo, type Repo } from '../shared/git.mts';
 import { currentRepo, defaultBranch } from '../shared/github.mts';
+import { removeHuntWorktrees } from '../shared/worktree.mts';
 import { checkGitVersion } from './git-version.mts';
 import { hunter } from './hunt.mts';
 import type { Interrupts } from './interrupt.mts';
@@ -40,6 +42,7 @@ export type RunControls = {
   beforeHunt?: () => Promise<void>;
   beforePass?: () => Promise<void>;
   onHunter?: (busy: () => boolean) => void;
+  endingByPerson?: () => boolean;
 };
 
 export async function runRepo(root: string, args: Args, controls: RunControls): Promise<number> {
@@ -122,12 +125,26 @@ async function handle(
   );
   recordLoopEnd(recorder, stoppedAt, interrupts.afterIssue(), error);
 
+  if (crash === undefined && controls.endingByPerson?.() === true) {
+    await evenWhenStopped(() => removeHunts(repo, recorder));
+  }
+
   const summary = await endRun(recorder, reports);
   if (crash !== undefined) {
     throw crash.failure;
   }
   controls.ended?.(summary);
   return error === undefined ? exitCode(reports) : 1;
+}
+
+async function removeHunts(repo: Repo, recorder: Recorder): Promise<void> {
+  try {
+    for (const path of await removeHuntWorktrees(repo)) {
+      recorder.event('hunt.worktree.kept', { path });
+    }
+  } catch (error) {
+    recorder.event('hunt.worktree.remove-failed', { error: message(error) });
+  }
 }
 
 export function watchRun(

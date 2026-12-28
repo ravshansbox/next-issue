@@ -279,6 +279,20 @@ async function isHunt(repo: Repo, path: string): Promise<boolean> {
   );
 }
 
+export async function removeHuntWorktrees(repo: Repo): Promise<string[]> {
+  const kept: string[] = [];
+  for (const { path, main } of await listWorktrees(repo)) {
+    if (
+      !main &&
+      (await isHunt(repo, path)) &&
+      !(await removeWorktree(repo, path, { force: true }))
+    ) {
+      kept.push(path);
+    }
+  }
+  return kept;
+}
+
 export async function samePath(first: string, second: string): Promise<boolean> {
   const real = (target: string) => realpath(target).catch(() => target);
   return (await real(first)) === (await real(second));
