@@ -63,6 +63,8 @@ Once the issue exists, do not implement it in this session. The next-issue worke
 
 ## Sections
 
+In new and revised issue bodies, use Markdown inline code for technical references.
+
 - Problem: what is wrong or missing, and who it affects.
 - Context and findings: what you found in the code and the docs, with paths.
 - Decisions: only actual decisions the user made, with the chosen option. Empty when none.
