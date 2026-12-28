@@ -56,6 +56,7 @@ function withFlags(args: Args, loaded: Config): Config {
   return {
     ...loaded,
     cli: args.cli ?? loaded.cli,
+    cliDefaulted: args.cli === undefined && loaded.cliDefaulted,
     huntSeverity: args.huntSeverity ?? loaded.huntSeverity,
   };
 }
@@ -227,7 +228,8 @@ async function startRun(
   return {
     repo,
     get config() {
-      return live.current();
+      const current = live.current();
+      return controls.claimCli?.() === undefined ? current : { ...current, cliDefaulted: false };
     },
     claimCli,
     huntSeverity,

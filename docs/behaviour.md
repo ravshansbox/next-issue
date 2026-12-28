@@ -67,7 +67,7 @@ The harness does not reject an issue without this format or title. The `no-faili
 - git 2.40 or later
 - `gh`, logged in with write access to the repository
 - a `remote` on `github.com` or a GitHub Enterprise host; its URL may still hold the old name of a renamed or transferred repository, as the harness asks GitHub for the current name; an SSH URL may name a host alias from your SSH config, spelled as in its `Host` line, capital letters included
-- one of these agent CLIs on `PATH`, logged in or set up with a model provider: [pi](https://github.com/earendil-works/pi) (the default), Claude Code (`claude`) or [Codex CLI](https://github.com/openai/codex) (`codex`)
+- one of these agent CLIs on `PATH`, logged in or set up with a model provider: [pi](https://github.com/earendil-works/pi), Claude Code (`claude`) or [Codex CLI](https://github.com/openai/codex) (`codex`); with no `cli` set, the first of `pi`, `claude` and `codex` on `PATH` is the default
 
 ## Set up and configure
 
@@ -92,7 +92,9 @@ For each setting, the first of these wins:
 1. a run flag or switch, such as `--cli` or `hunt on --severity`
 2. the repository config
 3. the global file
-4. the built-in default
+4. the built-in default, or for `cli` the detected CLI
+
+With no `cli` set, the default is the first of `pi`, `claude` and `codex` that is an executable on the `PATH` of the process that reads the config, whatever the order of the directories. It is detected at each read and never saved, so installing or removing a CLI can change it. A configured CLI that is not installed is not replaced. With none of the three on `PATH`, `get` shows no `cli`, the other config commands work, and a run that needs the default fails with an error that names the three.
 
 `models` is merged role by role: a role set in the repository replaces only that role, and `null` there hides the global setting of that role. `get` prints the merged values and copies nothing into the repository config.
 
@@ -101,9 +103,9 @@ For each setting, the first of these wins:
 - `set -g <key> …` creates the file if it is missing and keeps its other settings. It refuses the repository-only keys. It writes through a link to the file, and refuses a link whose target is missing. `set -g <key> --default` removes the global value, so a repository without its own uses the built-in one.
 - `get -g` prints only what the file holds, and `{}` when there is no file. `get -g <key>` fails when the file does not hold the key.
 
-In a repository, `get --show-origin` prints one line for each effective setting and model role, as `<source>`, a tab and `<key>=<value>`. The source is `repository`, `global` or `built-in`. With a key, it prints only that setting, or the settings of that group. It does not go with `--global`.
+In a repository, `get --show-origin` prints one line for each effective setting and model role, as `<source>`, a tab and `<key>=<value>`. The source is `repository`, `global`, `built-in` or, for a `cli` that no config sets, `auto-detected`. With a key, it prints only that setting, or the settings of that group. It does not go with `--global`.
 
-A repository config that holds a key keeps that value, even when it equals the default. A config that an earlier `init` wrote holds every default, with `null` for each model role, so it inherits nothing until you remove the keys, such as with `npx -y next-issue@latest set cli --default`. `--default` removes the key from the repository config, so the global or built-in value applies. The required commands have no default.
+A repository config that holds a key keeps that value, even when it equals the default. A config that an earlier `init` wrote holds every default, with `null` for each model role, so it inherits nothing until you remove the keys, such as with `npx -y next-issue@latest set cli --default`. `--default` removes the key from the repository config, so the global or built-in value, or the detected CLI, applies. The required commands have no default.
 
 A global file that is not valid JSON, or holds an unknown field, a repository-only field or a wrong value, stops `start` with an error that names the file. During a run, the worker rereads it together with the repository config, under the same rules.
 

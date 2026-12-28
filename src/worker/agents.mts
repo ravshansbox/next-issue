@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { endTree, killTree, onStop, refuseWhenStopped, watch } from '../shared/children.mts';
-import { CLIS, type Cli } from '../shared/config.mts';
+import { CLIS, type Cli, detectCli } from '../shared/config.mts';
 import { deadline, elapsedMs } from '../shared/durations.mts';
 import { hasCode, message } from '../shared/errors.mts';
 import { recordCommands } from './command-records.mts';
@@ -11,7 +11,7 @@ import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
-import { keepTail, type Participant } from '../shared/text.mts';
+import { keepTail, oneOf, type Participant } from '../shared/text.mts';
 import { worktreeEnv } from '../shared/worktree-env.mts';
 
 type Runtime = {
@@ -23,6 +23,7 @@ export type AgentRequest = {
   cwd: string;
   prompt: string;
   cli: Cli;
+  cliDefaulted?: boolean;
   model?: string;
   timeoutMs?: number;
   runtime?: Runtime;
@@ -357,11 +358,19 @@ async function runAgentInScope(
         throw error;
       }
       const code = await exited.catch((error: unknown) => {
-        throw hasCode(error, 'ENOENT')
-          ? new AgentSetupError(
-              `The ${request.name} agent could not start: ${engine.command} was not found on PATH.`,
-            )
-          : error;
+        const reason = hasCode(error, 'ENOENT')
+          ? 'was not found on PATH'
+          : hasCode(error, 'EACCES')
+            ? 'could not be run: permission denied'
+            : undefined;
+        if (reason === undefined) {
+          throw error;
+        }
+        const prefixed = setting.model?.startsWith(`${request.cli}:`) === true;
+        const hint = setting.cliDefaulted === true && !prefixed ? installHint() : '';
+        throw new AgentSetupError(
+          `The ${request.name} agent could not start: ${engine.command} ${reason}.${hint}`,
+        );
       });
       if (code !== 0) {
         const tail = stderr.trim();
@@ -454,6 +463,10 @@ function codexArguments(request: AgentRequest, thinking?: string): string[] {
     ...(thinking === undefined ? [] : ['--config', `model_reasoning_effort="${thinking}"`]),
     '-',
   ];
+}
+
+function installHint(): string {
+  return detectCli() === undefined ? ` Install ${oneOf(CLIS)} and make it available on PATH.` : '';
 }
 
 function selectModel(

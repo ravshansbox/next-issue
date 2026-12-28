@@ -343,8 +343,7 @@ test('a user who runs init gets a config file with only the commands, sorted', a
   expect(text).toMatch(/\n$/);
 });
 
-test('a user with no cli in the config file gets the CLI pi, and one who sets pi, claude or codex gets that CLI', async () => {
-  expect((await parse({})).cli).toBe('pi');
+test('a user who sets pi, claude or codex as cli in the config file gets that CLI', async () => {
   expect((await parse({ cli: 'claude' })).cli).toBe('claude');
   expect((await parse({ cli: 'pi' })).cli).toBe('pi');
   expect((await parse({ cli: 'codex' })).cli).toBe('codex');

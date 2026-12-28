@@ -1,6 +1,7 @@
+import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, realpath, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import {
   CONFIG_FILE,
   checkNames,
@@ -25,12 +26,27 @@ export const CLIS = ['pi', 'claude', 'codex'] as const;
 
 export type Cli = (typeof CLIS)[number];
 
+export function detectCli(): Cli | undefined {
+  const directories = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  return CLIS.find((cli) => directories.some((directory) => isExecutable(join(directory, cli))));
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export const HUNT_SEVERITIES = ['high', 'medium', 'low'] as const;
 
 export type HuntSeverity = (typeof HUNT_SEVERITIES)[number];
 
 export type Config = {
   cli: Cli;
+  cliDefaulted?: boolean;
   remote: string;
   issueLimit: number;
   concurrency: number;
@@ -321,9 +337,8 @@ export function parseConfig(
   const file = record(value, 'the file');
   rejectUnknown(file, FIELDS, 'field');
   const config: Config = { ...defaults(), commands: parseCommands(file.commands, options) };
-  if (file.cli !== undefined) {
-    config.cli = cliName(file.cli);
-  }
+  config.cliDefaulted = file.cli === undefined;
+  config.cli = file.cli === undefined ? (detectCli() ?? config.cli) : cliName(file.cli);
   if (file.huntSeverity !== undefined) {
     config.huntSeverity = huntSeverity(file.huntSeverity);
   }
@@ -511,8 +526,11 @@ function filledConfig(
 ): Record<string, unknown> {
   parseConfig(file);
   const values = inherited(global, file);
+  const { cli: _cli, ...fileDefaults } = FILE_DEFAULTS;
+  const detected = detectCli();
   return {
-    ...FILE_DEFAULTS,
+    ...fileDefaults,
+    ...(detected !== undefined && { cli: detected }),
     ...values,
     labels: { ...FILE_DEFAULTS.labels, ...(values.labels as object | undefined) },
     models: { ...FILE_DEFAULTS.models, ...(values.models as object) },
@@ -575,7 +593,9 @@ function originText(
           ? 'repository'
           : valueAt(global, path) !== undefined
             ? 'global'
-            : 'built-in';
+            : name === 'cli'
+              ? 'auto-detected'
+              : 'built-in';
       return `${origin}\t${name}=${typeof value === 'string' ? value : JSON.stringify(value)}\n`;
     })
     .join('');

@@ -12,7 +12,7 @@ import { succeeded } from '../shared/exec.mts';
 import { readTextIfPresent } from '../shared/files.mts';
 import { hostOf, slug } from '../shared/gh.mts';
 import { fetchBase, git, gitWithoutHooks, type Repo, resetHard, revision } from '../shared/git.mts';
-import { type Context, withNotes } from './job.mts';
+import { claimedByDefault, type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { debatePrompt, huntPrompt, judgePrompt, searchPrompt } from './prompts.mts';
@@ -193,6 +193,7 @@ export async function hunt(
   );
   const severity = context.huntSeverity();
   const cli = context.claimCli();
+  const cliDefaulted = claimedByDefault(context, cli);
   const models = [config.models.hunter ?? config.models.default].flat();
   const instructionsRead = readTextIfPresent(huntInstructionsPath(repo.root));
   const inputs = await instructionsRead.then(
@@ -209,6 +210,7 @@ export async function hunt(
       first,
       severity,
       cli,
+      cliDefaulted,
       hunters: models.slice(0, -1) as string[],
       judge: models.at(-1)!,
       instructions: await instructionsRead,
@@ -249,6 +251,7 @@ export async function hunt(
       cwd,
       prompt: await withNotes(context, prompt, false),
       cli,
+      cliDefaulted,
       model: models[0],
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
@@ -294,6 +297,7 @@ type PanelHunt = {
   first: HuntWorktree;
   severity: HuntSeverity;
   cli: Cli;
+  cliDefaulted: boolean;
   hunters: string[];
   judge: string;
   instructions: string | undefined;
@@ -369,7 +373,7 @@ async function askAgent(
   cwd: string,
   prompt: string,
 ): Promise<AgentAnswer | undefined> {
-  const { context, memory, cli } = panel;
+  const { context, memory, cli, cliDefaulted } = panel;
   const { config, recorder, ports } = context;
   try {
     const result = await ports.runAgent(recorder, {
@@ -377,6 +381,7 @@ async function askAgent(
       cwd,
       prompt: await withNotes(context, prompt, false),
       cli,
+      cliDefaulted,
       model,
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });

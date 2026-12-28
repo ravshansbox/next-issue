@@ -40,6 +40,7 @@ export type Run = {
   context: Context;
   issue: Issue;
   cli: Cli;
+  cliDefaulted?: boolean;
   log: Recorder;
   state: IssueState;
   branch: string;
@@ -193,6 +194,10 @@ export async function runRole(job: Run, role: Role, prompt: string): Promise<Age
   return result!;
 }
 
+export function claimedByDefault(context: Context, cli: Cli): boolean {
+  return context.config.cliDefaulted === true && cli === context.config.cli;
+}
+
 export async function runAgents(
   job: Run,
   role: Role,
@@ -209,6 +214,7 @@ export async function runAgents(
         cwd: job.worktree,
         prompt: await withNotes(context, briefing, writable),
         cli: job.cli,
+        cliDefaulted: job.cliDefaulted,
         model,
         timeoutMs: minutesToMs(config.agentTimeoutMinutes),
       };

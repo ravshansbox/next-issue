@@ -33,7 +33,7 @@ Each repository has one worker, the `serve` command of next-issue, and any numbe
 
 ## Install and quick start
 
-You need macOS or Linux, Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub, and pi (the default), Claude Code or Codex CLI. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
+You need macOS or Linux, Node 24 or later, git 2.40 or later, `gh` logged in with write access to the repository, a `remote` on GitHub, and pi, Claude Code or Codex CLI. See [Requirements](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#requirements).
 
 Set up the repository with `init`, which asks for the commands (see [Configuration](#configuration)), then run the harness inside it:
 
@@ -55,7 +55,7 @@ npx -y next-issue@latest init
 
 It asks for your `setup`, `format`, `typecheck`, `lint` and `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file with your commands only. Read or change one key with `get` and `set`; `set <key> --default` removes the key from the repository config. `--append <model>` and `--remove <model>` change the model list of `models.reviewer` or `models.hunter`. `get -g` and `set -g` (or `--global`) read and change the global file, also outside a repository; `set -g <key> --default` removes the global value, so a repository without its own value uses the built-in one; `get --show-origin` shows where each effective value comes from. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
 
-Put personal settings, such as `cli` and `models`, in the optional `~/.config/next-issue/config.json` to use them in every repository. A run flag or switch wins over the repository config, which wins over this global file, which wins over the defaults below. `commands`, `remote`, `labels` and `ignoredChecks` belong only in the repository config. A key that the repository config holds, even with the default value, hides the global one.
+Put personal settings, such as `cli` and `models`, in the optional `~/.config/next-issue/config.json` to use them in every repository. A run flag or switch wins over the repository config, which wins over this global file, which wins over the defaults below. With no `cli` set, the first of `pi`, `claude` and `codex` on `PATH` runs the agents. `commands`, `remote`, `labels` and `ignoredChecks` belong only in the repository config. A key that the repository config holds, even with the default value, hides the global one.
 
 The harness does not run your full test suite, so run it in CI. A repository that cannot select changed tests can set `testChanged` to its full test command.
 
@@ -66,7 +66,7 @@ The harness does not run your full test suite, so run it in CI. A repository tha
 | `checkIntervalSeconds`  | `60`            | The time between two reads of the checks                                                              |
 | `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                                 |
 | `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                                     |
-| `cli`                   | `pi`            | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                             |
+| `cli`                   | from `PATH`     | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                             |
 | `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `testChanged`                           |
 | `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                                               |
 | `concurrency`           | `1`             | The most issues that an agent works on at the same time                                               |

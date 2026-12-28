@@ -201,7 +201,11 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
   vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   const root = plan.root ?? (await tempDir());
   const repo = { owner: 'acme', name: 'tool', root };
-  const config = { ...parseConfig({ commands: HARNESS_COMMANDS }), ...plan.config };
+  const cli = plan.config?.cli;
+  const config = {
+    ...parseConfig({ commands: HARNESS_COMMANDS, ...(cli && { cli }) }),
+    ...plan.config,
+  };
   const issue = plan.issue ?? ISSUE;
   if (plan.saved !== undefined) {
     await writeState(repo, plan.saved);

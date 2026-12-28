@@ -16,7 +16,13 @@ import {
 } from './handover.mts';
 import { handOverReply } from './hand-over-comments.mts';
 import { implement } from './implement.mts';
-import { AgentChangedHead, type Context, recordIgnored, type Run } from './job.mts';
+import {
+  AgentChangedHead,
+  claimedByDefault,
+  type Context,
+  recordIgnored,
+  type Run,
+} from './job.mts';
 import type { IssueResult } from './loop.mts';
 import { recordCommands } from './command-records.mts';
 import type { Recorder } from './observe.mts';
@@ -80,6 +86,7 @@ async function processInScope(
     return skip;
   }
   const cli = context.claimCli();
+  const cliDefaulted = claimedByDefault(context, cli);
   log.event('issue.start', { title: issue.title, createdAt: issue.createdAt });
 
   const state = startState(issue, saved, handedOver);
@@ -92,6 +99,7 @@ async function processInScope(
           context,
           issue,
           cli,
+          cliDefaulted,
           log,
           state,
           state.fresh === true,
@@ -168,6 +176,7 @@ async function work(
   context: Context,
   issue: Issue,
   cli: Cli,
+  cliDefaulted: boolean,
   log: Recorder,
   state: IssueState,
   start: boolean,
@@ -180,7 +189,7 @@ async function work(
     if (claimed === undefined) {
       return undefined;
     }
-    const opened = { ...claimed, slot };
+    const opened = { ...claimed, cliDefaulted, slot };
     await recordIgnored(opened);
     await settleReview(opened);
     await settleSquash(opened);

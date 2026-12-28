@@ -97,7 +97,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --watch on|off  on: read the issues again after each pass; off: do one pass and end (default on)
     --hunt on|off   hunt the repository for bugs and file issues alongside the issues, needs watching (default off)
     --cli pi|claude|codex
-                    run the agents with pi, Claude Code or Codex CLI for this run (default: cli in ${CONFIG_FILE}, else pi)
+                    run the agents with pi, Claude Code or Codex CLI for this run (default: cli in ${CONFIG_FILE}, else in ~/.config/next-issue/config.json, else the first of pi, claude and codex on PATH)
     --hunt-severity high|medium|low
                     file only hunt findings of this severity or higher for this run (default: huntSeverity in ${CONFIG_FILE})
   watch on|off      switch watching of the going run; off also turns hunting off
@@ -117,7 +117,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
   hand-over         list, read and answer hand-overs from JSON on standard input
   get [key]         print the value of a config key, such as labels.ready, or the whole config with the global preferences and defaults filled in
     -g, --global    print only what ~/.config/next-issue/config.json holds; works outside a repository
-    --show-origin   print each effective setting with its source: repository, global or built-in; does not go with --global
+    --show-origin   print each effective setting with its source: repository, global, built-in or auto-detected; does not go with --global
   set <key> <value>|--null|--default|--append <value>|--remove <value>
                     change one key of ${CONFIG_FILE}: a value, null (models.* only), --default to remove it, or add or remove a value of a list
     -g, --global    change ~/.config/next-issue/config.json instead, creating it if missing; works outside a repository and refuses repository-only keys
