@@ -92,6 +92,7 @@ async function single(
   t: TestContext,
   config: Partial<Config>,
   reportedModel?: string,
+  written: (line: string) => string = (line) => line,
 ): Promise<{ target: Harness; issues: Map<number, string> }> {
   const bin = await tempDir();
   t.onTestFinished(() => rm(bin, { recursive: true, force: true }));
@@ -126,8 +127,10 @@ async function single(
     const instruction = request.prompt
       .split('\n')
       .find((line) => line.includes('include this line for the hunter:'));
-    const line = /include this line for the hunter: (Hunter · .+?)\.$/.exec(instruction ?? '')?.[1];
-    issues.set(9, `## Problem\n\nBroken.\n\n${line ?? ''}`);
+    const line = /include this line for the hunter: (Hunter(?: · .+?)?)\.$/.exec(
+      instruction ?? '',
+    )?.[1];
+    issues.set(9, `## Problem\n\nBroken.\n\n${written(line ?? '')}`);
     return { ...actual, text: 'Filed.\nissue: https://github.com/acme/tool/issues/9' };
   };
   return { target, issues };
@@ -195,33 +198,79 @@ test('a user whose single hunter files an issue that cannot be read back sees th
   expect(target.events.some((record) => record.kind === 'hunt.error')).toBe(false);
 });
 
-test('a user whose single hunter has no model set and a CLI that reports none sees default for both fields in the filed issue body', async (t) => {
+function attributionLines(body: string): string[] {
+  return body.split('\n').filter((line) => /^(Hunter|Judge)\b/.test(line));
+}
+
+function promptedLine(target: Harness): string | undefined {
+  return target.prompts[0]!.prompt.split('\n').find((line) =>
+    line.includes('include this line for the hunter:'),
+  );
+}
+
+test('a user whose single hunter has no model set and a CLI that reports none sees one bare Hunter line in the filed issue body', async (t) => {
   const { target, issues } = await single(t, {});
 
   await hunt(target.context, 1);
 
-  const prompt = target.prompts[0]!.prompt;
-  const line = prompt
-    .split('\n')
-    .find(
-      (text) => /Hunter/i.test(text) && text.includes('`default`') && text.split('`').length >= 5,
-    );
-  expect(line, prompt).toBeDefined();
-  expect(line!.match(/`default`/g)).toHaveLength(2);
-  const body = issues.get(9)!;
-  attributedTo(body, /Hunter/i, 'default', 'default');
-  expect(body).not.toMatch(/Judge/);
+  expect(promptedLine(target)).toMatch(/include this line for the hunter: Hunter\.$/);
+  expect(attributionLines(issues.get(9)!)).toStrictEqual(['Hunter']);
 });
 
-test('a user whose single hunter has no model set and a CLI that reports its model sees that model and the default thinking level in the filed issue body', async (t) => {
+test('a user whose single hunter copies the closing full stop of the prompt sees one bare Hunter line in the filed issue body', async (t) => {
+  const { target, issues } = await single(t, {}, undefined, (line) => `${line}.`);
+
+  await hunt(target.context, 1);
+
+  expect(attributionLines(issues.get(9)!)).toStrictEqual(['Hunter']);
+});
+
+test('a user whose single hunter writes two Hunter lines sees one attributed Hunter line in the filed issue body', async (t) => {
+  const { target, issues } = await single(
+    t,
+    { models: { hunter: 'solo-model:high' } },
+    undefined,
+    (line) => `Hunter\n\n${line}`,
+  );
+
+  await hunt(target.context, 1);
+
+  expect(attributionLines(issues.get(9)!)).toStrictEqual(['Hunter · `solo-model` · `high`']);
+});
+
+test('a user whose single hunter quotes a Hunter line in a code fence sees the quote kept in the filed issue body', async (t) => {
+  const quoted = '```text\nHunter\nHunter · `quoted-model`\n```';
+  const { target, issues } = await single(
+    t,
+    { models: { hunter: 'solo-model:high' } },
+    undefined,
+    (line) => `${quoted}\n\n${line}`,
+  );
+
+  await hunt(target.context, 1);
+
+  expect(issues.get(9)).toBe(
+    `## Problem\n\nBroken.\n\n${quoted}\n\nHunter · \`solo-model\` · \`high\``,
+  );
+});
+
+test('a user whose single hunter has no model set and a CLI that reports its model sees one Hunter line with only that model in the filed issue body', async (t) => {
   const { target, issues } = await single(t, {}, 'claude-opus-reported');
 
   await hunt(target.context, 1);
 
-  const body = issues.get(9)!;
-  attributedTo(body, /Hunter/i, 'claude-opus-reported', 'default');
-  expect(body).not.toMatch(/Hunter · `default`/);
-  expect(body).not.toMatch(/Judge/);
+  expect(attributionLines(issues.get(9)!)).toStrictEqual(['Hunter · `claude-opus-reported`']);
+});
+
+test('a user whose single hunter is a Bedrock ARN with no profile name sees one Hunter line with only the thinking level in the filed issue body', async (t) => {
+  const { target, issues } = await single(t, {
+    models: { hunter: 'arn:aws:bedrock:us-east-1:123456789012::high' },
+  });
+
+  await hunt(target.context, 1);
+
+  expect(attributionLines(issues.get(9)!)).toStrictEqual(['Hunter · `high`']);
+  expect(issues.get(9)).not.toContain('123456789012');
 });
 
 test('a user whose panel hunt files an issue sees each participating hunter and the judge with model and thinking level in the issue body, while debate and judging prompts name no model', async (t) => {
@@ -261,7 +310,10 @@ test('a user whose panel hunt has one hunter that hit its quota sees the filed i
   attributedTo(body, /Hunter/i, 'bravo-model', 'low');
   attributedTo(body, /Judge/i, 'judge-model', 'max');
   expect(body).not.toContain('alpha-model');
-  expect(body).not.toMatch(/Hunter[^\n]*`high`/i);
+  expect(attributionLines(body)).toStrictEqual([
+    'Hunter · `bravo-model` · `low`',
+    'Judge · `judge-model` · `max`',
+  ]);
 });
 
 test('a user whose judge hits its quota and who restarts the worker sees the filed issue name both hunters and the judge with their models and thinking levels', async (t) => {

@@ -11,9 +11,7 @@ test('a user whose reviewer approves with a summary longer than a GitHub comment
   expect(report.outcome).toBe('done');
   const body = target.comments[1]!;
   expect(body.length <= 65536).toBeTruthy();
-  expect(body).toMatch(
-    /^### next-issue · Review: approved\n\n### Reviewer · `default` · `default`\n\nGood\./,
-  );
+  expect(body).toMatch(/^### next-issue · Review: approved\n\n### Reviewer\n\nGood\./);
   expect(body).toMatch(CUT);
 });
 
@@ -37,7 +35,7 @@ test('a user whose fixer disputes with a note longer than a GitHub comment sees 
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   const body = target.comments[2]!;
   expect(body.length <= 65536).toBeTruthy();
-  expect(body).toMatch(/^### next-issue · Fixer: no change · `default` · `default`\n\nyyy/);
+  expect(body).toMatch(/^### next-issue · Fixer: no change\n\nyyy/);
   expect(body).toMatch(CUT);
 });
 
@@ -50,8 +48,6 @@ test('a user whose fixer settles with a note longer than a GitHub comment sees t
   expect(report.outcome).toBe('done');
   const body = target.comments[2]!;
   expect(body.length <= 65536).toBeTruthy();
-  expect(body).toMatch(
-    /^### next-issue · Fixer: settled with no change · `default` · `default`\n\nzzz/,
-  );
+  expect(body).toMatch(/^### next-issue · Fixer: settled with no change\n\nzzz/);
   expect(body).toMatch(CUT);
 });

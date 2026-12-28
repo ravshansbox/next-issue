@@ -1,5 +1,5 @@
 import { isRecord } from '../shared/records.mts';
-import { agentHeading, paragraphs, type Participant, participantLabel } from '../shared/text.mts';
+import { agentHeading, attributed, paragraphs, type Participant } from '../shared/text.mts';
 
 type Severity = 'blocking' | 'minor';
 
@@ -123,7 +123,7 @@ export function panelSummary(verdicts: Verdict[]): string {
 export type Participants = { reviewers: Participant[]; judge?: Participant };
 
 function participantHeading(role: string, participant: Participant): string {
-  return `### ${role} · ${participantLabel(participant)}`;
+  return attributed(`### ${role}`, participant);
 }
 
 function reviewerHeadings({ reviewers }: Participants): string[] {

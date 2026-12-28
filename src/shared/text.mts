@@ -44,30 +44,30 @@ export type Participant = { model?: string; thinking?: string };
 
 function publicModelName(model: string | undefined): string {
   const raw = model?.trim() ?? '';
-  if (raw === '') {
-    return 'default';
-  }
   if (!raw.startsWith('arn:')) {
     return raw;
   }
   const resource = raw.split(':').slice(5).join(':');
-  const name =
+  return (
     resource
       .split('/')
+      .slice(1)
       .filter((part) => part !== '')
       .at(-1)
-      ?.trim() ?? '';
-  return name === '' ? 'default' : name;
+      ?.trim() ?? ''
+  );
 }
 
-export function participantLabel({ model, thinking }: Participant): string {
-  const level = thinking?.trim() ?? '';
-  return `\`${publicModelName(model)}\` · \`${level === '' ? 'default' : level}\``;
+export function attributed(prefix: string, { model, thinking }: Participant): string {
+  const known = [publicModelName(model), thinking?.trim() ?? '']
+    .filter((value) => value !== '')
+    .map((value) => `\`${value}\``);
+  return joinFilled([prefix, ...known], ' · ');
 }
 
 export function agentHeading(agent: string, outcome: string, participant?: Participant): string {
   const heading = `${AGENT_PREFIX} ${agent}: ${outcome}`;
-  return participant === undefined ? heading : `${heading} · ${participantLabel(participant)}`;
+  return participant === undefined ? heading : attributed(heading, participant);
 }
 
 export const COMMENT_CUT = '\n\nThis comment was too long for GitHub and was cut.';

@@ -51,7 +51,7 @@ test('a user whose config sets commands.testChanged and whose behaviour issue ge
   expect(
     target.events.some((record) => record.kind === 'qa.red' && record.code === 1),
   ).toBeTruthy();
-  expect(target.comments[0]!).toMatch(/^### next-issue · QA: committed · `[^`]+` · `[^`]+`\n/);
+  expect(target.comments[0]!).toMatch(/^### next-issue · QA: committed\n/);
   expect(target.comments[0]!).toMatch(/\[`1`\]\(https:\/\/github\.com\/acme\/tool\/commit\/1\)/);
   expect(target.comments[0]!).toMatch(/add a failing test for the flag/);
   expect(target.messages[0]).toBe('test: cover the missing flag (#7)');

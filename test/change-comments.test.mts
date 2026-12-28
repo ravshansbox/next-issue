@@ -13,8 +13,6 @@ function link(sha: string): string {
   return `[\`${sha}\`](https://github.com/acme/tool/commit/${sha})`;
 }
 
-const DEFAULT = ' · `default` · `default`';
-
 function carriesHeading(body: string, heading: string): boolean {
   const first = body.split('\n', 1)[0]!;
   return (
@@ -32,7 +30,7 @@ test('a user whose implementer commits gets a comment on the issue with the link
   });
   expect((await target.run()).outcome).toBe('done');
   expect(notesHeaded(target, 'Implementer: committed')).toStrictEqual([
-    `### next-issue · Implementer: committed${DEFAULT}\n\n${link('1')}\n\nAdds the --quiet flag.`,
+    `### next-issue · Implementer: committed\n\n${link('1')}\n\nAdds the --quiet flag.`,
   ]);
 });
 
@@ -40,7 +38,7 @@ test('a user whose implementer gives no summary still gets a comment on the issu
   const target = await harness(t);
   await target.run();
   expect(notesHeaded(target, 'Implementer: committed')).toStrictEqual([
-    `### next-issue · Implementer: committed${DEFAULT}\n\n${link('1')}`,
+    `### next-issue · Implementer: committed\n\n${link('1')}`,
   ]);
 });
 
@@ -51,7 +49,7 @@ test('a user whose implementer writes a long summary gets the summary cut in the
   await target.run();
   const [note] = notesHeaded(target, 'Implementer: committed');
   expect(note).toBe(
-    `### next-issue · Implementer: committed${DEFAULT}\n\n${link('1')}\n\n${'a'.repeat(299)}…`,
+    `### next-issue · Implementer: committed\n\n${link('1')}\n\n${'a'.repeat(299)}…`,
   );
 });
 
@@ -62,13 +60,13 @@ test('a user whose fixer commits a fix for review findings gets a comment on the
   });
   expect((await target.run()).outcome).toBe('done');
   expect(notesHeaded(target, 'Fixer: fixed review')).toStrictEqual([
-    `### next-issue · Fixer: fixed review${DEFAULT}\n\n${link('2')}\n\nRenames the flag.`,
+    `### next-issue · Fixer: fixed review\n\n${link('2')}\n\nRenames the flag.`,
   ]);
   const order = target.comments.map((body) => body.split('\n')[0]);
   expect(order.slice(0, 4)).toStrictEqual([
-    `### next-issue · Implementer: committed${DEFAULT}`,
+    `### next-issue · Implementer: committed`,
     '### next-issue · Review: changes requested',
-    `### next-issue · Fixer: fixed review${DEFAULT}`,
+    `### next-issue · Fixer: fixed review`,
     '### next-issue · Review: approved',
   ]);
 });
@@ -80,7 +78,7 @@ test('a user whose fixer commits a fix for failed checks on the base gets a comm
   });
   expect((await target.run()).outcome).toBe('done');
   expect(notesHeaded(target, 'Fixer: fixed checks')).toStrictEqual([
-    `### next-issue · Fixer: fixed checks${DEFAULT}\n\n${link('3')}\n\nFixes the broken test.`,
+    `### next-issue · Fixer: fixed checks\n\n${link('3')}\n\nFixes the broken test.`,
   ]);
 });
 
@@ -92,7 +90,7 @@ test('a user whose fixer commits a fix for failed local checks gets a comment on
   });
   expect((await target.run()).outcome).toBe('done');
   expect(notesHeaded(target, 'Fixer: fixed local checks')).toStrictEqual([
-    `### next-issue · Fixer: fixed local checks${DEFAULT}\n\n${link('3')}\n\nMakes the test pass.`,
+    `### next-issue · Fixer: fixed local checks\n\n${link('3')}\n\nMakes the test pass.`,
   ]);
 });
 
@@ -104,8 +102,8 @@ test('a user whose hook fixer commits gets a comment on the issue with the linke
   });
   expect((await target.run()).outcome).toBe('done');
   expect(target.comments.slice(0, 2)).toStrictEqual([
-    `### next-issue · Implementer: committed${DEFAULT}\n\n${link('1')}\n\nAdds the flag.`,
-    `### next-issue · Fixer: fixed commit hook${DEFAULT}\n\n${link('1')}\n\nDrops the unused x.`,
+    `### next-issue · Implementer: committed\n\n${link('1')}\n\nAdds the flag.`,
+    `### next-issue · Fixer: fixed commit hook\n\n${link('1')}\n\nDrops the unused x.`,
   ]);
 });
 
@@ -116,7 +114,7 @@ test('a user whose conflict fixer commits gets a comment on the issue with the l
   });
   expect((await target.run()).outcome).toBe('done');
   expect(notesHeaded(target, 'Fixer: resolved conflict')).toStrictEqual([
-    `### next-issue · Fixer: resolved conflict${DEFAULT}\n\n${link('2')}\n\nKeeps both changes.`,
+    `### next-issue · Fixer: resolved conflict\n\n${link('2')}\n\nKeeps both changes.`,
   ]);
 });
 

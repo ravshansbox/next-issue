@@ -31,7 +31,7 @@ function isFence(line: string): boolean {
   return /^\s*(`{3,}|~{3,})[^`]*$/.test(line);
 }
 
-function fencedLines(text: string): { line: string; fenced: boolean }[] {
+export function fencedLines(text: string): { line: string; fenced: boolean }[] {
   let openFence: string | undefined;
   return replyLines(text).map((line) => {
     if (isFence(line)) {

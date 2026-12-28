@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseCandidates, parseIssues } from './agent-reply.mts';
+import { fencedLines, parseCandidates, parseIssues } from './agent-reply.mts';
 import { parseLastBlock } from './verdict.mts';
 import { passesWithTime, selectedParticipant } from './agents.mts';
 import { refuseWhenStopped, runStopped } from '../shared/children.mts';
@@ -16,7 +16,7 @@ import { claimedByDefault, type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { debatePrompt, huntPrompt, judgePrompt, searchPrompt } from './prompts.mts';
-import { keepTail, type Participant, participantLabel } from '../shared/text.mts';
+import { attributed, keepTail, type Participant } from '../shared/text.mts';
 import { baseChangesPrompt } from './base-refresh.mts';
 import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
@@ -488,28 +488,25 @@ async function searchAndDebate(
 }
 
 function huntAttribution(judgement: HuntJudgement): string {
-  const seen = new Set<number>();
-  const lines: string[] = [];
-  for (const finding of [...judgement.findings].sort((left, right) => left.hunter - right.hunter)) {
-    if (seen.has(finding.hunter)) {
-      continue;
-    }
-    seen.add(finding.hunter);
-    lines.push(`Hunter ${finding.hunter} · ${participantLabel(finding)}`);
-  }
+  const hunters = new Map(judgement.findings.map((finding) => [finding.hunter, finding]));
+  const lines = [...hunters]
+    .sort(([left], [right]) => left - right)
+    .map(([hunter, finding]) =>
+      attributed(hunters.size === 1 ? 'Hunter' : `Hunter ${hunter}`, finding),
+    );
   if (judgement.judge !== undefined) {
-    lines.push(`Judge · ${participantLabel(judgement.judge)}`);
+    lines.push(attributed('Judge', judgement.judge));
   }
   return lines.join('\n');
 }
 
 function withHunterAttribution(body: string, participant: Participant): string {
-  const line = `Hunter · ${participantLabel(participant)}`;
-  const existing = /^Hunter · .*$/m;
-  if (existing.test(body)) {
-    return body.replace(existing, line);
-  }
-  const kept = body.trimEnd();
+  const line = attributed('Hunter', participant);
+  const kept = fencedLines(body)
+    .filter(({ line, fenced }) => fenced || !/^Hunter(?: · .*|\.?\s*)$/.test(line))
+    .map(({ line }) => line)
+    .join('\n')
+    .trimEnd();
   return kept === '' ? line : `${kept}\n\n${line}`;
 }
 
@@ -562,13 +559,13 @@ async function judgeFindings(panel: PanelHunt, judgement: HuntJudgement): Promis
     limit: undefined,
     judge: { model: answer.model, thinking: answer.thinking },
   };
-  const attributed = approved.map((issue) => ({
+  const attributedIssues = approved.map((issue) => ({
     ...issue,
     body: withHuntAttribution(issue.body, judged),
   }));
-  const decided = { ...judged, approved: attributed };
+  const decided = { ...judged, approved: attributedIssues };
   await writeHuntJudgement(repo, decided);
-  return fileApproved(panel, decided, attributed);
+  return fileApproved(panel, decided, attributedIssues);
 }
 
 async function fileApproved(

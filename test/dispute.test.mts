@@ -27,7 +27,7 @@ test('a fixer that disputes a finding keeps the round going', async (t) => {
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.comments[2]!).toMatch(
-    /### next-issue · Fixer: no change · `default` · `default`\n\nthe count follows the convention/,
+    /### next-issue · Fixer: no change\n\nthe count follows the convention/,
   );
 });
 

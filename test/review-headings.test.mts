@@ -86,14 +86,12 @@ test('a user with one reviewer sees its model and thinking level in a heading of
   }
 });
 
-test('a user with one reviewer and no thinking level set sees the model with default as the thinking level in the review comment', async (t) => {
+test('a user with one reviewer and no thinking level set sees only the model in the review comment heading', async (t) => {
   const { target } = await reviewed(t, 'opus', {}, 'claude-opus-reported');
 
   await target.run();
 
-  expect(headings(reviewComments(target)[0]!)).toStrictEqual([
-    expect.stringMatching(/`opus` · `default`$/),
-  ]);
+  expect(headings(reviewComments(target)[0]!)).toStrictEqual(['Reviewer · `opus`']);
 });
 
 test('a user with no reviewer model set sees the model that the CLI reports in the review comment', async (t) => {
@@ -101,19 +99,33 @@ test('a user with no reviewer model set sees the model that the CLI reports in t
 
   await target.run();
 
-  expect(headings(reviewComments(target)[0]!)).toStrictEqual([
-    expect.stringMatching(/`claude-opus-reported` · `default`$/),
-  ]);
+  expect(headings(reviewComments(target)[0]!)).toStrictEqual(['Reviewer · `claude-opus-reported`']);
 });
 
-test('a user with no reviewer model set and a CLI that reports none sees default for both in the review comment', async (t) => {
+test('a user with no reviewer model set and a CLI that reports none sees a bare Reviewer heading in the review comment', async (t) => {
   const { target } = await reviewed(t, undefined);
 
   await target.run();
 
-  expect(headings(reviewComments(target)[0]!)).toStrictEqual([
-    expect.stringMatching(/`default` · `default`$/),
-  ]);
+  expect(headings(reviewComments(target)[0]!)).toStrictEqual(['Reviewer']);
+});
+
+test('a user whose reviewer is a Bedrock ARN with no profile name sees only the thinking level in the review comment heading', async (t) => {
+  const { target } = await reviewed(t, 'arn:aws:bedrock:us-east-1:123456789012::high');
+
+  await target.run();
+
+  expect(headings(reviewComments(target)[0]!)).toStrictEqual(['Reviewer · `high`']);
+});
+
+test('a user with two reviewers and a judge with no thinking level set sees a model only in the judge heading', async (t) => {
+  const { target } = await reviewed(t, ['zulu-model', 'yankee-model', 'xray-model'], {
+    'zulu-model': [changes('Zulu finding.'), changes('Zulu finding.')],
+  });
+
+  await target.run();
+
+  expect(headings(reviewComments(target)[0]!)).toContain('Judge · `xray-model`');
 });
 
 test('a user with two reviewers who find nothing sees each numbered with its model and thinking level and no judge heading in the review comment', async (t) => {
@@ -123,7 +135,7 @@ test('a user with two reviewers who find nothing sees each numbered with its mod
 
   expect(headings(reviewComments(target)[0]!)).toStrictEqual([
     'Reviewer 1 · `zulu-model` · `high`',
-    'Reviewer 2 · `yankee-model` · `default`',
+    'Reviewer 2 · `yankee-model`',
   ]);
 });
 

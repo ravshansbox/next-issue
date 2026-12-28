@@ -130,7 +130,13 @@ test('a user whose fixer disputes a finding sees the fixer model and thinking le
   attributedTo(commentHeaded(target, 'Fixer: no change'), /Fixer/, 'opus', 'high');
 });
 
-test('a user whose QA model has no thinking level set sees the model with default as the thinking level in the QA comment', async (t) => {
+function firstLine(comment: string): string {
+  return comment.split('\n', 1)[0]!;
+}
+
+const NAMELESS_ARN = 'arn:aws:bedrock:us-east-1:123456789012:';
+
+test('a user whose QA model has no thinking level set sees only the model in the QA comment heading', async (t) => {
   const target = await harness(t, {
     config: { cli: 'claude', models: { qa: 'opus' } },
     qaText: QA_TESTS,
@@ -140,34 +146,57 @@ test('a user whose QA model has no thinking level set sees the model with defaul
 
   expect((await target.run()).outcome).toBe('done');
 
-  attributedTo(commentHeaded(target, 'QA: committed'), /QA/, 'opus', 'default');
+  expect(firstLine(commentHeaded(target, 'QA: committed'))).toBe(
+    '### next-issue · QA: committed · `opus`',
+  );
 });
 
-test('a user with no model set and a CLI that reports none sees default for both fields in the implementer comment', async (t) => {
+test('a user with no model set and a CLI that reports none sees the implementer comment heading end with the outcome', async (t) => {
   const target = await harness(t, { config: { cli: 'claude' } });
   await withRealAgent(t, target);
 
   expect((await target.run()).outcome).toBe('done');
 
-  attributedTo(
-    commentHeaded(target, 'Implementer: committed'),
-    /Implementer/,
-    'default',
-    'default',
+  expect(firstLine(commentHeaded(target, 'Implementer: committed'))).toBe(
+    '### next-issue · Implementer: committed',
   );
 });
 
-test('a user with no model set and a CLI that reports its model sees that model with default as the thinking level in the implementer comment', async (t) => {
+test('a user with no model set and a CLI that reports its model sees only that model in the implementer comment heading', async (t) => {
   const target = await harness(t, { config: { cli: 'claude' } });
   await withRealAgent(t, target, 'claude-opus-reported');
 
   expect((await target.run()).outcome).toBe('done');
 
-  attributedTo(
-    commentHeaded(target, 'Implementer: committed'),
-    /Implementer/,
-    'claude-opus-reported',
-    'default',
+  expect(firstLine(commentHeaded(target, 'Implementer: committed'))).toBe(
+    '### next-issue · Implementer: committed · `claude-opus-reported`',
+  );
+});
+
+test('a user whose Bedrock ARN has no profile name sees only the thinking level in the implementer comment heading', async (t) => {
+  const target = await harness(t, {
+    config: { cli: 'claude', models: { implementer: `${NAMELESS_ARN}:high` } },
+  });
+  await withRealAgent(t, target);
+
+  expect((await target.run()).outcome).toBe('done');
+
+  const comment = commentHeaded(target, 'Implementer: committed');
+  expect(firstLine(comment)).toBe('### next-issue · Implementer: committed · `high`');
+  expect(comment).not.toContain('123456789012');
+});
+
+test('a user whose Bedrock ARN ends at its resource type sees only the thinking level in the implementer comment heading', async (t) => {
+  const arn = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/';
+  const target = await harness(t, {
+    config: { cli: 'claude', models: { implementer: `${arn}:high` } as Config['models'] },
+  });
+  await withRealAgent(t, target);
+
+  expect((await target.run()).outcome).toBe('done');
+
+  expect(firstLine(commentHeaded(target, 'Implementer: committed'))).toBe(
+    '### next-issue · Implementer: committed · `high`',
   );
 });
 
@@ -211,5 +240,7 @@ test('a user with model attribution on other roles sees the review comment forma
   expect(commentHeaded(target, 'Review: approved')).toMatch(
     /^### next-issue · Review: approved\n\n### Reviewer · `sonnet` · `high`\n\nGood\./,
   );
-  attributedTo(commentHeaded(target, 'Implementer: committed'), /Implementer/, 'haiku', 'default');
+  expect(firstLine(commentHeaded(target, 'Implementer: committed'))).toBe(
+    '### next-issue · Implementer: committed · `haiku`',
+  );
 });
