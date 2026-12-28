@@ -36,6 +36,7 @@ import {
   openFindings,
   panelSummary,
   parseVerdict,
+  type Participants,
   type Verdict,
 } from './verdict.mts';
 
@@ -60,11 +61,11 @@ export async function reviewRound(job: Run): Promise<Round> {
     if (reviewed === undefined) {
       return undefined;
     }
-    const { head, verdicts } = reviewed;
+    const { head, verdicts, participants } = reviewed;
     const { round, limit } = budgetUse(job, 'reviewRounds');
     const findings = verdicts.flatMap((verdict) => openFindings(verdict, round >= limit));
     recordVerdict(job, verdicts, findings);
-    const body = formatVerdict(verdicts, findings);
+    const body = formatVerdict(verdicts, findings, participants);
     await commentOrLog(job, body.split('\n', 1)[0]!, () => body);
     return { head, open: findings };
   });
@@ -117,7 +118,7 @@ function recordVerdict(job: Run, verdicts: Verdict[], open: Finding[]): void {
 async function runReviewers(
   job: Run,
   earlier: string[],
-): Promise<{ head: string; verdicts: Verdict[] } | undefined> {
+): Promise<{ head: string; verdicts: Verdict[]; participants: Participants } | undefined> {
   const { context, issue, log, state, worktree, comments } = job;
   const { config, ports } = context;
   const before = await ports.revision(worktree);
@@ -157,19 +158,20 @@ async function runReviewers(
   const models = roleModels(config, 'reviewer');
   const reviewers = models.length > 1 ? models.slice(0, -1) : models;
   const panel = reviewers.length > 1;
+  type Answers = { verdicts: Verdict[]; agents: Participants['reviewers'] };
   const ask = async (
     calls: Array<{ prompt: string; model: string | undefined }>,
     stepFields: typeof fields & { cycle?: number; judge?: true },
-  ): Promise<Verdict[] | undefined> => {
+  ): Promise<Answers | undefined> => {
     state.reviewing = before;
     await writeState(context.repo, state);
     const reviews = await undoingReview(job, before, () =>
       log.step('review', stepFields, () => runAgents(job, 'reviewer', calls)),
     );
     const verdicts = reviews.flatMap((review) => parseVerdict(review.text) ?? []);
-    return verdicts.length === reviews.length ? verdicts : undefined;
+    return verdicts.length === reviews.length ? { verdicts, agents: reviews } : undefined;
   };
-  const cycle = (number: number, first?: Verdict[]): Promise<Verdict[] | undefined> =>
+  const cycle = (number: number, first?: Verdict[]): Promise<Answers | undefined> =>
     ask(
       reviewers.map((model, index) => ({
         model,
@@ -179,19 +181,34 @@ async function runReviewers(
       })),
       panel ? { ...fields, cycle: number } : fields,
     );
-  let verdicts = await cycle(1);
-  if (panel && hasFindings(verdicts)) {
+  let answers = await cycle(1);
+  if (panel && hasFindings(answers?.verdicts)) {
     refuseWhenStopped();
-    verdicts = await cycle(2, verdicts);
+    answers = await cycle(2, answers!.verdicts);
   }
+  if (answers === undefined) {
+    return undefined;
+  }
+  let { verdicts } = answers;
+  const participants: Participants = { reviewers: answers.agents };
   if (models.length > 1 && hasFindings(verdicts)) {
     refuseWhenStopped();
-    verdicts = await ask(
-      [{ model: models.at(-1), prompt: paragraphs([prompt, judgementBlock(verdicts!)]) }],
+    const judged = await ask(
+      [
+        {
+          model: models.at(-1),
+          prompt: paragraphs([prompt, judgementBlock(verdicts)]),
+        },
+      ],
       { ...fields, judge: true },
     );
+    if (judged === undefined) {
+      return undefined;
+    }
+    verdicts = judged.verdicts;
+    participants.judge = judged.agents[0];
   }
-  return verdicts && { head: before, verdicts };
+  return { head: before, verdicts, participants };
 }
 
 function hasFindings(verdicts: Verdict[] | undefined): boolean {

@@ -133,13 +133,17 @@ test('the worker no longer keeps a minor finding open in the last round', () => 
   expect(openFindings({ summary: '', findings: [] }, true)).toStrictEqual([]);
 });
 
+const ONE_REVIEWER = { reviewers: [{}] };
+
 test('the worker shows the head, the summary and every finding of a verdict', () => {
-  const text = formatVerdict(BLOCKING, BLOCKING.findings);
+  const text = formatVerdict(BLOCKING, BLOCKING.findings, ONE_REVIEWER);
   expect(text).toMatch(/### next-issue · Review: changes requested/);
   expect(text).toMatch(/One problem is left\./);
   expect(text).toMatch(/- \*\*blocking\*\* The count is wrong\./);
   expect(text).toMatch(/- \*\*minor\*\* The name is long\./);
-  expect(formatVerdict({ summary: 'Good.', findings: [] }, [])).toMatch(/Review: approved/);
+  expect(formatVerdict({ summary: 'Good.', findings: [] }, [], ONE_REVIEWER)).toMatch(
+    /Review: approved/,
+  );
 });
 
 test('the worker says why an approval leaves a finding', () => {
@@ -147,9 +151,11 @@ test('the worker says why an approval leaves a finding', () => {
     summary: 'Taste only.',
     findings: [{ severity: 'minor', detail: 'The name is long.' }],
   };
-  const text = formatVerdict(taste, []);
+  const text = formatVerdict(taste, [], ONE_REVIEWER);
   expect(text).toMatch(/### next-issue · Review: approved/);
   expect(text).toMatch(/- \*\*minor\*\* The name is long\./);
   expect(text).toMatch(/the review budget is spent/);
-  expect(formatVerdict(taste, taste.findings)).not.toMatch(/the review budget is spent/);
+  expect(formatVerdict(taste, taste.findings, ONE_REVIEWER)).not.toMatch(
+    /the review budget is spent/,
+  );
 });

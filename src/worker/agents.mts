@@ -35,6 +35,7 @@ export type AgentResult = {
   toolCalls: number;
   ms: number;
   model?: string;
+  thinking?: string;
   sessionId?: string;
 };
 
@@ -265,9 +266,10 @@ export async function runAgent(recorder: Recorder, setting: AgentRequest): Promi
     checkModel(request.model);
   }
   const log = recorder.scope({ role: request.name });
-  return recordCommands(log, () =>
+  const result = await recordCommands(log, () =>
     runAgentInScope(recorder, setting, engine, request, thinking, log),
   );
+  return { ...result, thinking };
 }
 
 async function runAgentInScope(

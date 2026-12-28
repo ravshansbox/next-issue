@@ -120,12 +120,36 @@ export function panelSummary(verdicts: Verdict[]): string {
     : verdicts.map((verdict, index) => `Reviewer ${index + 1}: ${verdict.summary}`).join(' ');
 }
 
-export function formatVerdict(reviewed: Verdict | Verdict[], open: Finding[]): string {
+type Participant = { model?: string; thinking?: string };
+
+export type Participants = { reviewers: Participant[]; judge?: Participant };
+
+function participantHeading(role: string, { model, thinking }: Participant): string {
+  return `### ${role} · \`${model ?? 'default'}\` · \`${thinking ?? 'default'}\``;
+}
+
+function reviewerHeadings({ reviewers }: Participants): string[] {
+  return reviewers.map((reviewer, index) =>
+    participantHeading(reviewers.length === 1 ? 'Reviewer' : `Reviewer ${index + 1}`, reviewer),
+  );
+}
+
+export function formatVerdict(
+  reviewed: Verdict | Verdict[],
+  open: Finding[],
+  participants: Participants,
+): string {
   const verdicts = [reviewed].flat();
   const approved = open.length === 0;
   const head = agentHeading('Review', approved ? 'approved' : 'changes requested');
+  const { judge } = participants;
+  const reviewers = reviewerHeadings(participants);
+  const headings =
+    judge === undefined
+      ? reviewers
+      : [[...reviewers, participantHeading('Judge', judge)].join('\n\n')];
   const sections = verdicts.flatMap((verdict, index) => [
-    verdicts.length === 1 ? '' : `### Reviewer ${index + 1}`,
+    headings[index]!,
     verdict.summary,
     findingLines(verdict),
   ]);

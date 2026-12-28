@@ -172,6 +172,8 @@ Only the findings of the judge count as open, under the severity rules of a sing
 
 When a reviewer or the judge fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and no partial result counts. The harness waits for the other reviewers to end before it cleans up.
 
+The review comment on GitHub heads each reviewer with its model and thinking level, such as `Reviewer · gpt-5 · high` for one reviewer, and `Reviewer 1 · gpt-5 · high` and so on, in list order, for several. When the judge runs, the comment names the reviewers, then shows only the verdict and findings of the judge under a heading such as `Judge · opus · high`. `default` stands for a value that is unknown: a thinking level that no setting names, or a model that neither the setting nor the CLI names. The agents do not see these models and levels in one another's reviews.
+
 The reviewers and the judge together count as one of `maxReviewRounds`. After a fix, the next round starts with the reviewers again on the new diff.
 
 The check of an issue that the implementer finds already done uses only the first entry.
