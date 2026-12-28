@@ -42,7 +42,7 @@ export function going(progress: Progress | undefined): boolean {
   return progress?.status === 'running' || progress?.status === 'stopping';
 }
 
-export const STOP_POINTS = ['issue', 'round', 'now'] as const;
+export const STOP_POINTS = ['issue', 'round', 'force', 'now'] as const;
 
 export type StopPoint = (typeof STOP_POINTS)[number];
 
@@ -66,7 +66,14 @@ export type WorkerMessage =
   | { type: 'output'; root: string; text: string }
   | { type: 'end'; root: string; code: number; summary?: RunSummary; error?: string }
   | { type: 'pass'; root: string; summary: RunSummary }
-  | { type: 'stopping'; root: string; waiting: boolean; hunting: boolean; id?: string }
+  | {
+      type: 'stopping';
+      root: string;
+      waiting: boolean;
+      hunting: boolean;
+      after?: StopPoint;
+      id?: string;
+    }
   | { type: 'error'; root: string; message: string; id?: string };
 
 export type WorkerReport = { root: string; version: string; progress?: Progress };

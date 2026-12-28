@@ -7,7 +7,9 @@ import {
   type Queue,
   QUEUE_SHOWN,
   type RunningIssue,
+  type StopPoint,
 } from '../shared/protocol.mts';
+import { readState } from '../shared/state.mts';
 import { packageVersion } from '../shared/version.mts';
 import { allOf } from '../shared/text.mts';
 import {
@@ -127,19 +129,59 @@ export async function runGoing(root: string): Promise<boolean> {
   return going(connection.runs[root]);
 }
 
-export function stopInWorker(root: string): Promise<string> {
+export function stopInWorker(root: string, force: boolean): Promise<string> {
   return inWorker(root, async (connection, progress) => {
-    if (progress.status === 'stopping' && progress.upgrade === undefined) {
+    if (!force && progress.status === 'stopping' && progress.upgrade === undefined) {
       return 'the run is stopping already\n';
     }
-    const reply = await stopReply(connection, root);
-    return `${stopText(progress, reply)}\n`;
+    const reply = await stopReply(connection, root, force ? 'force' : 'issue');
+    if (!force) {
+      return `${stopText(progress, reply)}\n`;
+    }
+    const lines = [forceText(progress, reply), ...(await unwatchedLines(root, progress))];
+    return `${lines.join('\n')}\n`;
   });
 }
 
-type StopReply = { waiting: boolean; hunting: boolean } | 'ended';
+function forceText(progress: Progress, reply: StopReply | undefined): string {
+  if (reply === 'ended') {
+    return stopText(progress, reply);
+  }
+  const ending = progress.upgrade === undefined ? '' : ' and not start again';
+  const when =
+    reply?.after === 'now'
+      ? `the run stops now${ending}, without waiting for running tool calls`
+      : `the run stops${ending} once its running tool calls finish, or after 60 seconds; run \`stop --force\` again to skip the wait`;
+  return `${when}; uncommitted agent edits can be lost`;
+}
 
-function stopReply(connection: Connection, root: string): Promise<StopReply | undefined> {
+async function unwatchedLines(root: string, progress: Progress): Promise<string[]> {
+  const issues: string[] = [];
+  for (const { issue } of progress.issues) {
+    const state = await readState({ root }, issue);
+    if (
+      state !== undefined &&
+      state.closing !== true &&
+      ((state.landed ?? []).length > 0 ||
+        state.pushing !== undefined ||
+        state.reverting !== undefined ||
+        state.reverted !== undefined)
+    ) {
+      issues.push(`#${issue}`);
+    }
+  }
+  return issues.length === 0
+    ? []
+    : [`warning: nobody watches the landed commit of ${allOf(issues)} until the next \`start\``];
+}
+
+type StopReply = { waiting: boolean; hunting: boolean; after?: StopPoint } | 'ended';
+
+function stopReply(
+  connection: Connection,
+  root: string,
+  after: StopPoint,
+): Promise<StopReply | undefined> {
   const id = randomUUID();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => resolve(undefined), ANSWER_TIMEOUT_MS);
@@ -159,7 +201,7 @@ function stopReply(connection: Connection, root: string): Promise<StopReply | un
       clearTimeout(timer);
       resolve('ended');
     });
-    connection.send({ type: 'stop', root, after: 'issue', id });
+    connection.send({ type: 'stop', root, after, id });
   });
 }
 

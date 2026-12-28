@@ -116,15 +116,21 @@ export function runsDir(root: string): string {
   return join(stateDir(root), 'runs');
 }
 
-function file(repo: Repo, issue: number): string {
+function file(repo: Pick<Repo, 'root'>, issue: number): string {
   return join(stateDir(repo.root), `${issue}.json`);
 }
 
-export function readStateText(repo: Repo, issue: number): Promise<string | undefined> {
+export function readStateText(
+  repo: Pick<Repo, 'root'>,
+  issue: number,
+): Promise<string | undefined> {
   return readTextIfPresent(file(repo, issue));
 }
 
-export async function readState(repo: Repo, issue: number): Promise<IssueState | undefined> {
+export async function readState(
+  repo: Pick<Repo, 'root'>,
+  issue: number,
+): Promise<IssueState | undefined> {
   const text = await readStateText(repo, issue);
   if (text === undefined) {
     return undefined;

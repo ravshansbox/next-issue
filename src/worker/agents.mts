@@ -220,6 +220,7 @@ type Engine = {
   env?: Record<string, string>;
   arguments: (request: AgentRequest, thinking?: string) => string[];
   thinkingLevels: string[];
+  toolReportDelayMs?: number;
   observe: (log: Recorder, session: Session, message: unknown, cwd: string) => void;
 };
 
@@ -240,6 +241,7 @@ const ENGINES: Record<Cli, Engine> = {
   codex: {
     command: 'codex',
     arguments: codexArguments,
+    toolReportDelayMs: 500,
     thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     observe: (log, session, message) => observeCodex(log, session, message as CodexEvent),
   },
@@ -249,6 +251,7 @@ type Session = {
   messages: unknown[];
   usages: Map<string, Usage>;
   tools: Map<string, string>;
+  runningTools: Set<string>;
   toolCalls: number;
   text: string;
   model?: string;
@@ -293,14 +296,32 @@ async function runAgentInScope(
     }
   };
   const timer = deadline(request.timeoutMs, end);
-  const release = onStop(end);
+  let reportWait: NodeJS.Timeout | undefined;
+  let reported = false;
   const session: Session = {
     messages: [],
     usages: new Map(),
     tools: new Map(),
+    runningTools: new Set(),
     toolCalls: 0,
     text: '',
   };
+  const endOnceIdle = (): void => {
+    if (reported && !ended && session.runningTools.size === 0) {
+      end();
+    }
+  };
+  const release = onStop(end, () => {
+    const delayMs = engine.toolReportDelayMs ?? 0;
+    if (ended || child?.pid === undefined || (delayMs === 0 && session.runningTools.size === 0)) {
+      return undefined;
+    }
+    reportWait = setTimeout(() => {
+      reported = true;
+      endOnceIdle();
+    }, delayMs);
+    return child.pid;
+  });
   try {
     refuseWhenStopped();
     let result: AgentResult;
@@ -351,6 +372,7 @@ async function runAgentInScope(
         for await (const line of readLines(child.stdout!)) {
           if (line.trim() !== '') {
             engine.observe(log, session, JSON.parse(line), request.cwd);
+            endOnceIdle();
           }
         }
       } catch (error) {
@@ -406,6 +428,7 @@ async function runAgentInScope(
     return result;
   } finally {
     timer.clear();
+    clearTimeout(reportWait);
     release();
   }
 }
@@ -560,6 +583,7 @@ function observe(log: Recorder, session: Session, message: StreamMessage, cwd: s
       if (block.type === 'tool_use') {
         session.toolCalls += 1;
         session.tools.set(block.id, block.name);
+        session.runningTools.add(block.id);
         log.event('tool', toolFields(block.name, block.input, cwd));
       } else if (block.type === 'text') {
         session.text = block.text;
@@ -577,7 +601,11 @@ function observe(log: Recorder, session: Session, message: StreamMessage, cwd: s
       .join('');
   } else if (message.type === 'user' && Array.isArray(message.message.content)) {
     for (const block of message.message.content) {
-      if (block.type === 'tool_result' && block.is_error === true) {
+      if (block.type !== 'tool_result') {
+        continue;
+      }
+      session.runningTools.delete(block.tool_use_id);
+      if (block.is_error === true) {
         log.event('tool.error', { tool: session.tools.get(block.tool_use_id) });
       }
     }
@@ -608,9 +636,13 @@ function observePi(log: Recorder, session: Session, event: PiEvent, cwd: string)
     session.sessionId = event.id;
   } else if (event.type === 'tool_execution_start') {
     session.toolCalls += 1;
+    session.runningTools.add(event.toolCallId);
     log.event('tool', toolFields(event.toolName, event.args, cwd));
-  } else if (event.type === 'tool_execution_end' && event.isError) {
-    log.event('tool.error', { tool: event.toolName });
+  } else if (event.type === 'tool_execution_end') {
+    session.runningTools.delete(event.toolCallId);
+    if (event.isError) {
+      log.event('tool.error', { tool: event.toolName });
+    }
   } else if (event.type === 'message_end' && event.message.role === 'assistant') {
     const { usage, content = [], model, stopReason = '', errorMessage } = event.message;
     session.usages.set(String(session.usages.size), {
@@ -650,6 +682,11 @@ function observeCodex(log: Recorder, session: Session, event: CodexEvent): void 
     }
   } else if (event.type === 'item.started' || event.type === 'item.completed') {
     const { item } = event;
+    if (event.type === 'item.completed') {
+      session.runningTools.delete(item.id);
+    } else if (CODEX_TOOLS.has(item.type)) {
+      session.runningTools.add(item.id);
+    }
     if (CODEX_TOOLS.has(item.type) && !session.tools.has(item.id)) {
       session.toolCalls += 1;
       session.tools.set(item.id, item.type);

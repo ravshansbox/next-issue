@@ -466,7 +466,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker | unde
     }
     const run = lastRun;
     if (run !== undefined && active(run)) {
-      send(socket, stoppingMessage(root, run, id));
+      send(socket, stoppingMessage(root, run, point, id));
       if (stopByPerson(run, point)) {
         broadcast();
       }

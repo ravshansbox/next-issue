@@ -93,7 +93,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (args.command === 'stop') {
-    await write(process.stdout, await stopInWorker(root));
+    await write(process.stdout, await stopInWorker(root, args.force === true));
     return 0;
   }
   if (args.command === 'status') {

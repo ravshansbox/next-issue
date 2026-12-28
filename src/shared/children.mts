@@ -2,7 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export type RunChildren = { groups: Set<number>; stoppers: Set<() => void>; stopped: boolean };
+type Hold = () => number | undefined;
+
+export type RunChildren = {
+  groups: Set<number>;
+  stoppers: Set<() => void>;
+  holds: Map<() => void, Hold>;
+  stopped: boolean;
+};
 
 const groups = new Set<number>();
 
@@ -23,7 +30,7 @@ const childrenEndedWaiters = new Set<() => void>();
 const STOP_GRACE_MS = 10_000;
 
 export function runChildren(): RunChildren {
-  return { groups: new Set(), stoppers: new Set(), stopped: false };
+  return { groups: new Set(), stoppers: new Set(), holds: new Map(), stopped: false };
 }
 
 export function withRunChildren<T>(children: RunChildren, body: () => Promise<T>): Promise<T> {
@@ -58,6 +65,23 @@ export function stopRunChildren(children: RunChildren, graceMs = STOP_GRACE_MS):
   const running = [...children.groups];
   stopAll(children, 'SIGINT');
   escalate(running, ['SIGTERM', 'SIGKILL'], graceMs);
+}
+
+export function stopRunChildrenAfterTools(children: RunChildren): void {
+  const held: Array<{ stopper: () => void; pid: number }> = [];
+  for (const [stopper, hold] of children.holds) {
+    const pid = hold();
+    if (pid !== undefined) {
+      held.push({ stopper, pid });
+      children.stoppers.delete(stopper);
+      children.groups.delete(pid);
+    }
+  }
+  stopRunChildren(children);
+  for (const { stopper, pid } of held) {
+    children.stoppers.add(stopper);
+    children.groups.add(pid);
+  }
 }
 
 function escalate(running: number[], signals: NodeJS.Signals[], graceMs: number): void {
@@ -131,14 +155,18 @@ export function refuseWhenStopped(): void {
   }
 }
 
-export function onStop(stopper: () => void): () => void {
+export function onStop(stopper: () => void, hold?: Hold): () => void {
   const children = current.getStore();
   guard();
   stoppers.add(stopper);
   children?.stoppers.add(stopper);
+  if (hold !== undefined) {
+    children?.holds.set(stopper, hold);
+  }
   return () => {
     stoppers.delete(stopper);
     children?.stoppers.delete(stopper);
+    children?.holds.delete(stopper);
     unguard();
   };
 }

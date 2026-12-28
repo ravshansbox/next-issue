@@ -1,6 +1,11 @@
 import { type Cli, CLIS, HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import type { Fields } from '../shared/render.mts';
-import { type RunChildren, runChildren, stopRunChildren } from '../shared/children.mts';
+import {
+  type RunChildren,
+  runChildren,
+  stopRunChildren,
+  stopRunChildrenAfterTools,
+} from '../shared/children.mts';
 import { wakeableSleep } from '../shared/durations.mts';
 import { type Toggle, onOff } from './switch.mts';
 import type { Interrupts } from './interrupt.mts';
@@ -15,6 +20,8 @@ import {
   type WorkerMessage,
 } from '../shared/protocol.mts';
 import type { RunControls } from './run.mts';
+
+const FORCE_WAIT_MS = 60_000;
 
 export type Run = {
   progress: Progress;
@@ -125,7 +132,7 @@ export function stopByPerson(run: Run, point: StopPoint): boolean {
   }
   run.stoppedByPerson = true;
   const dropped = dropUpgrade(run);
-  const requested = requestStop(run, point);
+  const requested = requestStop(run, point === 'force' && run.stop === 'force' ? 'now' : point);
   run.progress = { ...run.progress, cancellable: run.stop === 'issue' };
   return requested || dropped;
 }
@@ -188,18 +195,31 @@ export function requestStop(run: Run | undefined, after: StopPoint): boolean {
   run.wake?.();
   if (after === 'now') {
     stopRunChildren(run.children);
+  } else if (after === 'force') {
+    stopRunChildrenAfterTools(run.children);
+    setTimeout(() => requestStop(run, 'now'), FORCE_WAIT_MS).unref();
   }
   run.progress = { ...run.progress, status: 'stopping' };
   return true;
 }
 
-export function stoppingMessage(root: string, run: Run, id?: string): WorkerMessage {
+function forceEffect({ stop }: Run): StopPoint {
+  return stop === 'force' || stop === 'now' ? 'now' : 'force';
+}
+
+export function stoppingMessage(
+  root: string,
+  run: Run,
+  point: StopPoint,
+  id?: string,
+): WorkerMessage {
   const waiting = run.wake !== undefined;
   return {
     type: 'stopping',
     root,
     waiting,
     hunting: run.huntBusy?.() === true,
+    ...(point === 'force' ? { after: forceEffect(run) } : {}),
     ...(id === undefined ? {} : { id }),
   };
 }
@@ -264,7 +284,7 @@ export function setWatching(run: Run, on: boolean): void {
 function runInterrupts(run: Run): Interrupts {
   return {
     afterIssue: () => run.stop !== undefined,
-    afterRound: () => run.stop === 'round' || run.stop === 'now',
+    afterRound: () => run.stop !== undefined && run.stop !== 'issue',
     sleep: (ms, woken) => {
       return wakeableSleep(run, ms, run.stop !== undefined, woken);
     },

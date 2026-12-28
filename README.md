@@ -89,31 +89,32 @@ The harness does not run your full test suite, so run it in CI. A repository tha
 
 ## Commands and options
 
-| Argument                                      | Effect                                                                                         |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `start`                                       | Start a run: claim issues, fix them and push them to the base branch                           |
-| `watch on\|off`                               | Switch watching of the going run                                                               |
-| `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                           |
-| `init`                                        | Ask for the commands, write the config file with them, and install the skills                  |
-| `uninstall`                                   | Remove repository setup and ask before deleting the config                                     |
-| `clean`                                       | List the leftovers of closed issues, ask once and delete them                                  |
-| `stop`                                        | Stop the going run after its current issues                                                    |
-| `status`                                      | Show the versions, the going run and the waiting, pending, blocked and running issues          |
-| `status --watch`                              | Keep the status on screen, also between runs; Ctrl+C exits                                     |
-| `logs`                                        | Show the latest run log and follow it                                                          |
-| `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository           |
-| `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                   |
-| `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>` |
-| `context`                                     | Print the repository, host, remote, main worktree root and effective labels as JSON            |
-| `create-issue`                                | Create issues from a JSON plan on standard input, then start a run; for the skill              |
-| `hand-over`                                   | List, read and answer hand-overs from JSON on standard input; for the skill                    |
-| `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                        |
-| `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                     |
-| `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win |
-| `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says        |
-| `--yes`                                       | With `clean`: delete without asking                                                            |
-| `--help`                                      | Show the option list                                                                           |
-| `--version`                                   | Show the next-issue version                                                                    |
+| Argument                                      | Effect                                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `start`                                       | Start a run: claim issues, fix them and push them to the base branch                               |
+| `watch on\|off`                               | Switch watching of the going run                                                                   |
+| `hunt on\|off [--severity high\|medium\|low]` | Switch hunting of the going run; `--severity` sets its hunt severity                               |
+| `init`                                        | Ask for the commands, write the config file with them, and install the skills                      |
+| `uninstall`                                   | Remove repository setup and ask before deleting the config                                         |
+| `clean`                                       | List the leftovers of closed issues, ask once and delete them                                      |
+| `stop`                                        | Stop the going run after its current issues                                                        |
+| `stop --force`                                | Stop the run after the running tool calls, waiting up to 60 seconds; uncommitted edits can be lost |
+| `status`                                      | Show the versions, the going run and the waiting, pending, blocked and running issues              |
+| `status --watch`                              | Keep the status on screen, also between runs; Ctrl+C exits                                         |
+| `logs`                                        | Show the latest run log and follow it                                                              |
+| `workers`                                     | Show the workers of all your repositories and their runs; works outside a repository               |
+| `get [key]`                                   | Print the value of a config key, such as `labels.ready`, or the whole config                       |
+| `set <key> <value>`                           | Change one config key; or give `--null`, `--default`, `--append <value>` or `--remove <value>`     |
+| `context`                                     | Print the repository, host, remote, main worktree root and effective labels as JSON                |
+| `create-issue`                                | Create issues from a JSON plan on standard input, then start a run; for the skill                  |
+| `hand-over`                                   | List, read and answer hand-overs from JSON on standard input; for the skill                        |
+| `--watch on\|off`                             | With `start`: read the open issues again after each pass. On by default                            |
+| `--hunt on\|off`                              | With `start`: hunt the repository for bugs. Off by default. Needs watching                         |
+| `--cli pi\|claude\|codex`                     | With `start`: set the fallback CLI for new issues; explicit CLI prefixes in `models` still win     |
+| `--hunt-severity high\|medium\|low`           | With `start`: file only hunt findings at this level and above, whatever the config says            |
+| `--yes`                                       | With `clean`: delete without asking                                                                |
+| `--help`                                      | Show the option list                                                                               |
+| `--version`                                   | Show the next-issue version                                                                        |
 
 ## Links
 
