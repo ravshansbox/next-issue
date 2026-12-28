@@ -1,9 +1,12 @@
-import { refuseWhenStopped, runStopped } from '../shared/children.mts';
+import { createHash } from 'node:crypto';
+import { type AgentResult, passesWithTime } from './agents.mts';
+import { evenWhenStopped, refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { remoteRef } from '../shared/git.mts';
 import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
+import { withoutPlan } from './issue-format.mts';
 import {
   AgentChangedHead,
   commentOrLog,
@@ -62,6 +65,7 @@ export async function reviewRound(job: Run): Promise<Round> {
       return undefined;
     }
     const { head, verdicts, participants } = reviewed;
+    delete state.keptReviews;
     const { round, limit } = budgetUse(job, 'reviewRounds');
     const findings = verdicts.flatMap((verdict) => openFindings(verdict, round >= limit));
     recordVerdict(job, verdicts, findings);
@@ -159,21 +163,62 @@ async function runReviewers(
   const reviewers = models.length > 1 ? models.slice(0, -1) : models;
   const panel = reviewers.length > 1;
   type Answers = { verdicts: Verdict[]; agents: Participants['reviewers'] };
+  const inputs = createHash('sha256')
+    .update(
+      JSON.stringify([
+        before,
+        issue.title,
+        withoutPlan(issue.body),
+        comments,
+        config.models.reviewer ?? null,
+      ]),
+    )
+    .digest('hex');
+  const kept = state.keptReviews?.inputs === inputs ? state.keptReviews : { inputs, replies: {} };
+  state.keptReviews = kept;
   const ask = async (
-    calls: Array<{ prompt: string; model: string | undefined }>,
+    calls: Array<{ key: string; prompt: string; model: string | undefined }>,
     stepFields: typeof fields & { cycle?: number; judge?: true },
   ): Promise<Answers | undefined> => {
-    state.reviewing = before;
-    await writeState(context.repo, state);
-    const reviews = await undoingReview(job, before, () =>
-      log.step('review', stepFields, () => runAgents(job, 'reviewer', calls)),
-    );
-    const verdicts = reviews.flatMap((review) => parseVerdict(review.text) ?? []);
+    const missing = calls.filter((call) => kept.replies[call.key] === undefined);
+    const fresh = new Map<string, AgentResult>();
+    if (missing.length > 0) {
+      state.reviewing = before;
+      await writeState(context.repo, state);
+      const requests = missing.map(({ key, prompt, model }) => ({
+        prompt,
+        model,
+        finished: (reply: AgentResult) => {
+          fresh.set(key, reply);
+          if (parseVerdict(reply.text) !== undefined) {
+            const { text, model, thinking } = reply;
+            kept.replies[key] = { text, model, thinking };
+          }
+        },
+      }));
+      await undoingReview(job, before, () =>
+        log.step('review', stepFields, async () => {
+          try {
+            return await runAgents(job, 'reviewer', requests);
+          } catch (error) {
+            if ((await evenWhenStopped(() => ports.revision(worktree))) !== before) {
+              delete state.keptReviews;
+            }
+            throw error;
+          } finally {
+            await writeState(context.repo, state);
+          }
+        }),
+      );
+    }
+    const reviews = calls.map((call) => fresh.get(call.key) ?? kept.replies[call.key]!);
+    const verdicts = reviews.flatMap((review) => (review && parseVerdict(review.text)) ?? []);
     return verdicts.length === reviews.length ? { verdicts, agents: reviews } : undefined;
   };
   const cycle = (number: number, first?: Verdict[]): Promise<Answers | undefined> =>
     ask(
       reviewers.map((model, index) => ({
+        key: `${number}:${index + 1}`,
         model,
         prompt: panel
           ? paragraphs([prompt, panelBlock(index + 1, reviewers.length, first)])
@@ -196,6 +241,7 @@ async function runReviewers(
     const judged = await ask(
       [
         {
+          key: 'judge',
           model: models.at(-1),
           prompt: paragraphs([prompt, judgementBlock(verdicts)]),
         },
@@ -224,8 +270,8 @@ export async function undoingReview<T>(
   try {
     result = await review();
   } catch (error) {
-    if (!(error instanceof AgentChangedHead) && !runStopped()) {
-      await undoReview(job, before).catch((cleanup: unknown) => {
+    if (!(error instanceof AgentChangedHead) && (!runStopped() || passesWithTime(error))) {
+      await evenWhenStopped(() => undoReview(job, before)).catch((cleanup: unknown) => {
         job.log.event('review.discard.error', { error: message(cleanup) });
       });
     }

@@ -172,7 +172,9 @@ A list with one entry works as a single setting. With more entries, a review rou
 
 Only the findings of the judge count as open, under the severity rules of a single reviewer. When none is open, the change is approved.
 
-When a reviewer or the judge fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and no partial result counts. The harness waits for the other reviewers to end before it cleans up.
+When a reviewer or the judge fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and nothing is approved. The harness waits for the other reviewers to end before it cleans up.
+
+Finished reviews are kept in the state of the issue, also across a restart of the worker. The next try of the same review round, such as one after a quota limit, calls only the reviewers and the judge that have not given a verdict. The reviewers all run again when the head commit of the issue branch, the issue title or body (apart from the `## Plan` heading, its tasks and blank lines), the comments given to the reviewer or the `models.reviewer` setting has changed. Kept reviews are not reused in a later review round, and are dropped when an agent changes HEAD.
 
 The review comment on GitHub heads each reviewer with its model and thinking level, such as `Reviewer · gpt-5 · high` for one reviewer, and `Reviewer 1 · gpt-5 · high` and so on, in list order, for several. When the judge runs, the comment names the reviewers, then shows only the verdict and findings of the judge under a heading such as `Judge · opus · high`. The agents do not see these models and levels in one another's reviews.
 

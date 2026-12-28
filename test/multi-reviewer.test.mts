@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { expect, type TestContext, test, vi } from 'vitest';
 import { clones, git } from './clones.mts';
@@ -9,12 +9,14 @@ import {
   changes,
   type Harness,
   harness,
+  ISSUE,
   minor,
   type Plan,
   result,
   roles,
 } from './harness.mts';
 import { useGit, writeFiles } from './real-git.mts';
+import { AccountError } from '../src/worker/agents.mts';
 import { REAL_CLOCK } from '../src/worker/poll.mts';
 import type { Verdict } from '../src/worker/verdict.mts';
 
@@ -548,4 +550,231 @@ test('a user who sets a list of one reviewer model sees one reviewer run with th
   expect(report.outcome, report.reason).toBe('done');
   expect(reviews.map((review) => review.model)).toStrictEqual([ALPHA, ALPHA]);
   expect(reviews[0]!.prompt).not.toMatch(/cycle \d of 2/i);
+});
+
+const CHARLIE = 'acme/charlie-model';
+
+function usageLimit(): AccountError {
+  return new AccountError('reviewer', 'rate_limit', 'The usage limit has been reached');
+}
+
+function modelsOf(reviews: Review[]): string[] {
+  return reviews.map((review) => review.model).sort();
+}
+
+async function limitedOnce(target: Harness): Promise<void> {
+  await expect(target.run()).rejects.toThrow('rate_limit');
+  expect(target.landed).toStrictEqual([]);
+  expect(roles(target)).not.toContain('fixer');
+}
+
+function restarted(first: Harness, plan: Plan = {}): Plan {
+  return { root: first.context.repo.root, head: Number(first.head()), ...plan };
+}
+
+test('a user whose second reviewer hits a usage limit sees the next try call only that reviewer and land the change with the kept review of the first', async (t) => {
+  const { target, reviews, judged } = await panel(t, [APPROVE], [usageLimit(), APPROVE]);
+  await limitedOnce(target);
+  reviews.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([BRAVO]);
+  expect(judged).toStrictEqual([]);
+});
+
+test('a user whose second reviewer stays limited sees each further try call only that reviewer and nothing approved or landed', async (t) => {
+  const { target, reviews } = await panel(t, [APPROVE], [usageLimit(), usageLimit()]);
+  await limitedOnce(target);
+  reviews.length = 0;
+
+  await limitedOnce(target);
+
+  expect(modelsOf(reviews)).toStrictEqual([BRAVO]);
+  expect((await target.state())!.approvedHead).toBe(undefined);
+});
+
+test('a user whose reviewer hits a usage limit in the cross-review sees the next try call only that reviewer, with every first verdict, and give the judge the kept cross-review', async (t) => {
+  const { target, reviews, judged } = await panel(
+    t,
+    [changes('Alpha first.'), usageLimit(), changes('Alpha final.')],
+    [changes('Bravo first.'), changes('Bravo final.')],
+    {},
+    [APPROVE],
+  );
+  await limitedOnce(target);
+  reviews.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA]);
+  expect(reviews[0]!.prompt).toMatch(/cycle 2 of 2/i);
+  expect(reviews[0]!.prompt).toContain('Alpha first.');
+  expect(reviews[0]!.prompt).toContain('Bravo first.');
+  expect(judged).toHaveLength(1);
+  expect(judged[0]).toContain('Alpha final.');
+  expect(judged[0]).toContain('Bravo final.');
+});
+
+test('a user whose judge hits a usage limit sees the next try call only the judge, with the kept verdicts of the reviewers', async (t) => {
+  const { target, reviews, judged } = await panel(
+    t,
+    [changes('Alpha first.'), changes('Alpha final.')],
+    [changes('Bravo first.'), changes('Bravo final.')],
+    {},
+    [usageLimit(), APPROVE],
+  );
+  await limitedOnce(target);
+  reviews.length = 0;
+  judged.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(reviews).toStrictEqual([]);
+  expect(judged).toHaveLength(1);
+  expect(judged[0]).toContain('Alpha final.');
+  expect(judged[0]).toContain('Bravo final.');
+});
+
+test('a user who restarts the worker after a usage limit sees only the limited reviewer run again and the change landed', async (t) => {
+  const first = await panel(t, [APPROVE], [usageLimit()]);
+  await limitedOnce(first.target);
+  const { target, reviews } = await panel(t, [APPROVE], [APPROVE], restarted(first.target));
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([BRAVO]);
+});
+
+const CHANGED_INPUTS: Array<[string, Plan, string[]?]> = [
+  ['the issue title', { issue: { ...ISSUE, title: 'Add two flags' } }],
+  ['the issue body', { issue: { ...ISSUE, body: 'Please add them.' } }],
+  ['the comments', { thread: [{ author: 'maintainer', body: 'Name it --loud.' }] }],
+  ['the models.reviewer setting', {}, [ALPHA, CHARLIE, JUDGE]],
+];
+
+for (const [input, plan, list] of CHANGED_INPUTS) {
+  test(`a user who changes ${input} after a usage limit sees every reviewer run again`, async (t) => {
+    const first = await panel(t, [APPROVE], [usageLimit()]);
+    await limitedOnce(first.target);
+    const { target, reviews } = await panel(
+      t,
+      [APPROVE],
+      [APPROVE],
+      restarted(first.target, plan),
+      [],
+      list,
+    );
+
+    const report = await target.run();
+
+    expect(report.outcome, report.reason).toBe('done');
+    expect(modelsOf(reviews)).toStrictEqual((list ?? [ALPHA, BRAVO, JUDGE]).slice(0, -1).sort());
+  });
+}
+
+test('a user whose issue branch gets a new head commit after a usage limit sees every reviewer run again', async (t) => {
+  const first = await panel(t, [APPROVE], [usageLimit()]);
+  await limitedOnce(first.target);
+  const { target, reviews } = await panel(
+    t,
+    [APPROVE],
+    [APPROVE],
+    restarted(first.target, { head: Number(first.target.head()) + 1 }),
+  );
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA, BRAVO]);
+});
+
+test('a user whose fixer disputes the findings after a resumed review sees every reviewer run again in the next round', async (t) => {
+  const finding = changes('Alpha finding.');
+  const { target, reviews } = await panel(
+    t,
+    [finding, finding, APPROVE],
+    [usageLimit(), APPROVE, APPROVE, APPROVE],
+    { fixerText: ['unrelated: the flag follows the convention'] },
+    [changes('Upheld finding.')],
+  );
+  await limitedOnce(target);
+  reviews.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA, ALPHA, BRAVO, BRAVO, BRAVO]);
+});
+
+test('a user whose implementer publishes a plan before a usage limit sees the next try call only the limited reviewer', async (t) => {
+  const { target, reviews } = await panel(t, [APPROVE], [usageLimit(), APPROVE]);
+  let body = ISSUE.body;
+  target.context.ports.issueEditors = async () => ({
+    title: ISSUE.title,
+    body,
+    editors: { body: 'maintainer', title: 'maintainer' },
+  });
+  target.context.ports.editIssueBody = async (_repo, _number, edited) => {
+    body = edited;
+  };
+  const scripted = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      const path = /[^\s`'"]*\/\.next-issue\/plan-7\.md/.exec(request.prompt)![0];
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, '- [x] Add the flag\n');
+    }
+    return scripted(recorder, request);
+  };
+  await limitedOnce(target);
+  expect(body).toContain('## Plan\n\n- [x] Add the flag');
+  reviews.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([BRAVO]);
+});
+
+test('a user whose first reviewer changes HEAD while the second hits a usage limit sees the next try run both reviewers again', async (t) => {
+  const { target, reviews } = await panel(t, [APPROVE, APPROVE], [usageLimit(), APPROVE]);
+  const scripted = target.context.ports.runAgent;
+  let committed = false;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.model === ALPHA && !committed) {
+      committed = true;
+      await target.context.ports.commitAll(request.cwd, 'reviewer commit');
+    }
+    return scripted(recorder, request);
+  };
+  await limitedOnce(target);
+  reviews.length = 0;
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA, BRAVO]);
+});
+
+test('a user whose review used a kept verdict sees the review comment name the model and thinking level of both reviewers', async (t) => {
+  const { target } = await panel(t, [APPROVE], [usageLimit(), APPROVE]);
+  const scripted = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    const reply = await scripted(recorder, request);
+    return request.name === 'reviewer'
+      ? { ...reply, model: String(request.model), thinking: 'high' }
+      : reply;
+  };
+  await limitedOnce(target);
+
+  await target.run();
+
+  const comment = target.comments.find((body) => body.includes('Reviewer 1'))!;
+  expect(comment).toContain('Reviewer 1 · `acme/alpha-model` · `high`');
+  expect(comment).toContain('Reviewer 2 · `acme/bravo-model` · `high`');
 });

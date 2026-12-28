@@ -123,7 +123,7 @@ export function withoutDiscarded(published: string, saved: string): string {
   return unticked(published, (listed) => discarded.has(listed));
 }
 
-function planSection(body: string): { start: number; tasks: Line[] } | undefined {
+function planSection(body: string): { heading: Line; tasks: Line[] } | undefined {
   const lines = unfenced(body);
   const position = lines.findIndex((line) => PLAN.test(line.text));
   if (position === -1) {
@@ -133,7 +133,7 @@ function planSection(body: string): { start: number; tasks: Line[] } | undefined
   const next = after.findIndex((line) => HEADING.test(line.text));
   const heading = lines[position]!;
   return {
-    start: heading.index + heading.length,
+    heading,
     tasks: after.slice(0, next === -1 ? after.length : next).filter((line) => TASK.test(line.text)),
   };
 }
@@ -154,8 +154,9 @@ export function withPlan(body: string, tasks: string): string {
   }
   const [first, ...others] = section.tasks;
   if (first === undefined) {
-    const rest = body.slice(section.start).replace(/^(?:\r?\n)+/, '');
-    return `${body.slice(0, section.start)}\n\n${tasks}${rest === '' ? '' : `\n\n${rest}`}`;
+    const start = section.heading.index + section.heading.length;
+    const rest = body.slice(start).replace(/^(?:\r?\n)+/, '');
+    return `${body.slice(0, start)}\n\n${tasks}${rest === '' ? '' : `\n\n${rest}`}`;
   }
   let edited = `${body.slice(0, first.index)}${tasks}`;
   let end = first.index + first.length;
@@ -164,4 +165,21 @@ export function withPlan(body: string, tasks: string): string {
     end = line.index + line.length;
   }
   return `${edited}${body.slice(end)}`;
+}
+
+export function withoutPlan(body: string): string {
+  const section = planSection(body);
+  const planned = new Set(
+    section === undefined ? [] : [section.heading, ...section.tasks].map((line) => line.index),
+  );
+  let index = 0;
+  return body
+    .split('\n')
+    .filter((line) => {
+      const start = index;
+      index += line.length + 1;
+      return line.trim() !== '' && !planned.has(start);
+    })
+    .map((line) => line.trimEnd())
+    .join('\n');
 }

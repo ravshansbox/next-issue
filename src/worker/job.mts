@@ -201,7 +201,11 @@ export function claimedByDefault(context: Context, cli: Cli): boolean {
 export async function runAgents(
   job: Run,
   role: Role,
-  calls: Array<{ prompt: string; model: string | undefined }>,
+  calls: Array<{
+    prompt: string;
+    model: string | undefined;
+    finished?: (result: AgentResult) => void;
+  }>,
 ): Promise<AgentResult[]> {
   const { context } = job;
   const { config, ports } = context;
@@ -242,8 +246,14 @@ export async function runAgents(
       }
       return settled;
     };
-    const attempt = (request: (typeof requests)[number]): Promise<AgentResult> =>
-      ports.runAgent(job.log, request);
+    const attempt = async (
+      request: (typeof requests)[number],
+      index: number,
+    ): Promise<AgentResult> => {
+      const result = await ports.runAgent(job.log, request);
+      calls[index]!.finished?.(result);
+      return result;
+    };
     let outcomes = await settle(requests.map(attempt));
     const failures = failuresOf(outcomes);
     if (failures.length > 0 && !runStopped() && failures.every(failsBriefly)) {
@@ -258,7 +268,7 @@ export async function runAgents(
         outcomes.map((outcome, index) =>
           outcome.status === 'fulfilled'
             ? Promise.resolve(outcome.value)
-            : attempt(requests[index]!),
+            : attempt(requests[index]!, index),
         ),
       );
     }

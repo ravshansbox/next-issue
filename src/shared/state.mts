@@ -20,6 +20,11 @@ export type PendingHandOver = {
 
 export type BranchRewrite = { from: string; to: string };
 
+type KeptReviews = {
+  inputs: string;
+  replies: Record<string, Participant & { text: string }>;
+};
+
 export type IssueState = {
   issue: number;
   phase: Phase;
@@ -48,6 +53,7 @@ export type IssueState = {
   reverted?: string;
   squashing?: string;
   reviewing?: string;
+  keptReviews?: KeptReviews;
   branchHead?: string;
   branchRewrite?: BranchRewrite;
   setupBase?: string;
@@ -278,6 +284,18 @@ function isReviewRound(value: unknown): value is ReviewRound {
   );
 }
 
+function isKeptReviews(value: unknown): value is KeptReviews {
+  return (
+    isRecord(value) &&
+    typeof value.inputs === 'string' &&
+    isRecord(value.replies) &&
+    Object.values(value.replies).every(
+      (reply) =>
+        readParticipant(reply) !== undefined && isRecord(reply) && typeof reply.text === 'string',
+    )
+  );
+}
+
 function isBranchRewrite(value: unknown): value is BranchRewrite {
   return isRecord(value) && typeof value.from === 'string' && typeof value.to === 'string';
 }
@@ -322,6 +340,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.reverted, 'string') &&
     isOptional(value.squashing, 'string') &&
     isOptional(value.reviewing, 'string') &&
+    (value.keptReviews === undefined || isKeptReviews(value.keptReviews)) &&
     isOptional(value.branchHead, 'string') &&
     (value.branchRewrite === undefined || isBranchRewrite(value.branchRewrite)) &&
     isOptional(value.setupBase, 'string') &&
