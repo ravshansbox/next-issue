@@ -26,6 +26,7 @@ export type Progress = {
   watching?: boolean;
   cli?: Cli;
   nextCli?: Cli;
+  model?: string;
   huntSeverity?: HuntSeverity;
   waiting?: number[];
   pending?: Queue;
@@ -120,6 +121,7 @@ function isProgress(value: unknown): boolean {
     isOptional(value['watching'], 'boolean') &&
     isOptional(value['cli'], 'string') &&
     isOptional(value['nextCli'], 'string') &&
+    isOptional(value['model'], 'string') &&
     isOptional(value['huntSeverity'], 'string') &&
     (value['waiting'] === undefined ||
       (Array.isArray(value['waiting']) &&

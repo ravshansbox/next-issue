@@ -256,6 +256,7 @@ export function runLines(progress: Progress): string[] {
   const lines = [
     ...(progress.cli === undefined ? [] : [`cli: ${progress.cli}`]),
     ...(progress.nextCli === undefined ? [] : [`next cli: ${progress.nextCli}`]),
+    ...modelLine(progress),
     `state: ${state}`,
     `watching: ${onOffText(progress.watching)}`,
     `hunting: ${progress.hunt === true ? `${hunting} (hunting now)` : hunting}`,
@@ -275,6 +276,14 @@ export function runLines(progress: Progress): string[] {
     lines.push('issues:', ...progress.issues.map((issue) => `  ${issueLine(issue)}`));
   }
   return lines;
+}
+
+function modelLine({ cli, model }: Progress): string[] {
+  if (model === undefined) {
+    return [];
+  }
+  const prefix = `${cli}:`;
+  return [`model: ${model.startsWith(prefix) ? model.slice(prefix.length) : model}`];
 }
 
 function queueLine(name: string, queue: Queue | undefined): string[] {

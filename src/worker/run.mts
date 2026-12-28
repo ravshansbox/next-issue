@@ -213,6 +213,7 @@ async function startRun(
   recorder.event('run.start', {
     version: await packageVersion(),
     cli: claimCli(),
+    model: config.models.default,
     huntSeverity: huntSeverity(),
     repo: slug(repo),
     base,

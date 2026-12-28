@@ -22,10 +22,14 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     return {
       ...progress,
       cli: CLIS.find((cli) => cli === record['cli']),
+      model: modelOf(record),
       huntSeverity:
         HUNT_SEVERITIES.find((severity) => severity === record['huntSeverity']) ??
         progress.huntSeverity,
     };
+  }
+  if (kind === 'config.reload') {
+    return { ...progress, model: modelOf(record) };
   }
   if (kind === 'issues.fail') {
     return { ...progress, error: String(record['error']) };
@@ -98,6 +102,10 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     ...progress,
     issues: progress.issues.map((running) => (running.issue === issue ? entry : running)),
   };
+}
+
+function modelOf(record: Fields): string | undefined {
+  return typeof record['model'] === 'string' ? record['model'] : undefined;
 }
 
 function without(queue: Queue, numbers: ReadonlySet<number>): Queue {

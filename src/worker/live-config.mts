@@ -29,8 +29,16 @@ export function liveConfig(
         const previous = latest;
         latest = { ...(await load()), remote: initial.remote };
         invalid = undefined;
-        if (latest.cli !== previous.cli || latest.huntSeverity !== previous.huntSeverity) {
-          recorder.event('config.reload', { cli: latest.cli, huntSeverity: latest.huntSeverity });
+        if (
+          latest.cli !== previous.cli ||
+          latest.huntSeverity !== previous.huntSeverity ||
+          latest.models.default !== previous.models.default
+        ) {
+          recorder.event('config.reload', {
+            cli: latest.cli,
+            model: latest.models.default,
+            huntSeverity: latest.huntSeverity,
+          });
         }
       } catch (error) {
         if (message(error) !== invalid) {
