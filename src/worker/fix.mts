@@ -16,6 +16,7 @@ import {
   runRole,
   withoutIssueSuffix,
 } from './job.mts';
+import type { AgentResult } from './agents.mts';
 import { type FixKind, fixPrompt, formatPrompt, hookPrompt } from './prompts.mts';
 import { pushBranch } from './branch-push.mts';
 import { writeState } from '../shared/state.mts';
@@ -23,6 +24,7 @@ import {
   agentHeading,
   keepTail,
   paragraphs,
+  type Participant,
   truncate,
   withoutClosingReferences,
 } from '../shared/text.mts';
@@ -34,13 +36,13 @@ export type Unfixed = {
   unrelated?: string;
   resolved?: string;
   stray?: boolean;
-};
+} & Participant;
 
 export type Fix = { committed: true } | Unfixed;
 
 type CommitRole = 'implementer' | 'fixer' | 'qa';
 
-export type ChangeNote = { agent: string; outcome: string; reply: string };
+export type ChangeNote = { agent: string; outcome: string; reply: string } & Participant;
 
 type CommitOptions = {
   commit?: (worktree: string, message: string, format: Format) => Promise<boolean>;
@@ -60,8 +62,14 @@ const FIX_OUTCOMES: Record<FixKind, string> = {
   revert: 'resolved revert conflict',
 };
 
-export function fixNote(kind: FixKind, reply: string): ChangeNote {
-  return { agent: 'Fixer', outcome: FIX_OUTCOMES[kind], reply };
+export function fixNote(kind: FixKind, result: AgentResult): ChangeNote {
+  return {
+    agent: 'Fixer',
+    outcome: FIX_OUTCOMES[kind],
+    reply: result.text,
+    model: result.model,
+    thinking: result.thinking,
+  };
 }
 
 export function escalateCheckFix(
@@ -94,17 +102,18 @@ export async function fixRound(
   const { context, issue, log, worktree } = job;
   const { ports } = context;
   const before = await ports.revision(worktree);
-  const text = await runFixer(job, reason, detail, earlier, kind);
+  const result = await runFixer(job, reason, detail, earlier, kind);
+  const text = result.text;
   if (kind === 'review') {
     job.state.fixerReply = text;
   }
   const unrelated = parseUnrelated(text);
   if (unrelated !== undefined) {
-    return disputedFix(job, before, reason, { unrelated }, kind);
+    return disputedFix(job, before, reason, { unrelated }, kind, result);
   }
   const resolved = kind === 'review' ? parseResolved(text) : undefined;
   if (resolved !== undefined) {
-    return disputedFix(job, before, reason, { resolved }, kind);
+    return disputedFix(job, before, reason, { resolved }, kind, result);
   }
   const subject = parseCommitSubject(text, `fix: address feedback on issue #${issue.number}`);
   const title = job.state.title;
@@ -112,7 +121,7 @@ export async function fixRound(
     job.state.changeTitle ??= title;
   }
   const committed = await commitWork(job, before, subject, 'fixer', {
-    note: fixNote(kind, text),
+    note: fixNote(kind, result),
   });
   if (kind === 'review' || kind === 'local' || kind === 'tests') {
     job.state.title = title;
@@ -130,12 +139,11 @@ export async function runFixer(
   detail: string,
   earlier: string[],
   kind: FixKind,
-): Promise<string> {
+): Promise<AgentResult> {
   const { issue, log } = job;
-  const result = await log.step('fix', { reason, cause: kind, ...fixBudget(job, kind) }, () =>
+  return log.step('fix', { reason, cause: kind, ...fixBudget(job, kind) }, () =>
     runRole(job, 'fixer', fixPrompt(issue, job.comments, reason, detail, earlier, kind, job.reply)),
   );
-  return result.text;
 }
 
 function fixBudget(job: Run, kind: FixKind): BudgetUse {
@@ -148,6 +156,7 @@ async function disputedFix(
   reason: string,
   note: NoChange,
   kind: FixKind,
+  participant: Participant,
 ): Promise<Fix> {
   const { context, issue, log, worktree, branch } = job;
   const { ports } = context;
@@ -158,13 +167,13 @@ async function disputedFix(
   );
   const disputed = await ports.revision(worktree);
   if (disputed === before) {
-    return disputedNote(job, reason, note, { stray: false });
+    return disputedNote(job, reason, note, { stray: false }, participant);
   }
   const aside = `${branch}-dispute-${disputed.slice(0, 7)}`;
   await ports.setAside(worktree, before, aside, branch);
   job.aside = aside;
   log.event('fix.aside', { branch: aside, saved });
-  return disputedNote(job, reason, note, { stray: true, aside });
+  return disputedNote(job, reason, note, { stray: true, aside }, participant);
 }
 
 function disputedNote(
@@ -172,10 +181,11 @@ function disputedNote(
   reason: string,
   note: NoChange,
   left: { stray: boolean; aside?: string },
+  participant: Participant,
 ): Fix {
   const event = 'unrelated' in note ? 'fix.unrelated' : 'fix.resolved';
   job.log.event(event, { reason, note: Object.values(note)[0], ...left });
-  return { committed: false, ...note, ...left };
+  return { committed: false, ...note, ...left, ...participant };
 }
 
 export async function commitWork(
@@ -207,7 +217,13 @@ export async function commitWork(
     } catch (error) {
       const fix = await hookFix(job, error, subject, role);
       subject = fix.subject;
-      notes.push({ agent: 'Fixer', outcome: fix.outcome, reply: fix.reply });
+      notes.push({
+        agent: 'Fixer',
+        outcome: fix.outcome,
+        reply: fix.reply,
+        model: fix.model,
+        thinking: fix.thinking,
+      });
       changed ||= fix.changed;
       continue;
     }
@@ -257,7 +273,7 @@ async function formatWork(job: Run): Promise<void> {
 async function commentChange(job: Run, note: ChangeNote): Promise<void> {
   const { context, worktree } = job;
   const { repo, ports } = context;
-  const heading = agentHeading(note.agent, note.outcome);
+  const heading = agentHeading(note.agent, note.outcome, note);
   await commentOrLog(job, heading, async () => {
     const summary = parseSummary(note.reply);
     return paragraphs([
@@ -273,7 +289,14 @@ async function hookFix(
   error: unknown,
   subject: string,
   role: CommitRole,
-): Promise<{ subject: string; reply: string; outcome: string; changed: boolean }> {
+): Promise<
+  {
+    subject: string;
+    reply: string;
+    outcome: string;
+    changed: boolean;
+  } & Participant
+> {
   const { context, issue, log, state, comments } = job;
   const { repo, config } = context;
   const used = state.commitFixes ?? 0;
@@ -303,5 +326,7 @@ async function hookFix(
     reply: fix.text,
     outcome: error instanceof FormatError ? 'fixed format' : 'fixed commit hook',
     changed: (await context.ports.worktreeTree(job.worktree)) !== before,
+    model: fix.model,
+    thinking: fix.thinking,
   };
 }

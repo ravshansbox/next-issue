@@ -56,7 +56,13 @@ export async function implement(job: Run): Promise<Round> {
     return askQuestions(job, undoAgent, questions);
   }
   const subject = parseCommitSubject(result.text, fallbackTitle(issue));
-  const note = { agent: 'Implementer', outcome: 'committed', reply: result.text };
+  const note = {
+    agent: 'Implementer',
+    outcome: 'committed',
+    reply: result.text,
+    model: result.model,
+    thinking: result.thinking,
+  };
   if (!(await commitWork(job, before, subject, 'implementer', { note }))) {
     const escalated = await useEarlierCommit(job);
     if (escalated !== undefined) {

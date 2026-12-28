@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseCandidates, parseIssues } from './agent-reply.mts';
 import { parseLastBlock } from './verdict.mts';
-import { passesWithTime } from './agents.mts';
-import { refuseWhenStopped } from '../shared/children.mts';
+import { passesWithTime, selectedParticipant } from './agents.mts';
+import { refuseWhenStopped, runStopped } from '../shared/children.mts';
 import { type Cli, HUNT_SEVERITIES, type HuntSeverity } from '../shared/config.mts';
 import { minutesToMs } from '../shared/durations.mts';
 import { message } from '../shared/errors.mts';
@@ -16,7 +16,7 @@ import { type Context, withNotes } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import { debatePrompt, huntPrompt, judgePrompt, searchPrompt } from './prompts.mts';
-import { keepTail } from '../shared/text.mts';
+import { keepTail, type Participant, participantLabel } from '../shared/text.mts';
 import { baseChangesPrompt } from './base-refresh.mts';
 import { hasAnswer, huntIssueBatches, savedSkipReason, waitingIssues } from './skip.mts';
 import type { Issue } from '../shared/github.mts';
@@ -228,12 +228,21 @@ export async function hunt(
     await ensureHuntSetUp(context, memory, ready);
     await ensureHuntLabels(context);
     const instructions = await instructionsRead;
+    const hunter = selectedParticipant(cli, models[0]);
     const prompt = await briefed(
       context,
       memory,
       cwd,
       commit,
-      huntPrompt(instructions, config.labels.ready, config.labels.hunt, count, repo, severity),
+      huntPrompt(
+        instructions,
+        config.labels.ready,
+        config.labels.hunt,
+        count,
+        repo,
+        severity,
+        hunter,
+      ),
     );
     const result = await ports.runAgent(recorder, {
       name: 'hunter',
@@ -243,12 +252,37 @@ export async function hunt(
       model: models[0],
       timeoutMs: minutesToMs(config.agentTimeoutMinutes),
     });
+    const participant = {
+      model: result.model ?? hunter.model,
+      thinking: result.thinking ?? hunter.thinking,
+    };
     if (commit !== undefined) {
       await markSeen(context, memory, commit);
     }
     context.availableAgentCalls += 1;
     const filed = recordFiled(context, result.text);
     memory.emptyAt = filed ? undefined : inputs;
+    for (const url of parseIssues(result.text).filter((url) => isIssueOf(repo, url))) {
+      const number = /\/(\d+)\/?$/.exec(url)?.[1];
+      if (number === undefined) {
+        continue;
+      }
+      try {
+        const issue = await ports.viewIssue(repo, Number(number));
+        const body = withHunterAttribution(issue.body, participant);
+        if (body !== issue.body) {
+          await ports.editIssueBody(repo, Number(number), body);
+        }
+      } catch (error) {
+        if (runStopped()) {
+          throw error;
+        }
+        recorder.event('hunt.attribution-failed', {
+          issue: Number(number),
+          error: message(error),
+        });
+      }
+    }
     return filed;
   });
 }
@@ -267,6 +301,9 @@ type PanelHunt = {
 };
 
 type Hunting = { hunter: number; model: string };
+
+type AgentAnswer = { text: string; model?: string; thinking?: string };
+type HunterAnswer = { hunter: number } & AgentAnswer;
 
 function limited(memory: HuntMemory, model: string): boolean {
   return (memory.limits.get(model)?.until ?? 0) > Date.now();
@@ -331,7 +368,7 @@ async function askAgent(
   model: string,
   cwd: string,
   prompt: string,
-): Promise<string | undefined> {
+): Promise<AgentAnswer | undefined> {
   const { context, memory, cli } = panel;
   const { config, recorder, ports } = context;
   try {
@@ -345,7 +382,7 @@ async function askAgent(
     });
     memory.limits.delete(model);
     context.availableAgentCalls += 1;
-    return result.text;
+    return { text: result.text, model: result.model, thinking: result.thinking };
   } catch (error) {
     if (!passesWithTime(error)) {
       throw error;
@@ -364,20 +401,17 @@ async function askAgent(
 async function askHunters(
   panel: PanelHunt,
   calls: Array<Hunting & { cwd: string; prompt: string }>,
-): Promise<HunterReply[]> {
+): Promise<HunterAnswer[]> {
   const outcomes = await Promise.allSettled(
-    calls.map(async ({ hunter, model, cwd, prompt }) => ({
-      hunter,
-      text: await askAgent(panel, 'hunter', model, cwd, prompt),
-    })),
+    calls.map(async ({ hunter, model, cwd, prompt }) => {
+      const answer = await askAgent(panel, 'hunter', model, cwd, prompt);
+      return answer === undefined ? undefined : { hunter, ...answer };
+    }),
   );
   throwFirstFailure(outcomes);
-  return outcomes.flatMap((outcome) => {
-    if (outcome.status !== 'fulfilled' || outcome.value.text === undefined) {
-      return [];
-    }
-    return [{ hunter: outcome.value.hunter, text: outcome.value.text }];
-  });
+  return outcomes.flatMap((outcome) =>
+    outcome.status === 'fulfilled' && outcome.value !== undefined ? [outcome.value] : [],
+  );
 }
 
 async function searchAndDebate(
@@ -410,10 +444,16 @@ async function searchAndDebate(
       prompt: await briefed(context, memory, worktree.path, first.commit, prompt),
     })),
   );
-  const findings = await askHunters(panel, searches);
-  if (findings.length === 0) {
+  const answers = await askHunters(panel, searches);
+  if (answers.length === 0) {
     return undefined;
   }
+  const findings: HunterReply[] = answers.map(({ hunter, text, model, thinking }) => ({
+    hunter,
+    text,
+    model,
+    thinking,
+  }));
   await markSeen(context, memory, first.commit);
   const empty = findings.filter(({ text }) => parseCandidates(text).length === 0);
   for (const { hunter } of empty) {
@@ -426,7 +466,7 @@ async function searchAndDebate(
   const participating = searches.filter(({ hunter }) =>
     findings.some((finding) => finding.hunter === hunter),
   );
-  const debate =
+  const debated =
     participating.length < 2
       ? []
       : await askHunters(
@@ -436,9 +476,45 @@ async function searchAndDebate(
             prompt: debatePrompt(call.hunter, findings),
           })),
         );
+  const debate: HunterReply[] = debated.map(({ hunter, text }) => ({ hunter, text }));
   const judgement = { inputs, findings, arguments: debate };
   await writeHuntJudgement(context.repo, judgement);
   return judgement;
+}
+
+function huntAttribution(judgement: HuntJudgement): string {
+  const seen = new Set<number>();
+  const lines: string[] = [];
+  for (const finding of [...judgement.findings].sort((left, right) => left.hunter - right.hunter)) {
+    if (seen.has(finding.hunter)) {
+      continue;
+    }
+    seen.add(finding.hunter);
+    lines.push(`Hunter ${finding.hunter} · ${participantLabel(finding)}`);
+  }
+  if (judgement.judge !== undefined) {
+    lines.push(`Judge · ${participantLabel(judgement.judge)}`);
+  }
+  return lines.join('\n');
+}
+
+function withHunterAttribution(body: string, participant: Participant): string {
+  const line = `Hunter · ${participantLabel(participant)}`;
+  const existing = /^Hunter · .*$/m;
+  if (existing.test(body)) {
+    return body.replace(existing, line);
+  }
+  const kept = body.trimEnd();
+  return kept === '' ? line : `${kept}\n\n${line}`;
+}
+
+function withHuntAttribution(body: string, judgement: HuntJudgement): string {
+  const block = huntAttribution(judgement);
+  if (block === '') {
+    return body;
+  }
+  const kept = body.trimEnd();
+  return kept === '' ? block : `${kept}\n\n${block}`;
 }
 
 async function holdJudgement(panel: PanelHunt, judgement: HuntJudgement): Promise<void> {
@@ -455,12 +531,12 @@ async function judgeFindings(panel: PanelHunt, judgement: HuntJudgement): Promis
     detach: true,
   });
   const prompt = judgePrompt(instructions, count, repo, severity, judgement);
-  const text = await askAgent(panel, 'judge', judge, first.path, prompt);
-  if (text === undefined) {
+  const answer = await askAgent(panel, 'judge', judge, first.path, prompt);
+  if (answer === undefined) {
     await holdJudgement(panel, judgement);
     return false;
   }
-  const reply = parseApprovedIssues(text);
+  const reply = parseApprovedIssues(answer.text);
   if (reply === undefined) {
     throw new Error('the judge reply holds no list of approved issues');
   }
@@ -476,9 +552,18 @@ async function judgeFindings(panel: PanelHunt, judgement: HuntJudgement): Promis
     recorder.event('hunt.issue', { url: 'none' });
     return false;
   }
-  const decided = { ...judgement, limit: undefined, approved };
+  const judged = {
+    ...judgement,
+    limit: undefined,
+    judge: { model: answer.model, thinking: answer.thinking },
+  };
+  const attributed = approved.map((issue) => ({
+    ...issue,
+    body: withHuntAttribution(issue.body, judged),
+  }));
+  const decided = { ...judged, approved: attributed };
   await writeHuntJudgement(repo, decided);
-  return fileApproved(panel, decided, approved);
+  return fileApproved(panel, decided, attributed);
 }
 
 async function fileApproved(

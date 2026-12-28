@@ -4,7 +4,14 @@ import type { Repo } from '../shared/git.mts';
 import type { Issue } from '../shared/github.mts';
 import { ISSUE_SECTIONS, numbered } from './issue-format.mts';
 import type { HunterReply, ReviewRound } from '../shared/state.mts';
-import { fenceFor, joinFilled, keepLastLines, paragraphs } from '../shared/text.mts';
+import {
+  fenceFor,
+  joinFilled,
+  keepLastLines,
+  paragraphs,
+  type Participant,
+  participantLabel,
+} from '../shared/text.mts';
 import { parseNoTests } from './agent-reply.mts';
 import { hasLabel, NO_FAILING_TEST_LABEL } from '../shared/labels.mts';
 import type { Verdict } from './verdict.mts';
@@ -618,6 +625,7 @@ export function huntPrompt(
   count: number,
   repo: Repo,
   severity: HuntSeverity,
+  hunter: Participant = {},
 ): string {
   const issues = count === 1 ? '1 issue' : `${count} issues`;
   const repository = repoArg(repo);
@@ -644,6 +652,7 @@ export function huntPrompt(
       'Before you file a bug, write a test that reproduces it, run that test and see it fail. File nothing that you cannot reproduce with a failing test.',
       OTHER_ISSUES_RULE,
       duplicateRule(repository),
+      `In the issue body, include this line for the hunter: Hunter · ${participantLabel(hunter)}.`,
       `File each issue with \`gh issue create --repo ${repository}${label} --title "<conventional commit subject>" --body-file -\`.`,
       `After each \`gh issue create\`, run \`${setTodo.join(' ')}\`, with \`<n>\` the number of the new issue, to set its status to Todo. A failed status call does not stop you: the issue is filed, so go on and name it on its \`issue:\` line.`,
       ...ISSUE_BODY_RULES,

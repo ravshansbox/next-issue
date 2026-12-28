@@ -10,7 +10,7 @@ test('a fixer that settles every finding with no code change keeps the round goi
   expect(report.outcome).toBe('done');
   expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer', 'reviewer']);
   expect(target.comments[2]!).toMatch(
-    /### next-issue · Fixer: settled with no change\n\nthe new test failed with the fix reverted/,
+    /### next-issue · Fixer: settled with no change · `default` · `default`\n\nthe new test failed with the fix reverted/,
   );
 });
 

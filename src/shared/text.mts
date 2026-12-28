@@ -40,8 +40,34 @@ const COMMENT_LIMIT = 65536;
 
 export const AGENT_PREFIX = '### next-issue ·';
 
-export function agentHeading(agent: string, outcome: string): string {
-  return `${AGENT_PREFIX} ${agent}: ${outcome}`;
+export type Participant = { model?: string; thinking?: string };
+
+function publicModelName(model: string | undefined): string {
+  const raw = model?.trim() ?? '';
+  if (raw === '') {
+    return 'default';
+  }
+  if (!raw.startsWith('arn:')) {
+    return raw;
+  }
+  const resource = raw.split(':').slice(5).join(':');
+  const name =
+    resource
+      .split('/')
+      .filter((part) => part !== '')
+      .at(-1)
+      ?.trim() ?? '';
+  return name === '' ? 'default' : name;
+}
+
+export function participantLabel({ model, thinking }: Participant): string {
+  const level = thinking?.trim() ?? '';
+  return `\`${publicModelName(model)}\` · \`${level === '' ? 'default' : level}\``;
+}
+
+export function agentHeading(agent: string, outcome: string, participant?: Participant): string {
+  const heading = `${AGENT_PREFIX} ${agent}: ${outcome}`;
+  return participant === undefined ? heading : `${heading} · ${participantLabel(participant)}`;
 }
 
 export const COMMENT_CUT = '\n\nThis comment was too long for GitHub and was cut.';

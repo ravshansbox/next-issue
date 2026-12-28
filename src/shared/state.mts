@@ -5,6 +5,7 @@ import { parseJson } from './errors.mts';
 import { readTextIfPresent, replaceJson, replaceJsonNow, unlessMissing } from './files.mts';
 import type { Repo } from './git.mts';
 import { isRecord } from './records.mts';
+import type { Participant } from './text.mts';
 
 export const STATE_DIR = '.next-issue';
 
@@ -106,7 +107,12 @@ export async function writeHuntCheckpoint(repo: Repo, baseSeen: string): Promise
   await replaceJson(huntCheckpointPath(repo.root), { baseSeen });
 }
 
-export type HunterReply = { hunter: number; text: string };
+export type HunterReply = {
+  hunter: number;
+  text: string;
+  model?: string;
+  thinking?: string;
+};
 
 export type ApprovedIssue = {
   title: string;
@@ -119,6 +125,7 @@ export type HuntJudgement = {
   inputs: string;
   findings: HunterReply[];
   arguments: HunterReply[];
+  judge?: Participant;
   limit?: { step: number; until: number };
   approved?: ApprovedIssue[];
 };
@@ -132,7 +139,11 @@ function isHunterReplies(value: unknown): value is HunterReply[] {
     Array.isArray(value) &&
     value.every(
       (reply) =>
-        isRecord(reply) && typeof reply.hunter === 'number' && typeof reply.text === 'string',
+        isRecord(reply) &&
+        typeof reply.hunter === 'number' &&
+        typeof reply.text === 'string' &&
+        (reply.model === undefined || typeof reply.model === 'string') &&
+        (reply.thinking === undefined || typeof reply.thinking === 'string'),
     )
   );
 }
@@ -162,6 +173,23 @@ function readLimit(value: unknown): HuntJudgement['limit'] {
     : undefined;
 }
 
+function readParticipant(value: unknown): Participant | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { model, thinking } = value;
+  if (
+    (model !== undefined && typeof model !== 'string') ||
+    (thinking !== undefined && typeof thinking !== 'string')
+  ) {
+    return undefined;
+  }
+  return {
+    ...(typeof model === 'string' ? { model } : {}),
+    ...(typeof thinking === 'string' ? { thinking } : {}),
+  };
+}
+
 export async function readHuntJudgement(repo: Repo): Promise<HuntJudgement | undefined> {
   const path = huntJudgementPath(repo.root);
   const text = await readTextIfPresent(path);
@@ -179,10 +207,15 @@ export async function readHuntJudgement(repo: Repo): Promise<HuntJudgement | und
   }
   const limit = readLimit(parsed.limit);
   const approved = readApproved(parsed.approved);
+  const judge = parsed.judge === undefined ? undefined : readParticipant(parsed.judge);
+  if (parsed.judge !== undefined && judge === undefined) {
+    throw new Error(`the pending hunt judgement ${path} does not hold a valid judgement`);
+  }
   return {
     inputs: parsed.inputs,
     findings: parsed.findings,
     arguments: parsed.arguments,
+    ...(judge && { judge }),
     ...(limit && { limit }),
     ...(approved && { approved }),
   };

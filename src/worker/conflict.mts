@@ -2,6 +2,7 @@ import { parseCommitSubject } from './agent-reply.mts';
 import { refundIfCut, spendBudget } from './budget.mts';
 import type { Format } from '../shared/git-commit.mts';
 import type { Merge } from './git-merge.mts';
+import type { AgentResult } from './agents.mts';
 import { commitWork, fixNote, runFixer } from './fix.mts';
 import { isLandedChangeReverted, newerBaseResult, revertedOnBase } from './gate.mts';
 import { escalateAndFinish, finishDone, landedNote } from './handover.mts';
@@ -140,7 +141,7 @@ export function conflictDetail(files: string[], unmarked: string[]): string {
     : listed;
 }
 
-function fixConflict(job: Run, files: string[], unmarked: string[]): Promise<string> {
+function fixConflict(job: Run, files: string[], unmarked: string[]): Promise<AgentResult> {
   const reason = `The change conflicts with ${job.context.base}.`;
   return runFixer(job, reason, conflictDetail(files, unmarked), [], 'conflict');
 }
@@ -151,11 +152,12 @@ async function resolve(job: Run, merge: Merge, unmarked: string[]): Promise<bool
   const { config, ports } = context;
   try {
     const fixAndCommit = async (): Promise<boolean> => {
-      const text = files.length > 0 ? await fixConflict(job, files, unmarked) : '';
+      const result = files.length > 0 ? await fixConflict(job, files, unmarked) : undefined;
+      const text = result?.text ?? '';
       const subject = parseCommitSubject(text, `chore: merge ${config.remote}/${context.base}`);
       return commitWork(job, before, subject, 'fixer', {
         commit: (cwd, message) => ports.commitMerge(cwd, merge, message),
-        ...(files.length > 0 ? { note: fixNote('conflict', text) } : {}),
+        ...(result === undefined ? {} : { note: fixNote('conflict', result) }),
       });
     };
     return await (files.length > 0 ? refundIfCut(job, 'ciFixes', fixAndCommit) : fixAndCommit());

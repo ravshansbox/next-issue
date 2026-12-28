@@ -11,7 +11,7 @@ import type { Recorder } from './observe.mts';
 import { isRecord } from '../shared/records.mts';
 import type { Fields } from '../shared/render.mts';
 import { addUsage, emptyUsage, type Usage } from '../shared/usage.mts';
-import { keepTail } from '../shared/text.mts';
+import { keepTail, type Participant } from '../shared/text.mts';
 import { worktreeEnv } from '../shared/worktree-env.mts';
 
 type Runtime = {
@@ -480,6 +480,11 @@ function selectModel(
       cli === 'pi' || (cli === 'claude' && isBedrockModel(model)),
     ),
   };
+}
+
+export function selectedParticipant(cli: Cli, setting: string | undefined): Participant {
+  const { model, thinking } = selectModel(cli, setting);
+  return { model, thinking };
 }
 
 function isBedrockModel(model: string): boolean {

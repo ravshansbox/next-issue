@@ -297,6 +297,7 @@ async function unfixedRound(job: Run, fix: Unfixed): Promise<Round> {
   const heading = agentHeading(
     'Fixer',
     fix.unrelated === undefined ? 'settled with no change' : 'no change',
+    { model: fix.model, thinking: fix.thinking },
   );
   await commentOrLog(job, heading, () => `${heading}\n\n${note}`);
   return ROUND_CONTINUE;

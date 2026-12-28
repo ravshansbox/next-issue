@@ -160,7 +160,7 @@ test('a user whose hunters find bugs sees one debate by hunter number, and only 
   expect(target.created).toStrictEqual([
     {
       title: 'fix: alpha crashes',
-      body: 'Body of fix: alpha crashes',
+      body: 'Body of fix: alpha crashes\n\nHunter 1 · `default` · `default`\nHunter 2 · `default` · `default`\nJudge · `default` · `default`',
       labels: ['status:todo', 'source:hunt', 'severity:high'],
     },
   ]);
