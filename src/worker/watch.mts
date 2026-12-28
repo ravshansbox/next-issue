@@ -303,6 +303,6 @@ function recordFailures(failed: Set<number>, reports: IssueReport[]): void {
   }
 }
 
-export function backOffMinutes(step: number): number {
+function backOffMinutes(step: number): number {
   return BACK_OFF_MINUTES[Math.min(step, BACK_OFF_MINUTES.length - 1)]!;
 }

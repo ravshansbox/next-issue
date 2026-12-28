@@ -112,13 +112,6 @@ export function parseIssues(text: string): string[] {
   });
 }
 
-export function parseCandidates(text: string): string[] {
-  return linesOutsideFences(text).flatMap((line) => {
-    const value = /^candidate:[^\S\r\n]*(.*)$/i.exec(unwrap(line))?.[1]?.trim() ?? '';
-    return isPlaceholder(value) ? [] : [value];
-  });
-}
-
 export function parseCommitSubject(text: string, fallback: string): string {
   const subject = unwrap(markerValues(linesOutsideFences(text), 'commit').at(-1) ?? '');
   return /^`*$/.test(subject) ? fallback : subject;

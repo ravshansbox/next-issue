@@ -331,14 +331,11 @@ export async function createIssue(
   repo: Repo,
   title: string,
   body: string,
-  { blockers = [], labels = [] }: { blockers?: number[]; labels?: string[] } = {},
+  { blockers = [] }: { blockers?: number[] } = {},
 ): Promise<CreatedIssue> {
   const args = ['issue', 'create', '--title', title, '--body-file', '-'];
   if (blockers.length > 0) {
     args.push('--blocked-by', blockers.join(','));
-  }
-  for (const label of labels) {
-    args.push('--label', label);
   }
   const url = await ghOnce(repo, args, body);
   const match = /\/(\d+)\/?$/.exec(url);

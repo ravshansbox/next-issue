@@ -35,6 +35,16 @@ test('a user who hunts with .next-issue/hunt.md sees the hunter follow it under 
   assertToldToReproduce(prompt);
 });
 
+test('a user with a hunt-judgement.json left by an earlier version sees the hunter hunt and the file left unchanged', async (t) => {
+  const target = await harness(t, { config: { models: { hunter: 'a/hunt' } } });
+  const folder = join(target.context.repo.root, '.next-issue');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'hunt-judgement.json'), '{');
+  await hunt(target.context, 1);
+  expect(roles(target)).toStrictEqual(['hunter']);
+  expect(await readFile(join(folder, 'hunt-judgement.json'), 'utf8')).toBe('{');
+});
+
 const SEVERITY_LINE =
   /Start the `## Problem` section with a `Severity: high`, `Severity: medium` or `Severity: low` line\./;
 

@@ -75,7 +75,7 @@ export type Config = {
     implementer?: string;
     reviewer?: string | string[];
     fixer?: string;
-    hunter?: string | string[];
+    hunter?: string;
   };
   labels: {
     ready: string;
@@ -403,8 +403,10 @@ function parseModels(value: unknown): Config['models'] {
     if (model === undefined || model === null) {
       continue;
     }
-    if ((role === 'reviewer' || role === 'hunter') && Array.isArray(model)) {
+    if (role === 'reviewer' && Array.isArray(model)) {
       parsed[role] = modelList(model, `models.${role}`);
+    } else if (role === 'hunter' && Array.isArray(model)) {
+      throw new Error(`${CONFIG_FILE}: models.hunter takes one model, not a list.`);
     } else {
       parsed[role] = text(model, `models.${role}`, false);
     }
@@ -495,7 +497,7 @@ function configKey(key: string): ConfigKey {
   if (path.length === 2 && Object.hasOwn(GROUPS, field!) && GROUPS[field!]!.includes(name!)) {
     const labels: Record<string, string> = FILE_DEFAULTS.labels;
     const fallback = { commands: undefined, labels: labels[name!], models: null }[field!];
-    const takesList = field === 'models' && (name === 'reviewer' || name === 'hunter');
+    const takesList = field === 'models' && name === 'reviewer';
     return { path, kind: takesList ? 'textOrList' : 'text', fallback };
   }
   if (path.length !== 1 || !FIELDS.includes(field!)) {

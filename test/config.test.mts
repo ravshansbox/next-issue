@@ -222,18 +222,13 @@ test('a user who sets models.reviewer to an empty list or a list with an invalid
   }
 });
 
-test('a user who sets models.hunter to a list of models gets every model in order', async () => {
-  const config = await parse({ models: { hunter: ['a/one', 'pi:b/two:high', 'c/judge'] } });
-  expect(config.models.hunter).toStrictEqual(['a/one', 'pi:b/two:high', 'c/judge']);
-});
-
-test('a user who sets models.hunter to an empty list or a list with an invalid entry gets an error that names the field', async () => {
-  for (const hunter of [[], ['a/one', ''], ['a/one', 3], ['a/one', null]]) {
-    await expect(parse({ models: { hunter } })).rejects.toThrow(/models\.hunter(?! must be text)/);
+test('a user who sets models.hunter to a list, also one with a single entry, gets an error that names the field and says it takes one model', async () => {
+  for (const hunter of [['a/one', 'b/two', 'c/three'], ['a/one'], []]) {
+    await expect(parse({ models: { hunter } })).rejects.toThrow(/models\.hunter.*one model/);
   }
 });
 
-test('a user who sets a list of models for a role other than the reviewer or hunter gets an error that names the field', async () => {
+test('a user who sets a list of models for a role other than the reviewer gets an error that names the field', async () => {
   for (const role of ['default', 'qa', 'implementer', 'fixer']) {
     await expect(parse({ models: { [role]: ['a/one'] } })).rejects.toThrow(
       new RegExp(`models\\.${role} must be text`),
@@ -603,7 +598,7 @@ test('a user who appends to or removes from a key that is not a list gets an err
   }
 });
 
-const LIST_ROLES = ['reviewer', 'hunter'] as const;
+const LIST_ROLES = ['reviewer'] as const;
 
 async function rootWithModels(models: Record<string, unknown>): Promise<string> {
   return root(JSON.stringify({ commands: COMMANDS, models }));
@@ -700,7 +695,7 @@ for (const role of LIST_ROLES) {
 }
 
 test('a user who appends to or removes from another model role gets an error and the file unchanged', async () => {
-  for (const role of ['default', 'qa', 'implementer', 'fixer']) {
+  for (const role of ['default', 'qa', 'implementer', 'fixer', 'hunter']) {
     for (const kind of ['append', 'remove'] as const) {
       await refusedModelChange(
         { [role]: 'a' },
@@ -711,6 +706,20 @@ test('a user who appends to or removes from another model role gets an error and
     }
   }
 });
+
+for (const change of [
+  { kind: 'value', value: 'c' },
+  { kind: 'default' },
+] satisfies ConfigChange[]) {
+  test(`a user whose config holds a models.hunter list corrects it with set and a ${change.kind} change`, async () => {
+    const dir = await rootWithModels({ qa: 'q', hunter: ['a', 'b'] });
+    await setConfigValue(dir, 'models.hunter', change);
+    expect(await fileOf(dir)).toStrictEqual({
+      commands: COMMANDS,
+      models: change.kind === 'value' ? { qa: 'q', hunter: 'c' } : { qa: 'q' },
+    });
+  });
+}
 
 test('a user who sets a group of keys gets an error that says to set a key inside it', async () => {
   for (const key of ['labels', 'models', 'commands']) {

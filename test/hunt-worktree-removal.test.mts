@@ -15,7 +15,7 @@ import { repository, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect, versionCheck } from './worker-harness.mts';
 
-const HUNT_PATHS = ['.worktrees/next-issue-hunt', '.worktrees/next-issue-hunt-2'];
+const HUNT_PATHS = ['.worktrees/next-issue-hunt'];
 const LEFTOVER_HUNT_PATH = '.worktrees/next-issue-hunt-3';
 const OTHER_PATHS = [
   '.worktrees/42',
@@ -41,12 +41,12 @@ function existing(root: string, paths: string[]): string[] {
   return paths.filter((path) => existsSync(join(root, path)));
 }
 
-async function hunting(t: TestContext, held?: 'hunter' | 'judge') {
+async function hunting(t: TestContext, held?: 'hunter') {
   const root = await repository('git@github.com:acme/hunted.git');
   await writeConfig(root, {
     cli: 'pi',
     huntCap: 1,
-    models: { hunter: ['one', 'two', 'judge'] },
+    models: { hunter: 'one' },
   });
   await appendFile(join(root, '.git', 'info', 'exclude'), '\nnode_modules/\n');
   await git(root, 'commit', '-q', '--allow-empty', '-m', 'first');
@@ -75,9 +75,7 @@ async function hunting(t: TestContext, held?: 'hunter' | 'judge') {
       await released;
     }
     answered.push(existsSync(request.cwd) ? request.name : `${request.name} lost its worktree`);
-    return result(
-      request.name === 'judge' ? '```json\n{"issues": []}\n```' : 'candidate: a crash on start',
-    );
+    return result('issue: none');
   });
   const dir = await tempDir('/tmp');
   const socketPath = join(dir, 'w.sock');
@@ -125,7 +123,7 @@ async function hunting(t: TestContext, held?: 'hunter' | 'judge') {
     release: () => release(),
     working: () => until(() => holding, `the ${held} at work`),
     huntedOnce: async () => {
-      await until(() => answered.includes('judge'), 'the judgement');
+      await until(() => answered.includes('hunter'), 'the hunt');
       await status((progress) => progress.nextLook !== undefined);
     },
   };
@@ -180,32 +178,30 @@ test(
   },
 );
 
-for (const role of ['hunter', 'judge'] as const) {
-  test(
-    `a person who stops a run while the ${role} works sees the hunt worktrees kept until the ${role} ends and gone after the run`,
-    { timeout: 60_000 },
-    async (t) => {
-      const run = await hunting(t, role);
-      run.startWatching();
-      await run.working();
+test(
+  'a person who stops a run while the hunter works sees the hunt worktree kept until the hunter ends and gone after the run',
+  { timeout: 60_000 },
+  async (t) => {
+    const run = await hunting(t, 'hunter');
+    run.startWatching();
+    await run.working();
 
-      await run.stop();
-      await run.status((progress) => progress.status === 'stopping');
-      expect(existing(run.root, HUNT_PATHS)).toStrictEqual(HUNT_PATHS);
-      run.release();
-      await run.worker.closed;
+    await run.stop();
+    await run.status((progress) => progress.status === 'stopping');
+    expect(existing(run.root, HUNT_PATHS)).toStrictEqual(HUNT_PATHS);
+    run.release();
+    await run.worker.closed;
 
-      expect(run.answered.filter((name) => name.includes('lost'))).toStrictEqual([]);
-      expect(await worktrees(run.root)).toStrictEqual([...OTHER_PATHS].sort());
-    },
-  );
-}
+    expect(run.answered.filter((name) => name.includes('lost'))).toStrictEqual([]);
+    expect(await worktrees(run.root)).toStrictEqual([...OTHER_PATHS].sort());
+  },
+);
 
 test(
   'a person who cancels a stop with start sees the hunt worktrees kept when the run later ends by itself',
   { timeout: 60_000 },
   async (t) => {
-    const run = await hunting(t, 'judge');
+    const run = await hunting(t, 'hunter');
     run.startWatching();
     await run.working();
 

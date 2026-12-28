@@ -53,39 +53,39 @@ To set up a repository, run:
 npx -y next-issue@latest init
 ```
 
-It asks for your `setup`, `format`, `typecheck`, `lint` and `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file with your commands only. Read or change one key with `get` and `set`; `set <key> --default` removes the key from the repository config. `--append <model>` and `--remove <model>` change the model list of `models.reviewer` or `models.hunter`. `get -g` and `set -g` (or `--global`) read and change the global file, also outside a repository; `set -g <key> --default` removes the global value, so a repository without its own value uses the built-in one; `get --show-origin` shows where each effective value comes from. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
+It asks for your `setup`, `format`, `typecheck`, `lint` and `testChanged` commands, writes `.next-issue/config.json` and installs the skills. An empty answer to a required command question with no suggestion leaves that command out; `start` refuses to run until you `set` it. `init` replaces an existing config file with your commands only. Read or change one key with `get` and `set`; `set <key> --default` removes the key from the repository config. `--append <model>` and `--remove <model>` change the model list of `models.reviewer`. `get -g` and `set -g` (or `--global`) read and change the global file, also outside a repository; `set -g <key> --default` removes the global value, so a repository without its own value uses the built-in one; `get --show-origin` shows where each effective value comes from. See [Set up and configure](https://github.com/ravshansbox/next-issue/blob/main/docs/behaviour.md#set-up-and-configure).
 
 Put personal settings, such as `cli` and `models`, in the optional `~/.config/next-issue/config.json` to use them in every repository. A run flag or switch wins over the repository config, which wins over this global file, which wins over the defaults below. With no `cli` set, the first of `pi`, `claude` and `codex` on `PATH` runs the agents. `commands`, `remote`, `labels` and `ignoredChecks` belong only in the repository config. A key that the repository config holds, even with the default value, hides the global one.
 
 The harness does not run your full test suite, so run it in CI. A repository that cannot select changed tests can set `testChanged` to its full test command.
 
-| Field                   | Default         | Effect                                                                                                |
-| ----------------------- | --------------- | ----------------------------------------------------------------------------------------------------- |
-| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                                          |
-| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                                                |
-| `checkIntervalSeconds`  | `60`            | The time between two reads of the checks                                                              |
-| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                                 |
-| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                                     |
-| `cli`                   | from `PATH`     | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                             |
-| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `testChanged`                           |
-| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                                               |
-| `concurrency`           | `1`             | The most issues that an agent works on at the same time                                               |
-| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                                                |
-| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                                           |
-| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts                                       |
-| `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files                                 |
-| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                                                  |
-| `issueLimit`            | `100`           | The issue limit for searches for new work, oldest first                                               |
-| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                                          |
-| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`                           |
-| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                                             |
-| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                                  |
-| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                                  |
-| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                                |
-| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level; `reviewer` and `hunter` take lists |
-| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                               |
-| `remote`                | `origin`        | The git remote for the repository and the branches                                                    |
-| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                                       |
+| Field                   | Default         | Effect                                                                                     |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                               |
+| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                                     |
+| `checkIntervalSeconds`  | `60`            | The time between two reads of the checks                                                   |
+| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                      |
+| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                          |
+| `cli`                   | from `PATH`     | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                  |
+| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `testChanged`                |
+| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                                    |
+| `concurrency`           | `1`             | The most issues that an agent works on at the same time                                    |
+| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                                     |
+| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                                |
+| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts                            |
+| `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files                      |
+| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                                       |
+| `issueLimit`            | `100`           | The issue limit for searches for new work, oldest first                                    |
+| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                               |
+| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`                |
+| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                                  |
+| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                       |
+| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                       |
+| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                     |
+| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level; `reviewer` takes a list |
+| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                    |
+| `remote`                | `origin`        | The git remote for the repository and the branches                                         |
+| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                            |
 
 ## Commands and options
 

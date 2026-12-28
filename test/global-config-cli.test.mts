@@ -149,7 +149,7 @@ test('a user who runs set --global in a repository changes only the global file 
   expect(await repositoryFile(root)).toStrictEqual({ commands: COMMANDS, concurrency: 2 });
 });
 
-for (const key of ['models.reviewer', 'models.hunter']) {
+for (const key of ['models.reviewer']) {
   const role = key.split('.')[1]!;
 
   test(`a user who runs set --global ${key} with --append and --remove changes only the global list, without copying the repository model`, async () => {
@@ -171,6 +171,53 @@ for (const key of ['models.reviewer', 'models.hunter']) {
     expect(await globalFile(home)).toStrictEqual({ cli: 'codex' });
     expect(await repositoryFile(root)).toStrictEqual({ commands: COMMANDS, ...fields });
   });
+}
+
+for (const flag of ['--append', '--remove']) {
+  for (const scope of [[], ['-g']]) {
+    test(`a user who runs set ${[...scope, 'models.hunter', flag].join(' ')} sees an error and both files unchanged`, async () => {
+      const home = await userHome({ models: { hunter: 'acme/alpha' } });
+      const root = await repositoryWith({ models: { hunter: 'acme/alpha' } });
+      await expect(
+        run(home, root, 'set', ...scope, 'models.hunter', flag, 'acme/alpha'),
+      ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('models.hunter') });
+      expect(await globalFile(home)).toStrictEqual({ models: { hunter: 'acme/alpha' } });
+      expect(await repositoryFile(root)).toStrictEqual({
+        commands: COMMANDS,
+        models: { hunter: 'acme/alpha' },
+      });
+    });
+  }
+}
+
+const HUNTER_LIST = { models: { hunter: ['acme/alpha'] } };
+
+for (const layer of ['repository', 'global'] as const) {
+  const scope = layer === 'global' ? ['-g'] : [];
+
+  async function listed(): Promise<{ home: string; root: string }> {
+    const home = await userHome(layer === 'global' ? HUNTER_LIST : {});
+    const root = await repositoryWith(layer === 'repository' ? HUNTER_LIST : {});
+    return { home, root };
+  }
+
+  test(`a user whose ${layer} config holds a models.hunter list sees get refuse it and name models.hunter`, async () => {
+    const { home, root } = await listed();
+    await expect(run(home, root, 'get', 'models.hunter')).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/models\.hunter.*one model/),
+    });
+  });
+
+  for (const change of [['acme/beta'], ['--default']]) {
+    test(`a user whose ${layer} config holds a models.hunter list corrects it with set ${[...scope, 'models.hunter', ...change].join(' ')}`, async () => {
+      const { home, root } = await listed();
+      await run(home, root, 'set', ...scope, 'models.hunter', ...change);
+      expect(await run(home, root, 'get', 'models.hunter')).toBe(
+        change[0] === '--default' ? 'null\n' : 'acme/beta\n',
+      );
+    });
+  }
 }
 
 const REFUSED = [

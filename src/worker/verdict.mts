@@ -62,10 +62,7 @@ export function parseVerdict(text: string): Verdict | undefined {
   return parseLastBlock(text, readVerdict);
 }
 
-export function parseLastBlock<T>(
-  text: string,
-  read: (value: unknown) => T | undefined,
-): T | undefined {
+function parseLastBlock<T>(text: string, read: (value: unknown) => T | undefined): T | undefined {
   const fences = [...text.matchAll(JSON_FENCE)];
   const last = fences.at(-1);
   if (last === undefined) {

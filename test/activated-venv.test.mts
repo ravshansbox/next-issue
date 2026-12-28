@@ -144,7 +144,7 @@ test('a user who starts the harness from an activated Python virtual environment
   expect(await imported()).toBe(join(main, 'app.py'));
 }, 120_000);
 
-test('a user who lists two hunters and a judge and starts the harness from an activated Python virtual environment keeps that environment on the main worktree after a hunt', async (t) => {
+test('a user who sets a hunter model and starts the harness from an activated Python virtual environment keeps that environment on the main worktree after a hunt', async (t) => {
   const { repo, other } = await venvClones();
   const main = await realpath(repo.root);
   await pushBase(other, PROJECT);
@@ -161,7 +161,7 @@ test('a user who lists two hunters and a judge and starts the harness from an ac
   const target = await harness(t, {
     root: main,
     config: {
-      models: { hunter: ['sonnet', 'haiku', 'opus'] },
+      models: { hunter: 'sonnet' },
       commands: {
         setup: 'python3 -m venv .venv && pip install -q -e .',
         format: 'true',
@@ -173,7 +173,7 @@ test('a user who lists two hunters and a judge and starts the harness from an ac
   });
   const { discardChanges, revision, runSetup } = PORTS;
   Object.assign(target.context.ports, { huntWorktree, discardChanges, revision, runSetup });
-  target.context.ports.runAgent = async () => result('candidate: none');
+  target.context.ports.runAgent = async () => result('issue: none');
 
   await hunter(target.context).hunt(1);
 
@@ -240,10 +240,6 @@ for (const [agent, worktreeOf] of [
   [
     'the hunter in the hunt worktree',
     async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin')).path,
-  ],
-  [
-    'the second hunter in its hunt worktree',
-    async (repo: Repo) => (await huntWorktree(repo, 'main', 'origin', 2)).path,
   ],
 ] as const) {
   test(`a user who starts the harness with an activated environment of the main worktree has ${agent} use the same environment folder of that worktree at the same PATH position`, async (t) => {

@@ -35,7 +35,7 @@ Option A.
 - It works in its own worktree and gets the tools of the implementer (ADR 7). It reproduces each bug with a failing test before it files it, and files nothing it cannot reproduce, so a hunted issue is not a guess. The issue holds the test, its failure output and an acceptance criterion that the test fails before the fix and passes after it.
 - Its issues get the ready label and labels that mark them as hunted and give their severity. Turning hunting on is the human step for them (ADR 2).
 - It backs off after a hunt that files nothing, fails or is skipped.
-- With a list of hunter models, all but the last hunt independently and debate once, and only the last judges; the harness files what it approves, so a judge that stops early has filed nothing. A quota limit leaves a hunter out instead of ending the hunt, and pending findings survive a restart. There is no voting and no fallback judge.
+- One model hunts and files the issues. Several hunters with a debate and a judge were removed: they added much code and behaviour for optional background work.
 
 ## Consequences
 

@@ -38,9 +38,8 @@ export class BranchFastForwardError extends Error {
   }
 }
 
-export function huntPath(repo: Repo, hunter = 1): string {
-  const suffix = hunter === 1 ? '' : `-${hunter}`;
-  return join(repo.root, WORKTREE_DIR, `next-issue-hunt${suffix}`);
+export function huntPath(repo: Repo): string {
+  return join(repo.root, WORKTREE_DIR, 'next-issue-hunt');
 }
 
 export function worktreePath(repo: Repo, issue: number): string {
