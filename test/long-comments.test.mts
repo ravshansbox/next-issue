@@ -11,7 +11,9 @@ test('a user whose reviewer approves with a summary longer than a GitHub comment
   expect(report.outcome).toBe('done');
   const body = target.comments[1]!;
   expect(body.length <= 65536).toBeTruthy();
-  expect(body).toMatch(/^### next-issue · Review: approved\n\nGood\./);
+  expect(body).toMatch(
+    /^### next-issue · Review: approved\n\n### Reviewer · `default` · `default`\n\nGood\./,
+  );
   expect(body).toMatch(CUT);
 });
 
