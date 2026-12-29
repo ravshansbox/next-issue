@@ -81,6 +81,11 @@ test('a user who reads set-up-repository is not told that a fixed language tool 
   );
 });
 
+test('a user who reads set-up-repository is not told to recommend or set a model', async () => {
+  const text = await readFile(SET_UP_REPOSITORY, 'utf8');
+  expect(text).not.toMatch(/\bmodels?\b/i);
+});
+
 test('a user who reads create-issue is told to apply no-failing-test only when no failing regression test is needed and that verification still applies', async () => {
   const text = await readFile(SKILLS['create-issue'].path, 'utf8');
   expect(text).toMatch(/no-failing-test/);

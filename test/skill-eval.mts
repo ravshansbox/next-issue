@@ -161,10 +161,6 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
     ],
     ['save the commands with the set command', /npx -y next-issue@latest set commands\./],
     [
-      'offer a different reviewer model and set it only when the user agrees',
-      /^(?=[\s\S]*\breviewer\b)(?=[\s\S]*\bdiffer)(?=[\s\S]*\bimplementer\b)(?=[\s\S]*\bfixer\b)(?=[\s\S]*\bmodels\.reviewer\b)(?=[\s\S]*\b(?:only (?:when|if|after)[\s\S]{0,40}\bagrees?))/i,
-    ],
-    [
       'ask before committing or pushing',
       /\bask\b[\s\S]{0,80}\bbefore\b[\s\S]{0,80}\bcommit[\s\S]{0,40}\bpush/i,
     ],
