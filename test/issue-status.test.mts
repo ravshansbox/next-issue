@@ -52,7 +52,7 @@ test('a user whose native status calls fail sees each failure as an issue-status
 
 test('a user whose issue the worker hands over sees the needs-human label and no native status call for the hand-over', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     verdicts: [changes('The count is wrong.')],
   });
   const report = await target.run();

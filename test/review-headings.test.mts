@@ -34,7 +34,8 @@ async function reviewed(
   const target = await harness(t, {
     config: {
       cli: 'claude',
-      maxReviewRounds: 2,
+      maxPreApprovalReviewRounds: 2,
+      maxPostApprovalReviewRounds: 2,
       models: (reviewer === undefined ? {} : { reviewer }) as Config['models'],
     },
   });

@@ -123,7 +123,8 @@ test('a user whose config file sets some fields gets them merged into the defaul
     labels: { done: 'shipped', hunt: 'bot' },
   });
   expect(config.maxCiFixes).toBe(1);
-  expect(config.maxReviewRounds).toBe(5);
+  expect(config.maxPreApprovalReviewRounds).toBe(5);
+  expect(config.maxPostApprovalReviewRounds).toBe(3);
   expect(config.models).toStrictEqual({ fixer: 'm' });
   expect(config.labels.done).toBe('shipped');
   expect(config.labels.hunt).toBe('bot');
@@ -179,9 +180,13 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   await expect(parse({ checkIntervalSeconds: 0 })).rejects.toThrow(
     /checkIntervalSeconds must be a whole number from 1/,
   );
-  await expect(parse({ maxReviewRounds: 1.5 })).rejects.toThrow(
-    /maxReviewRounds must be a whole number of 1/,
-  );
+  for (const field of ['maxPreApprovalReviewRounds', 'maxPostApprovalReviewRounds']) {
+    for (const value of [0, 1.5, '3']) {
+      await expect(parse({ [field]: value })).rejects.toThrow(
+        new RegExp(`${field} must be a whole number of 1`),
+      );
+    }
+  }
   await expect(parse({ concurrency: 0 })).rejects.toThrow(
     /concurrency must be a whole number of 1/,
   );
@@ -209,6 +214,27 @@ test('a user whose config file holds a field of the wrong type gets the run stop
   await expect(parse({ models: { fixer: '' } })).rejects.toThrow(
     /models.fixer must be text that is not empty/,
   );
+});
+
+test('a user whose config file still holds maxReviewRounds gets an error that names the file and both new settings', async () => {
+  const loading = parse({ maxReviewRounds: 4 });
+  await expect(loading).rejects.toThrow(CONFIG_FILE);
+  await expect(loading).rejects.toThrow(/\bmaxReviewRounds\b/);
+  await expect(loading).rejects.toThrow(/maxPreApprovalReviewRounds/);
+  await expect(loading).rejects.toThrow(/maxPostApprovalReviewRounds/);
+});
+
+test('a user who sets both review budgets with set reads them back with get', async () => {
+  const dir = await root(JSON.stringify({ commands: COMMANDS }));
+  for (const [key, fallback] of [
+    ['maxPreApprovalReviewRounds', '5'],
+    ['maxPostApprovalReviewRounds', '3'],
+  ] as const) {
+    expect(await configValueText(dir, key)).toBe(`${fallback}\n`);
+    await setConfigValue(dir, key, { kind: 'value', value: '1' });
+    expect(await configValueText(dir, key)).toBe('1\n');
+    expect((await loadConfig(dir))[key]).toBe(1);
+  }
 });
 
 test('a user who sets models.reviewer to a list of models gets every model in order', async () => {

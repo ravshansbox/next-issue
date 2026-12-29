@@ -59,33 +59,34 @@ Put personal settings, such as `cli` and `models`, in the optional `~/.config/ne
 
 The harness does not run your full test suite, so run it in CI. A repository that cannot select changed tests can set `testChanged` to its full test command.
 
-| Field                   | Default         | Effect                                                                                     |
-| ----------------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| `agentTimeoutMinutes`   | `30`            | The limit for one agent call                                                               |
-| `checkGraceSeconds`     | `60`            | The time to wait for checks to show on the base branch                                     |
-| `checkIntervalSeconds`  | `60`            | The time between two reads of the checks                                                   |
-| `checkTimeoutMinutes`   | `60`            | The limit for one wait for the checks                                                      |
-| `checksTimeoutMinutes`  | `30`            | The limit for one check command of the local gate                                          |
-| `cli`                   | from `PATH`     | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                  |
-| `commands`              | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `testChanged`                |
-| `commandTimeoutMinutes` | `10`            | The limit for one `git` or `gh` command                                                    |
-| `concurrency`           | `1`             | The most issues that an agent works on at the same time                                    |
-| `diffMaxChars`          | `60000`         | The maximum length of the diff that the reviewer reads                                     |
-| `formatTimeoutMinutes`  | `1`             | The limit for one run of the format command                                                |
-| `huntCap`               | `1`             | The number of waiting ready issues below which the hunter hunts                            |
-| `huntSeverity`          | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files                      |
-| `ignoredChecks`         | `[]`            | Names of checks on the base branch that do not count                                       |
-| `issueLimit`            | `100`           | The issue limit for searches for new work, oldest first                                    |
-| `keepRunDays`           | `7`             | The number of days to keep the run files; `0` keeps them all                               |
-| `labels`                | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`                |
-| `logMaxChars`           | `20000`         | The maximum length of the failed check logs for the fixer                                  |
-| `maxCiFixes`            | `5`             | The budget for check fixes per issue                                                       |
-| `maxCommitFixes`        | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                       |
-| `maxReviewRounds`       | `5`             | The budget for review rounds per issue                                                     |
-| `models`                | `null` per role | The model per agent role, with an optional CLI and thinking level; `reviewer` takes a list |
-| `notesMaxChars`         | `10000`         | The maximum length of the notes file in an agent prompt                                    |
-| `remote`                | `origin`        | The git remote for the repository and the branches                                         |
-| `setupTimeoutMinutes`   | `15`            | The limit for the setup command                                                            |
+| Field                         | Default         | Effect                                                                                     |
+| ----------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `agentTimeoutMinutes`         | `30`            | The limit for one agent call                                                               |
+| `checkGraceSeconds`           | `60`            | The time to wait for checks to show on the base branch                                     |
+| `checkIntervalSeconds`        | `60`            | The time between two reads of the checks                                                   |
+| `checkTimeoutMinutes`         | `60`            | The limit for one wait for the checks                                                      |
+| `checksTimeoutMinutes`        | `30`            | The limit for one check command of the local gate                                          |
+| `cli`                         | from `PATH`     | What runs the agents: `pi`, `claude` (Claude Code) or `codex` (Codex CLI)                  |
+| `commands`                    | none, required  | The shell commands `setup`, `format`, `typecheck`, `lint` and `testChanged`                |
+| `commandTimeoutMinutes`       | `10`            | The limit for one `git` or `gh` command                                                    |
+| `concurrency`                 | `1`             | The most issues that an agent works on at the same time                                    |
+| `diffMaxChars`                | `60000`         | The maximum length of the diff that the reviewer reads                                     |
+| `formatTimeoutMinutes`        | `1`             | The limit for one run of the format command                                                |
+| `huntCap`                     | `1`             | The number of waiting ready issues below which the hunter hunts                            |
+| `huntSeverity`                | `medium`        | The lowest severity, `high`, `medium` or `low`, that the hunter files                      |
+| `ignoredChecks`               | `[]`            | Names of checks on the base branch that do not count                                       |
+| `issueLimit`                  | `100`           | The issue limit for searches for new work, oldest first                                    |
+| `keepRunDays`                 | `7`             | The number of days to keep the run files; `0` keeps them all                               |
+| `labels`                      | see the details | The names of the labels that the harness reads and sets, with no `,` or `"`                |
+| `logMaxChars`                 | `20000`         | The maximum length of the failed check logs for the fixer                                  |
+| `maxCiFixes`                  | `5`             | The budget for check fixes per issue                                                       |
+| `maxCommitFixes`              | `10`            | The budget for fixes of a commit that a git hook or `format` stopped                       |
+| `maxPostApprovalReviewRounds` | `3`             | The budget for review rounds after an approval. It starts again at each approval           |
+| `maxPreApprovalReviewRounds`  | `5`             | The budget for review rounds per issue up to the first approval                            |
+| `models`                      | `null` per role | The model per agent role, with an optional CLI and thinking level; `reviewer` takes a list |
+| `notesMaxChars`               | `10000`         | The maximum length of the notes file in an agent prompt                                    |
+| `remote`                      | `origin`        | The git remote for the repository and the branches                                         |
+| `setupTimeoutMinutes`         | `15`            | The limit for the setup command                                                            |
 
 ## Commands and options
 

@@ -37,10 +37,11 @@ import {
 export async function reviewRound(job: Run): Promise<Round> {
   const { context, issue, state } = job;
   const { repo, config } = context;
+  const approval = state.approvedRound === undefined ? 'before' : 'after';
   const exhausted = await spendBudget(
     job,
     'reviewRounds',
-    `The limit of ${config.maxReviewRounds} review rounds was reached.`,
+    `The limit of ${budgetUse(job, 'reviewRounds').limit} review rounds ${approval} approval was reached.`,
     'review budget',
   );
   if (exhausted) {
@@ -73,6 +74,7 @@ export async function reviewRound(job: Run): Promise<Round> {
   if (findings === '') {
     state.phase = 'approved';
     state.approvedHead = head;
+    state.approvedRound = state.reviewRounds;
     await writeState(repo, state);
     return landApproved(job);
   }

@@ -6,7 +6,7 @@ import { writeState, writeStateNow } from '../shared/state.mts';
 const LIMITS = {
   ciFixes: 'maxCiFixes',
   commitFixes: 'maxCommitFixes',
-  reviewRounds: 'maxReviewRounds',
+  reviewRounds: 'maxPreApprovalReviewRounds',
 } as const;
 
 type Budget = keyof typeof LIMITS;
@@ -14,7 +14,14 @@ type Budget = keyof typeof LIMITS;
 export type BudgetUse = { round: number; limit: number };
 
 export function budgetUse(job: Run, budget: Budget): BudgetUse {
-  return { round: job.state[budget] ?? 0, limit: job.context.config[LIMITS[budget]] };
+  const { state, context } = job;
+  if (budget === 'reviewRounds' && state.approvedRound !== undefined) {
+    return {
+      round: state.reviewRounds - state.approvedRound,
+      limit: context.config.maxPostApprovalReviewRounds,
+    };
+  }
+  return { round: state[budget] ?? 0, limit: context.config[LIMITS[budget]] };
 }
 
 export async function spendBudget(

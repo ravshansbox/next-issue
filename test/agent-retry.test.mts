@@ -118,7 +118,10 @@ const RETRIED: Array<{ role: string; error: string; plan: Plan; expected: number
   {
     role: 'reviewer',
     error: REQUEST_TIMEOUT,
-    plan: { config: { maxReviewRounds: 1 }, verdicts: [APPROVE] },
+    plan: {
+      config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
+      verdicts: [APPROVE],
+    },
     expected: 2,
   },
   {
@@ -151,7 +154,7 @@ test(
   TIMEOUT,
   async (t) => {
     const target = await harness(t, {
-      config: { maxReviewRounds: 2 },
+      config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
       verdicts: [changes('The count is wrong.'), APPROVE],
     });
     await failNetwork(t, target, { role: 'reviewer', errors: [REQUEST_TIMEOUT] });

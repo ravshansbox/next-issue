@@ -58,6 +58,22 @@ test('a user with a global file gets its preferences in a repository that omits 
   expect(config.maxCiFixes).toBe(5);
 });
 
+test('a user whose global file sets both review budgets gets them in a repository that omits them', async (t) => {
+  await globalHome(t, { maxPreApprovalReviewRounds: 7, maxPostApprovalReviewRounds: 2 });
+  const config = await loadConfig(await root());
+  expect(config.maxPreApprovalReviewRounds).toBe(7);
+  expect(config.maxPostApprovalReviewRounds).toBe(2);
+});
+
+test('a user whose global file still holds maxReviewRounds gets an error that names that file and both new settings', async (t) => {
+  const home = await globalHome(t, { maxReviewRounds: 4 });
+  const loading = loadConfig(await root());
+  await expect(loading).rejects.toThrow(join(home, GLOBAL_PATH));
+  await expect(loading).rejects.toThrow(/\bmaxReviewRounds\b/);
+  await expect(loading).rejects.toThrow(/maxPreApprovalReviewRounds/);
+  await expect(loading).rejects.toThrow(/maxPostApprovalReviewRounds/);
+});
+
 test('a user who sets a key in the repository gets it over the global value, even when it equals the built-in default', async (t) => {
   await globalHome(t, { cli: 'codex', concurrency: 4 });
   const config = await loadConfig(await root({ cli: 'pi', concurrency: 1 }));

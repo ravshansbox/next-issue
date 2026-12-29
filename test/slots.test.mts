@@ -149,7 +149,7 @@ test('a user with concurrency 1 whose revert of a landed issue fails gets the is
   const target = await watched(t, {
     open: [A, B],
     verdicts: [APPROVE, APPROVE],
-    config: { maxCiFixes: 0, maxReviewRounds: 1 },
+    config: { maxCiFixes: 0, maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     baseChecks: ['fail'],
     revertFails: true,
   });

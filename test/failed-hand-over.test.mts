@@ -86,6 +86,8 @@ function firstCommentFails(target: Target) {
   };
 }
 
+const LIMIT_REASON = /The limit of 1 review rounds?[^\n]*before approval/;
+
 async function assertResumedWithBudgets(t: TestContext, saved: unknown) {
   const kept = saved as typeof BEFORE;
   expect(kept.handedOver).toBe(undefined);
@@ -98,7 +100,7 @@ async function assertResumedWithBudgets(t: TestContext, saved: unknown) {
     saved: kept,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
   });
   await next.run();
   const reviewer = next.prompts.find((entry) => entry.role === 'reviewer')!.prompt;
@@ -111,7 +113,7 @@ test('a user whose hand-over fails to set the needs-human label gets the next ru
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   labelFails(target);
   const report = await target.run();
@@ -123,7 +125,7 @@ test('a user who stops a run now during a hand-over gets the issue stopped, and 
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     stopNowOnLabel: 'status:needs-human',
   });
   const report = await target.run();
@@ -135,13 +137,13 @@ test('a user whose hand-over comment fails sees the original reason in the hand-
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   firstCommentFails(target);
   await target.run();
   const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
   expect(handOvers.length).toBe(1);
-  expect(handOvers[0]!).toMatch(/The limit of 1 review rounds was reached\./);
+  expect(handOvers[0]!).toMatch(LIMIT_REASON);
   expect((await target.state())?.handedOver).toBe(true);
 });
 
@@ -149,7 +151,7 @@ test('a user whose hand-over posts its label and comment gets the next run to re
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   expect((await target.run()).outcome).toBe('needs-human');
   const saved = (await target.state())!;
@@ -159,7 +161,7 @@ test('a user whose hand-over posts its label and comment gets the next run to re
     saved,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -183,7 +185,7 @@ async function labelledWithoutComment(t: TestContext) {
     saved: BEFORE,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   commentFails(target, 'gh: HTTP 502');
   expect((await target.run()).outcome).toBe('error');
@@ -219,7 +221,7 @@ test('a writer who answers after a hand-over whose comment failed gets the next 
       { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
     ],
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -236,7 +238,7 @@ test('a user whose hand-over cannot read the issue thread still gets the needs-h
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   const { threadComments } = target.context.ports;
   let reads = 0;
@@ -261,7 +263,7 @@ test('a person who takes the label off a hand-over whose comment failed gets the
     saved: (await first.state())!,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   const report = await next.run();
   expect(report.outcome).not.toBe('needs-human');
@@ -281,7 +283,7 @@ test('a writer who answers a hand-over whose comment failed and then takes the l
       { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
     ],
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -297,7 +299,7 @@ async function labelledThenRetryFails(t: TestContext, threadFails: boolean) {
     saved: BEFORE,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   const { ports } = target.context;
   const { commentOnIssue, setLabel, threadComments } = ports;
@@ -333,7 +335,7 @@ test('a person who takes the label off a hand-over whose comment and retried lab
     saved: (await first.state())!,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   const report = await next.run();
   expect(report.reason).not.toBe('review budget');
@@ -354,7 +356,7 @@ test('a writer who answers a hand-over whose comment, retried label edit and ret
       { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
     ],
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -370,11 +372,11 @@ test('a writer who answers a hand-over whose comment, retried label edit and ret
 test('a user whose failed hand-over is resumed and fails later with a new reason sees the first reason and the new failure in the hand-over comment and the first reason in the saved state before the comment', async (t) => {
   const first = await labelledWithoutComment(t);
   const saved = (await first.state())!;
-  expect(saved.pendingHandOver?.reason).toBe('The limit of 1 review rounds was reached.');
+  expect(saved.pendingHandOver?.reason).toMatch(LIMIT_REASON);
   const next = await harness(t, {
     issue: { ...ISSUE, labels: [] },
     saved,
-    config: { maxReviewRounds: 2, maxCiFixes: 0 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2, maxCiFixes: 0 },
     baseChecks: ['fail'],
     verdicts: [APPROVE],
   });
@@ -396,24 +398,32 @@ test('a user whose failed hand-over is resumed and fails later with a new reason
   expect((await next.run()).outcome).toBe('needs-human');
   expect(
     (atLabel as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
-  ).toBe('The limit of 1 review rounds was reached.');
+  ).toMatch(LIMIT_REASON);
   expect(
     (atComment as { pendingHandOver?: { reason?: string } } | undefined)?.pendingHandOver?.reason,
-  ).toBe('The limit of 1 review rounds was reached.');
+  ).toMatch(LIMIT_REASON);
   const handOvers = next.comments.filter((comment) => comment.includes('needs help'));
   expect(handOvers.length).toBe(1);
-  expect(handOvers[0]!).toMatch(/The limit of 1 review rounds was reached\./);
+  expect(handOvers[0]!).toMatch(LIMIT_REASON);
   expect(handOvers[0]!).toMatch(
     /The checks on main failed and the limit of 0 check fixes was reached\./,
   );
 });
 
 test('a user whose failed hand-over is resumed and fails later with the same reason sees the reason once in the hand-over comment', async (t) => {
-  const reason = 'The limit of 1 review rounds was reached.';
+  const first = await harness(t, {
+    issue: IN_REVIEW,
+    saved: BEFORE,
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
+    stopNowOnLabel: 'status:needs-human',
+  });
+  expect((await first.run()).outcome).toBe('stopped');
+  const reason = (await first.state())!.pendingHandOver!.reason!;
+  expect(reason).toMatch(LIMIT_REASON);
   const target = await harness(t, {
     issue: IN_REVIEW,
     saved: { ...BEFORE, pendingHandOver: { reason } },
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   expect((await target.run()).outcome).toBe('needs-human');
   const handOvers = target.comments.filter((comment) => comment.includes('needs help'));
@@ -444,24 +454,22 @@ test('a user who stops a run after saving a pending hand-over and resumes it see
   const first = await harness(t, {
     issue: IN_REVIEW,
     saved: BEFORE,
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     stopNowOnLabel: 'status:needs-human',
   });
   expect((await first.run()).outcome).toBe('stopped');
   const saved = (await first.state())!;
-  expect(saved.pendingHandOver?.reason).toBe('The limit of 1 review rounds was reached.');
+  expect(saved.pendingHandOver?.reason).toMatch(LIMIT_REASON);
   const next = await harness(t, {
     issue: IN_REVIEW,
     saved,
-    config: { maxReviewRounds: 2, maxCiFixes: 0 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2, maxCiFixes: 0 },
     baseChecks: ['fail'],
     verdicts: [APPROVE],
     stopNowOnLabel: 'status:needs-human',
   });
   expect((await next.run()).outcome).toBe('stopped');
-  expect((await next.state())?.pendingHandOver?.reason).toBe(
-    'The limit of 1 review rounds was reached.',
-  );
+  expect((await next.state())?.pendingHandOver?.reason).toMatch(LIMIT_REASON);
 });
 
 function threadFailsAfterFirstRead(target: Target) {
@@ -492,7 +500,7 @@ test('a writer who answers a hand-over whose thread read and label edit failed g
     saved: BEFORE,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   threadFailsAfterFirstRead(first);
   needsHumanLabelFails(first);
@@ -510,7 +518,7 @@ test('a writer who answers a hand-over whose thread read and label edit failed g
       { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
     ],
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -526,7 +534,7 @@ test('a writer who answers a hand-over whose thread read and comment failed whil
     saved: BEFORE,
     thread: OLD_THREAD,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
   threadFailsAfterFirstRead(first);
   commentFails(first, 'gh: HTTP 502');
@@ -543,7 +551,7 @@ test('a writer who answers a hand-over whose thread read and comment failed whil
       { author: 'owner', body: 'Try the other fixture.', createdAt: '2026-01-04T00:00:00Z' },
     ],
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();
@@ -588,7 +596,7 @@ async function assertAnswerAfterClaimStop(
     saved: (await first.state())!,
     thread,
     writers: ['owner', 'bot'],
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), APPROVE],
   });
   await next.run();

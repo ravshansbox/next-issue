@@ -21,7 +21,7 @@ test('a user whose landed change fails its checks and is reverted gets the next 
 test('a user with concurrency 2 whose landed change is reverted gets the other approved issue, which was waiting to land, landed and done', async (t) => {
   const target = await harness(t, {
     verdicts: [APPROVE, APPROVE],
-    config: { maxCiFixes: 0, maxReviewRounds: 1 },
+    config: { maxCiFixes: 0, maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     baseChecks: ['fail', 'pass'],
   });
   const ports = target.context.ports;

@@ -43,7 +43,7 @@ test('a review fixer that settles the findings and leaves edits gets them saved 
 
 test('a reviewer that repeats a settled finding sends it back to the fixer until the review budget runs out', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('Show the test fail.'), changes('Show the test fail.')],
     fixerText: [RESOLVED, RESOLVED],
   });

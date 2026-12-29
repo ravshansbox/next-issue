@@ -132,7 +132,7 @@ test(
       t,
       [changes('Alpha finding.')],
       [APPROVE],
-      { config: { maxReviewRounds: 2 } },
+      { config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 } },
       [minor('Charlie finding.')],
       THREE,
     );
@@ -174,7 +174,7 @@ test('a user with two reviewers sees the next review round name the reviewer num
 
 test('a user in the last review round whose two reviewers raise only minor findings sees the change landed', async (t) => {
   const { target } = await panel(t, [minor('Alpha taste.')], [minor('Bravo taste.')], {
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
 
   const report = await target.run();
@@ -185,7 +185,7 @@ test('a user in the last review round whose two reviewers raise only minor findi
 
 test('a user in the last review round whose second reviewer alone raises a blocking finding sees nothing landed', async (t) => {
   const { target } = await panel(t, [APPROVE], [changes('Bravo finding.')], {
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
   });
 
   await target.run();

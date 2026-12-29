@@ -104,7 +104,7 @@ test('the next reviewer reads the dispute of the fixer', async (t) => {
 
 test('a reviewer that holds to a disputed finding sends it back to the fixer until the review budget runs out', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [changes('The count is wrong.'), changes('The count is wrong.')],
     fixerText: [DISPUTE, DISPUTE],
   });

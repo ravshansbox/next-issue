@@ -59,6 +59,7 @@ export type IssueState = {
   setupHead?: string;
   approvedHead?: string;
   reviewRounds: number;
+  approvedRound?: number;
   reviewLog: ReviewRound[];
   handedOver?: boolean;
   checkLandedFirst?: boolean;
@@ -142,6 +143,9 @@ function parseState(path: string, text: string): IssueState {
   const parsed = parseJson(text, () => `the state file ${path} is not valid JSON`);
   if (!isState(parsed)) {
     throw new Error(`the state file ${path} does not hold a valid state`);
+  }
+  if (parsed.phase === 'approved') {
+    parsed.approvedRound ??= parsed.reviewRounds;
   }
   return parsed;
 }
@@ -246,6 +250,7 @@ function isState(value: unknown): value is IssueState {
     isOptional(value.setupHead, 'string') &&
     isOptional(value.approvedHead, 'string') &&
     typeof value.reviewRounds === 'number' &&
+    isOptional(value.approvedRound, 'number') &&
     Array.isArray(value.reviewLog) &&
     value.reviewLog.every(isReviewRound) &&
     isOptional(value.handedOver, 'boolean') &&
@@ -283,6 +288,7 @@ export function resetState(state: IssueState): IssueState {
     closing: _closing,
     doneNote: _doneNote,
     approvedHead: _approvedHead,
+    approvedRound: _approvedRound,
     testedHead: _testedHead,
     answer: _answer,
     qaAnswered: _qaAnswered,

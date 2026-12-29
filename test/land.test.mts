@@ -776,7 +776,7 @@ test('a user with several issues gets the others implemented and reviewed while 
 test('a user with concurrency 2 whose revert fails for one issue gets the other approved issue held back from landing until the base is settled', async (t) => {
   const target = await harness(t, {
     verdicts: [APPROVE, APPROVE],
-    config: { maxCiFixes: 0, maxReviewRounds: 1 },
+    config: { maxCiFixes: 0, maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     baseChecks: ['fail'],
     revertFails: true,
   });

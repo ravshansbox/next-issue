@@ -203,7 +203,7 @@ test('a user who stops a run now during the second review gets the issue stopped
 });
 
 test('a user who stops a run now during the reviewer of the last review round gets the round given back, and the next run reviews the change in that round with the last-round rule', async (t) => {
-  const config = { maxReviewRounds: 1 };
+  const config = { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 };
   const first = await harness(t, { config, stopNowDuring: 'reviewer' });
   expect((await first.run()).outcome).toBe('stopped');
   const saved = (await first.state())!;
@@ -252,7 +252,7 @@ test('a user who stops a run now while the verdict of a review round goes on the
 });
 
 test('a user who stops a run now while the verdict of the last review round goes on the issue gets no review budget hand-over from the next run, which reviews the change in that round', async (t) => {
-  const config = { maxReviewRounds: 1 };
+  const config = { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 };
   const first = await harness(t, { config, verdicts: [changes('Rename it.')] });
   stopNowDuringVerdictComment(first);
   expect((await first.run()).outcome).toBe('stopped');
@@ -270,7 +270,7 @@ test('a user who stops a run now while the verdict of the last review round goes
 });
 
 test('a user who stops a run now while the review fixer of the round before the last runs gets the round given back, and the next run reviews the fixed change in the last round', async (t) => {
-  const config = { maxReviewRounds: 2 };
+  const config = { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 };
   const first = await harness(t, {
     config,
     verdicts: [changes('Rename it.')],
@@ -397,7 +397,7 @@ async function stopDuringLanding(t: TestContext, plan: Plan): Promise<IssueState
 }
 
 test('a user who stops a run now while a change approved in the last review round lands gets it landed by the next run with no review budget hand-over', async (t) => {
-  const config = { maxReviewRounds: 1 };
+  const config = { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 };
   const saved = await stopDuringLanding(t, { config });
   const issue = { ...ISSUE, labels: ['status:in-review'] };
   const target = await harness(t, { saved, issue, config });
@@ -618,7 +618,7 @@ async function interruptWorker(t: TestContext, target: Harness): Promise<void> {
 }
 
 test('a user who interrupts the worker during the reviewer of the last review round finds the round given back in the state file, and the next run reviews the change in that round with the last-round rule', async (t) => {
-  const config = { maxReviewRounds: 1 };
+  const config = { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 };
   const first = await harness(t, { config, hangDuring: 'reviewer' });
   await interruptWorker(t, first);
   const saved = (await first.state())!;

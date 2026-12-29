@@ -51,17 +51,29 @@ for (const [problem, plan, arrange] of REPAIRS) {
   });
 }
 
-test('a user whose fixer changes an approved change after the last review round gets the issue handed over with nothing pushed', async (t) => {
+const AFTER_LAST_PRE_APPROVAL_ROUND: Array<[string, Plan]> = [
+  ['fails a local check', { checkCodes: [0, 1] }],
+  ['conflicts with the base', { merges: [['src/a.ts']] }],
+];
+
+for (const [problem, plan] of AFTER_LAST_PRE_APPROVAL_ROUND) {
+  test(`a user whose change approved in the last pre-approval round ${problem} gets the change of the fixer reviewed again and landed`, async (t) => {
+    const target = await harness(t, { ...plan, config: { maxPreApprovalReviewRounds: 1 } });
+    const pushes = rolesAtEachPush(target);
+    const report = await target.run();
+    expect(report.outcome, report.reason).toBe('done');
+    expect(pushes).toStrictEqual([REVIEWED_AGAIN]);
+  });
+}
+
+test('a user whose change is approved again after each merge conflict gets the full post-approval allowance every time', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 1 },
-    verdicts: [APPROVE],
-    checkCodes: [0, 1],
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
+    merges: [['src/a.ts'], ['src/b.ts']],
   });
   const report = await target.run();
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('review budget');
-  expect(target.landed).toStrictEqual([]);
-  expect(roles(target)).toStrictEqual(['qa', 'implementer', 'reviewer', 'fixer']);
+  expect(report.outcome, report.reason).toBe('done');
+  expect(roles(target)).toStrictEqual([...REVIEWED_AGAIN, 'fixer', 'reviewer']);
 });
 
 test('a user who stops the run after a fixer commits to an approved change gets that change reviewed by the next run before it lands', async (t) => {
@@ -180,21 +192,20 @@ async function commitWhileWaitingToLand(t: TestContext, plan: Plan) {
 
 test('a user who adds a commit to an approved issue while it waits for the landing lock gets that commit reviewed before the push to the base branch', async (t) => {
   const { report, steps } = await commitWhileWaitingToLand(t, {
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [APPROVE, APPROVE, APPROVE],
   });
   expect(report.outcome, report.reason).toBe('done');
   expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8', 'review #8', 'push #8']);
 });
 
-test('a user who adds a commit to an approved issue waiting to land after its last review round gets the issue handed over with nothing of it pushed', async (t) => {
+test('a user who adds a commit to an approved issue waiting to land after its last pre-approval round gets that commit reviewed before the push', async (t) => {
   const { report, steps } = await commitWhileWaitingToLand(t, {
-    config: { maxReviewRounds: 1 },
-    verdicts: [APPROVE, APPROVE],
+    config: { maxPreApprovalReviewRounds: 1 },
+    verdicts: [APPROVE, APPROVE, APPROVE],
   });
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('review budget');
-  expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8']);
+  expect(report.outcome, report.reason).toBe('done');
+  expect(steps).toStrictEqual(['review #7', 'push #7', 'review #8', 'review #8', 'push #8']);
 });
 
 async function commitWhilePostingApproval(t: TestContext, plan: Plan) {
@@ -224,20 +235,18 @@ async function commitWhilePostingApproval(t: TestContext, plan: Plan) {
 
 test('a user who adds a commit while the approving verdict is posted gets that commit reviewed before the push to the base branch', async (t) => {
   const { report, pushes } = await commitWhilePostingApproval(t, {
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [APPROVE, APPROVE],
   });
   expect(report.outcome, report.reason).toBe('done');
   expect(pushes).toStrictEqual([['qa', 'implementer', 'reviewer', 'reviewer']]);
 });
 
-test('a user who adds a commit while the verdict of the last review round is posted gets the issue handed over with nothing pushed', async (t) => {
-  const { target, report, pushes } = await commitWhilePostingApproval(t, {
-    config: { maxReviewRounds: 1 },
-    verdicts: [APPROVE],
+test('a user who adds a commit while the verdict of the last pre-approval round is posted gets that commit reviewed before the push', async (t) => {
+  const { report, pushes } = await commitWhilePostingApproval(t, {
+    config: { maxPreApprovalReviewRounds: 1 },
+    verdicts: [APPROVE, APPROVE],
   });
-  expect(report.outcome).toBe('needs-human');
-  expect(report.reason).toBe('review budget');
-  expect(pushes).toStrictEqual([]);
-  expect(target.landed).toStrictEqual([]);
+  expect(report.outcome, report.reason).toBe('done');
+  expect(pushes).toStrictEqual([['qa', 'implementer', 'reviewer', 'reviewer']]);
 });

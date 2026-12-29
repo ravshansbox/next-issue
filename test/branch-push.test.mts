@@ -45,7 +45,7 @@ test('a worker whose branch push fails logs the failure and still lands the issu
 
 test('a worker that hands an issue over keeps its remote branch', async (t) => {
   const target = await harness(t, { verdicts: [changes('Wrong.'), changes('Still wrong.')] });
-  target.context.config.maxReviewRounds = 1;
+  target.context.config.maxPreApprovalReviewRounds = 1;
   expect((await target.run()).outcome).toBe('needs-human');
   expect(target.remoteDeleted).toStrictEqual([]);
 });

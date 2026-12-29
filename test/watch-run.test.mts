@@ -448,7 +448,7 @@ test('a user of a watching run whose implementer fails with the account error ra
 test('a user of a watching run whose reviewer fails with the account error overloaded in the last review round sees the round given back, and the run resume the issue at that review after the wait', async (t) => {
   const run = await startWatch(t, WATCHING, {
     plan: {
-      config: { maxReviewRounds: 1 },
+      config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
       agentFailures: [undefined, undefined, unavailable('reviewer', 'overloaded')],
     },
     issues: async () => [ISSUE],

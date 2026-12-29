@@ -69,7 +69,7 @@ test('a user whose implementer fails with the account error billing_error gets n
 });
 
 test('a user whose reviewer fails with an account error in the last review round gets the round given back, and the next run resumes the issue at that review', async (t) => {
-  const config = { maxReviewRounds: 1 };
+  const config = { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 };
   const first = await harness(t, { config });
   await failAgent(t, first, { role: 'reviewer' });
   await expect(first.run()).rejects.toThrow(

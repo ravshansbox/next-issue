@@ -13,7 +13,7 @@ test('the worker starts a fix round for a minor finding', async (t) => {
 
 test('the worker leaves a minor finding and approves in the last review round', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 1 },
+    config: { maxPreApprovalReviewRounds: 1, maxPostApprovalReviewRounds: 1 },
     verdicts: [minor('The name is long.')],
   });
   const report = await target.run();
@@ -26,7 +26,7 @@ test('the worker leaves a minor finding and approves in the last review round', 
 
 test('the worker still hands over a blocking finding in the last review round', async (t) => {
   const target = await harness(t, {
-    config: { maxReviewRounds: 2 },
+    config: { maxPreApprovalReviewRounds: 2, maxPostApprovalReviewRounds: 2 },
     verdicts: [minor('The name is long.'), changes('The count is wrong.')],
   });
   const report = await target.run();

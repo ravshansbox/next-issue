@@ -54,7 +54,8 @@ export type Config = {
   huntSeverity: HuntSeverity;
   maxCiFixes: number;
   maxCommitFixes: number;
-  maxReviewRounds: number;
+  maxPreApprovalReviewRounds: number;
+  maxPostApprovalReviewRounds: number;
   checkIntervalSeconds: number;
   checkGraceSeconds: number;
   checkTimeoutMinutes: number;
@@ -99,7 +100,8 @@ const DEFAULTS: Defaults = {
   huntSeverity: 'medium',
   maxCiFixes: 5,
   maxCommitFixes: 10,
-  maxReviewRounds: 5,
+  maxPreApprovalReviewRounds: 5,
+  maxPostApprovalReviewRounds: 3,
   checkIntervalSeconds: 60,
   checkGraceSeconds: 60,
   checkTimeoutMinutes: 60,
@@ -147,7 +149,8 @@ const WHOLE_FIELDS: Array<[keyof Defaults, number, number?]> = [
   ['huntCap', 1],
   ['maxCiFixes', 0],
   ['maxCommitFixes', 0],
-  ['maxReviewRounds', 1],
+  ['maxPreApprovalReviewRounds', 1],
+  ['maxPostApprovalReviewRounds', 1],
   ['checkIntervalSeconds', 1, MAX_SECONDS],
   ['checkGraceSeconds', 0],
   ['checkTimeoutMinutes', 1, MAX_MINUTES],
@@ -335,6 +338,11 @@ export function parseConfig(
   options: { allowMissingCommands?: boolean } = {},
 ): Config {
   const file = record(value, 'the file');
+  if (Object.hasOwn(file, 'maxReviewRounds')) {
+    throw new Error(
+      `${CONFIG_FILE}: maxReviewRounds was replaced by maxPreApprovalReviewRounds and maxPostApprovalReviewRounds.`,
+    );
+  }
   rejectUnknown(file, FIELDS, 'field');
   const config: Config = { ...defaults(), commands: parseCommands(file.commands, options) };
   config.cliDefaulted = file.cli === undefined;
