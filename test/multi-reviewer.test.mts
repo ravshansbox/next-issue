@@ -14,6 +14,7 @@ import {
   type Plan,
   result,
   roles,
+  commentThread,
 } from './harness.mts';
 import { useGit, writeFiles } from './real-git.mts';
 import { AccountError } from '../src/worker/agents.mts';
@@ -509,15 +510,7 @@ test('a user whose fixer disputes the findings after a resumed review sees every
 
 test('a user whose implementer publishes a plan before a usage limit sees the next try call only the limited reviewer', async (t) => {
   const { target, reviews } = await panel(t, [APPROVE], [usageLimit(), APPROVE]);
-  let body = ISSUE.body;
-  target.context.ports.issueEditors = async () => ({
-    title: ISSUE.title,
-    body,
-    editors: { body: 'maintainer', title: 'maintainer' },
-  });
-  target.context.ports.editIssueBody = async (_repo, _number, edited) => {
-    body = edited;
-  };
+  const thread = commentThread(target);
   const scripted = target.context.ports.runAgent;
   target.context.ports.runAgent = async (recorder, request) => {
     if (request.name === 'implementer') {
@@ -528,7 +521,9 @@ test('a user whose implementer publishes a plan before a usage limit sees the ne
     return scripted(recorder, request);
   };
   await limitedOnce(target);
-  expect(body).toContain('## Plan\n\n- [x] Add the flag');
+  expect(
+    thread.comments.filter((comment) => comment.body.includes('- [x] Add the flag')),
+  ).toHaveLength(1);
   reviews.length = 0;
 
   const report = await target.run();

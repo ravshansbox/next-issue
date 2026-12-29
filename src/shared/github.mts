@@ -1,3 +1,4 @@
+import { must } from './exec.mts';
 import { errorMatches, parseJson } from './errors.mts';
 import {
   gh,
@@ -347,6 +348,18 @@ export async function createIssue(
 
 export async function commentOnIssue(repo: Repo, issue: number, body: string): Promise<void> {
   await ghOnce(repo, ['issue', 'comment', String(issue), '--body-file', '-'], body);
+}
+
+export async function editComment(repo: Repo, url: string, body: string): Promise<void> {
+  const id = /#issuecomment-(\d+)$/.exec(url)?.[1];
+  if (id === undefined) {
+    throw new Error(`not an issue comment url: ${url}`);
+  }
+  const path = `repos/${slug(repo)}/issues/comments/${id}`;
+  await must('gh', ['api', ...hostname(repo), '-X', 'PATCH', path, '-F', 'body=@-', '--silent'], {
+    cwd: repo.root,
+    input: body,
+  });
 }
 
 export async function editIssueBody(repo: Repo, issue: number, body: string): Promise<void> {

@@ -8,6 +8,7 @@ import {
   commentOnIssue,
   defaultBranch,
   canWrite,
+  editComment,
   issueEditors,
   labeler,
   openBlockers,
@@ -483,4 +484,22 @@ esac
   await installGh(t, dir, script);
   const repo = { owner: 'acme', name: 'tool', root: dir };
   expect(await labeler(repo, 7, 'status:blocked')).toBe('triager');
+});
+
+test('the worker edits an issue comment on GitHub with the new text', async (t) => {
+  const dir = await tempDir();
+  const script = `#!/bin/sh
+echo "$*" >> "${dir}/calls"
+cat > "${dir}/body"
+`;
+  await installGh(t, dir, script);
+  await editComment(
+    { owner: 'acme', name: 'tool', root: dir },
+    'https://github.com/acme/tool/issues/7#issuecomment-42',
+    '- [x] Parse the flag',
+  );
+  expect(await readFile(join(dir, 'calls'), 'utf8')).toBe(
+    'api --hostname github.com -X PATCH repos/acme/tool/issues/comments/42 -F body=@- --silent\n',
+  );
+  expect(await readFile(join(dir, 'body'), 'utf8')).toBe('- [x] Parse the flag');
 });

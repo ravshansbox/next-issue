@@ -12,7 +12,8 @@ import {
 import { type Config, parseConfig } from '../src/shared/config.mts';
 import { HookError } from '../src/shared/git-commit.mts';
 import { BranchConflict } from '../src/worker/git-land.mts';
-import type { Issue } from '../src/shared/github.mts';
+import type { Repo } from '../src/shared/git.mts';
+import type { Comment, Issue } from '../src/shared/github.mts';
 import type { Context } from '../src/worker/job.mts';
 import { runIssues } from '../src/worker/loop.mts';
 import { Recorder } from '../src/worker/observe.mts';
@@ -367,6 +368,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
     },
     diff: async () => plan.diff ?? 'the diff',
     diffFiles: async () => plan.changedFiles ?? [],
+    editComment: async () => undefined,
     editIssueBody: async (_repo, number, body) => {
       state.bodies.push({ number, body });
     },
@@ -705,6 +707,41 @@ export async function runLoop(
     concurrency,
   });
   return reports;
+}
+
+export function commentThread(target: Harness, earlier: Comment[] = []) {
+  const thread: Comment[] = [];
+  let posted = 0;
+  const add = (author: string, body: string): string => {
+    posted += 1;
+    const url = `https://github.com/acme/tool/issues/7#issuecomment-${posted}`;
+    const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, posted)).toISOString();
+    thread.push({ author, body, url, createdAt });
+    return url;
+  };
+  for (const comment of earlier) {
+    add(comment.author, comment.body);
+  }
+  const commentOnIssue = target.context.ports.commentOnIssue;
+  Object.assign(target.context.ports, {
+    commentOnIssue: async (repo: Repo, issue: number, body: string) => {
+      await commentOnIssue(repo, issue, body);
+      return add(MAINTAINER, body);
+    },
+    editComment: async (_repo: Repo, url: string, body: string) => {
+      const comment = thread.find((entry) => entry.url === url);
+      if (comment === undefined) {
+        throw new Error('gh: HTTP 404');
+      }
+      const recorded = target.comments.indexOf(comment.body);
+      if (recorded !== -1) {
+        target.comments[recorded] = body;
+      }
+      comment.body = body;
+    },
+    threadComments: async () => thread.map((comment) => ({ ...comment })),
+  });
+  return { comments: thread, add };
 }
 
 export function commentFails(target: Harness, error: string): void {

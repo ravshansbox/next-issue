@@ -6,7 +6,6 @@ import { remoteRef } from '../shared/git.mts';
 import { message } from '../shared/errors.mts';
 import { fixRound, type Unfixed } from './fix.mts';
 import { escalateAndFinish } from './handover.mts';
-import { withoutPlan } from './issue-format.mts';
 import {
   AgentChangedHead,
   commentOrLog,
@@ -167,13 +166,7 @@ async function runReviewers(
   const models = roleModels(config, 'reviewer');
   const inputs = createHash('sha256')
     .update(
-      JSON.stringify([
-        before,
-        issue.title,
-        withoutPlan(issue.body),
-        comments,
-        config.models.reviewer ?? null,
-      ]),
+      JSON.stringify([before, issue.title, issue.body, comments, config.models.reviewer ?? null]),
     )
     .digest('hex');
   const kept = state.keptReviews?.inputs === inputs ? state.keptReviews : { inputs, replies: {} };

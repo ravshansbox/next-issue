@@ -358,11 +358,12 @@ export async function commentOrLog(
   job: Run,
   heading: string,
   body: () => string | Promise<string>,
+  publish = (text: string): Promise<void> =>
+    job.context.ports.commentOnIssue(job.context.repo, job.issue.number, text),
 ): Promise<void> {
-  const { context, issue, log } = job;
+  const { log } = job;
   try {
-    const text = fitComment(await body(), COMMENT_CUT);
-    await context.ports.commentOnIssue(context.repo, issue.number, text);
+    await publish(fitComment(await body(), COMMENT_CUT));
   } catch (error) {
     if (runStopped()) {
       throw error;

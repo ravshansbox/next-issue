@@ -9,7 +9,6 @@ export const ISSUE_SECTIONS = [
 
 const OPEN_QUESTIONS = /^ {0,3}#{1,6}[^\S\r\n]+Open questions(?:[^\S\r\n]+#+)?[^\S\r\n]*$/im;
 
-const PLAN = /^ {0,3}##[^\S\r\n]+Plan(?:[^\S\r\n]+#+)?[^\S\r\n]*$/im;
 const TASK = /^ {0,3}[-*+] \[[ xX]\] /;
 const DONE_TASK = /^ {0,3}[-*+] \[[xX]\] /;
 const DISCARDED = /^<!-- discarded: (.*) -->$/;
@@ -116,70 +115,17 @@ export function savedPlan(tasks: string, published: string): string {
   return [tasks, ...discarded.map((listed) => `<!-- discarded: ${listed} -->`)].join('\n');
 }
 
-export function withoutDiscarded(published: string, saved: string): string {
-  const discarded = new Set(
-    saved.split(/\r?\n/).flatMap((line) => DISCARDED.exec(line)?.[1] ?? []),
-  );
-  return unticked(published, (listed) => discarded.has(listed));
+function discardedSteps(saved: string): string[] {
+  return saved.split(/\r?\n/).flatMap((line) => DISCARDED.exec(line)?.[1] ?? []);
 }
 
-function planSection(body: string): { heading: Line; tasks: Line[] } | undefined {
-  const lines = unfenced(body);
-  const position = lines.findIndex((line) => PLAN.test(line.text));
-  if (position === -1) {
-    return undefined;
-  }
-  const after = lines.slice(position + 1);
-  const next = after.findIndex((line) => HEADING.test(line.text));
-  const heading = lines[position]!;
-  return {
-    heading,
-    tasks: after.slice(0, next === -1 ? after.length : next).filter((line) => TASK.test(line.text)),
-  };
-}
-
-export function planOf(body: string): string {
-  return taskLines(
-    planSection(body)
-      ?.tasks.map((line) => line.text)
-      .join('\n') ?? '',
-  );
-}
-
-export function withPlan(body: string, tasks: string): string {
-  const section = planSection(body);
-  if (section === undefined) {
-    const kept = body.trimEnd();
-    return `${kept === '' ? '' : `${kept}\n\n`}## Plan\n\n${tasks}`;
-  }
-  const [first, ...others] = section.tasks;
-  if (first === undefined) {
-    const start = section.heading.index + section.heading.length;
-    const rest = body.slice(start).replace(/^(?:\r?\n)+/, '');
-    return `${body.slice(0, start)}\n\n${tasks}${rest === '' ? '' : `\n\n${rest}`}`;
-  }
-  let edited = `${body.slice(0, first.index)}${tasks}`;
-  let end = first.index + first.length;
-  for (const line of others) {
-    edited += body.slice(end, line.index).replace(/\r?\n$/, '');
-    end = line.index + line.length;
-  }
-  return `${edited}${body.slice(end)}`;
-}
-
-export function withoutPlan(body: string): string {
-  const section = planSection(body);
-  const planned = new Set(
-    section === undefined ? [] : [section.heading, ...section.tasks].map((line) => line.index),
-  );
-  let index = 0;
-  return body
-    .split('\n')
-    .filter((line) => {
-      const start = index;
-      index += line.length + 1;
-      return line.trim() !== '' && !planned.has(start);
-    })
-    .map((line) => line.trimEnd())
+export function discardedTasks(saved: string): string {
+  return discardedSteps(saved)
+    .map((listed) => `- [x] ${listed}`)
     .join('\n');
+}
+
+export function withoutDiscarded(published: string, saved: string): string {
+  const discarded = new Set(discardedSteps(saved));
+  return unticked(published, (listed) => discarded.has(listed));
 }

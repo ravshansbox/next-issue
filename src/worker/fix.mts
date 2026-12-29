@@ -17,6 +17,7 @@ import {
   withoutIssueSuffix,
 } from './job.mts';
 import type { AgentResult } from './agents.mts';
+import { commentImplementation } from './plan.mts';
 import { type FixKind, fixPrompt, formatPrompt, hookPrompt } from './prompts.mts';
 import { pushBranch } from './branch-push.mts';
 import { writeState } from '../shared/state.mts';
@@ -270,18 +271,22 @@ async function formatWork(job: Run): Promise<void> {
   }
 }
 
-async function commentChange(job: Run, note: ChangeNote): Promise<void> {
+export async function commentChange(job: Run, note: ChangeNote): Promise<void> {
   const { context, worktree } = job;
   const { repo, ports } = context;
   const heading = agentHeading(note.agent, note.outcome, note);
-  await commentOrLog(job, heading, async () => {
+  const details = async (): Promise<string[]> => {
     const summary = parseSummary(note.reply);
-    return paragraphs([
-      heading,
+    return [
       commitLink(repo, await ports.revision(worktree)),
       summary === undefined ? '' : truncate(summary, SUMMARY_CHARS, '…'),
-    ]);
-  });
+    ];
+  };
+  if (note.agent === 'Implementer') {
+    await commentImplementation(job, heading, details);
+    return;
+  }
+  await commentOrLog(job, heading, async () => paragraphs([heading, ...(await details())]));
 }
 
 async function hookFix(

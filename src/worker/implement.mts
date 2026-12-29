@@ -1,7 +1,7 @@
 import { parseCommitSubject, parseDone, parseQuestions } from './agent-reply.mts';
 import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
-import { commitWork } from './fix.mts';
+import { type ChangeNote, commentChange, commitWork } from './fix.mts';
 import { editBody } from './editors.mts';
 import { escalateAndFinish, finishDone } from './handover.mts';
 import { numbered, withOpenQuestions } from './issue-format.mts';
@@ -15,7 +15,7 @@ import {
   runRole,
   ignoredByAgents,
 } from './job.mts';
-import { trackingPlan } from './plan.mts';
+import { lacksCommittedComment, trackingPlan } from './plan.mts';
 import { donePrompt, implementPrompt } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
 import { undoingReview } from './review.mts';
@@ -64,7 +64,7 @@ export async function implement(job: Run): Promise<Round> {
     thinking: result.thinking,
   };
   if (!(await commitWork(job, before, subject, 'implementer', { note }))) {
-    const escalated = await useEarlierCommit(job);
+    const escalated = await useEarlierCommit(job, note);
     if (escalated !== undefined) {
       return escalated;
     }
@@ -104,7 +104,7 @@ async function addQuestions(job: Run, questions: string[]): Promise<void> {
   }
 }
 
-async function useEarlierCommit(job: Run): Promise<Round | undefined> {
+async function useEarlierCommit(job: Run, note: ChangeNote): Promise<Round | undefined> {
   const { context, log, state, worktree } = job;
   const evidence = parseDone(state.implementerReply ?? '');
   const landsQaCommit = evidence !== undefined && state.qaRed !== true;
@@ -126,6 +126,9 @@ async function useEarlierCommit(job: Run): Promise<Round | undefined> {
     );
   }
   log.event('implement.earlier', { subject: earlier });
+  if (await lacksCommittedComment(job)) {
+    await commentChange(job, note);
+  }
   state.title = earlier;
   return undefined;
 }
