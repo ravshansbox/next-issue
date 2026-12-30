@@ -36,7 +36,7 @@ type HuntWorktree = { path: string; commit: string; created?: boolean };
 type HuntMemory = {
   emptyAt?: string;
   seenBase?: string;
-  setUpAt?: string;
+  setUpFor?: string;
 };
 
 export async function huntWorktree(
@@ -90,7 +90,7 @@ async function obtainHuntWorktree(context: Context, memory: HuntMemory): Promise
   const { repo, config, base, ports } = context;
   const ready = await oneAtATime(repo.root, () => ports.huntWorktree(repo, base, config.remote));
   if (ready.created) {
-    memory.setUpAt = undefined;
+    memory.setUpFor = undefined;
   }
   return ready;
 }
@@ -100,10 +100,11 @@ async function ensureHuntSetUp(
   memory: HuntMemory,
   { path, commit }: HuntWorktree,
 ): Promise<void> {
-  if (memory.setUpAt !== commit) {
-    memory.setUpAt = undefined;
+  const inputs = JSON.stringify([commit, context.config.commands.setup]);
+  if (memory.setUpFor !== inputs) {
+    memory.setUpFor = undefined;
     await setUpHunt(context, path, commit);
-    memory.setUpAt = commit;
+    memory.setUpFor = inputs;
   }
 }
 

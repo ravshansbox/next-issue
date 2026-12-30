@@ -1,9 +1,10 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type TestContext, vi } from 'vitest';
 import type { AgentRequest } from '../src/worker/agents.mts';
 import { parseArgs } from '../src/shared/args.mts';
 import { CONFIG_FILE } from '../src/shared/config-fields.mts';
+import { setConfigValue } from '../src/shared/config.mts';
 import { run } from '../src/shared/exec.mts';
 import type { Fields } from '../src/shared/render.mts';
 import type { WorkerMessage } from '../src/shared/protocol.mts';
@@ -13,7 +14,7 @@ import { runRepo } from '../src/worker/run.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { onOff } from '../src/worker/switch.mts';
 import { idleGh } from './fake-gh.mts';
-import { ISSUE, result } from './harness.mts';
+import { HARNESS_COMMANDS, ISSUE, result } from './harness.mts';
 import { repository, until, writeConfig } from './helpers.mts';
 import { tempDir } from './temp-dir.mts';
 import { connect } from './worker-harness.mts';
@@ -292,6 +293,51 @@ test('a user who starts a run with --cli and --hunt-severity keeps both after th
   expect(requests[1]!.prompt).toContain('file up to 3 issues');
   expect(requests[1]!.prompt).toContain('File only high and medium findings, not low ones.');
   expect(requests[1]!.cli).toBe('claude');
+});
+
+test('a user who changes commands.setup between hunts sees the next hunter use the new setup on the same base', async (t) => {
+  const setup = (version: string) =>
+    `mkdir -p node_modules && echo ${version} > node_modules/tool-version`;
+  const root = await configuredRoot(t, {
+    huntCap: 2,
+    commands: { ...HARNESS_COMMANDS, setup: setup('old') },
+  });
+  await appendFile(join(root, '.git', 'info', 'exclude'), '\nnode_modules/\n');
+  vi.spyOn(PORTS, 'openIssues').mockResolvedValue([]);
+  vi.spyOn(PORTS, 'ensureLabel').mockResolvedValue(undefined);
+  const versions: string[] = [];
+  vi.spyOn(PORTS, 'runAgent').mockImplementation(async (_recorder, request) => {
+    const installed = await readFile(join(request.cwd, 'node_modules', 'tool-version'), 'utf8');
+    versions.push(installed.trim());
+    return result('issue: https://github.com/acme/reread/issues/9');
+  });
+  const hunting = onOff(true);
+  const watching = onOff(true);
+  const records: Fields[] = [];
+  const ended = runRepo(root, parseArgs(['start', '--watch', 'on', '--hunt', 'on']), {
+    interrupts: {
+      afterIssue: () => !watching.on(),
+      afterRound: () => false,
+      sleep: (_milliseconds, woken) =>
+        new Promise((resolve) => {
+          woken?.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    },
+    hunting,
+    watching,
+    output: () => undefined,
+    onEvent: (record) => records.push(record),
+  });
+  t.onTestFinished(async () => {
+    watching.set(false);
+    await ended;
+  });
+  await until(() => records.some((record) => record.kind === 'hunt.wait'), 'the first hunt');
+  await setConfigValue(root, 'commands.setup', { kind: 'value', value: setup('new') });
+  hunting.set(false);
+  hunting.set(true);
+  await until(() => versions.length === 2, 'the second hunt');
+  expect(versions).toStrictEqual(['old', 'new']);
 });
 
 test(
