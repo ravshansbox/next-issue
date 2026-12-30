@@ -18,10 +18,10 @@ import {
 import { lacksCommittedComment, trackingPlan } from './plan.mts';
 import { donePrompt, implementPrompt } from './prompts.mts';
 import { qaRedOutput } from './qa.mts';
-import { undoingReview } from './review.mts';
+import { askReviewers, numberedFindings } from './review.mts';
 import { planPath, writeState } from '../shared/state.mts';
 import { agentHeading } from '../shared/text.mts';
-import { blockingFindings, formatFindings, parseVerdict } from './verdict.mts';
+import { blockingFindings, panelSummary, type Verdict } from './verdict.mts';
 
 export async function implement(job: Run): Promise<Round> {
   const { context, issue, log, state, worktree, comments, reply } = job;
@@ -144,35 +144,33 @@ function noChangeNote(reply: string): string {
 }
 
 async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
-  const { context, issue, log, state, worktree, comments } = job;
+  const { context, issue, state, worktree, comments } = job;
   const before = await context.ports.revision(worktree);
   state.reviewing = before;
   await writeState(context.repo, state);
   const ignored = await ignoredByAgents(job);
-  const review = await undoingReview(job, before, () =>
-    log.step('review', { alreadyDone: true }, () =>
-      runRole(
-        job,
-        'reviewer',
-        donePrompt(
-          issue,
-          comments,
-          evidence,
-          context.config.commands.testChanged,
-          qaRedOutput(job),
-          ignored,
-          state.qaRed === true,
-        ),
-      ),
-    ),
+  const prompt = donePrompt(
+    issue,
+    comments,
+    evidence,
+    context.config.commands.testChanged,
+    qaRedOutput(job),
+    ignored,
+    state.qaRed === true,
   );
-  const verdict = parseVerdict(review.text);
-  const blocking = verdict === undefined ? [] : blockingFindings(verdict);
-  if (verdict === undefined || blocking.length > 0) {
-    const findings =
-      verdict === undefined
-        ? 'The reviewer gave no verdict.'
-        : `The reviewer disagreed:\n\n${formatFindings(blocking)}`;
+  const { verdicts } = await askReviewers(job, before, prompt, { alreadyDone: true }, [evidence]);
+  delete state.keptReviews;
+  const given = verdicts.filter((verdict): verdict is Verdict => verdict !== undefined);
+  const disagreement = numberedFindings(
+    verdicts.map((verdict) => (verdict === undefined ? [] : blockingFindings(verdict))),
+  );
+  if (given.length < verdicts.length || disagreement !== '') {
+    const findings = [
+      given.length < verdicts.length ? 'The reviewer gave no verdict.' : '',
+      disagreement === '' ? '' : `The reviewer disagreed:\n\n${disagreement}`,
+    ]
+      .filter((part) => part !== '')
+      .join('\n\n');
     return escalateAndFinish(
       job,
       `The implementer produced no change and said the issue is already done: ${evidence}\n\n${findings}`,
@@ -181,6 +179,6 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
   }
   return finishDone(
     job,
-    `${agentHeading('Worker', 'already done')}\n\n${evidence}\n\nReview: ${verdict.summary}`,
+    `${agentHeading('Worker', 'already done')}\n\n${evidence}\n\nReview: ${panelSummary(given)}`,
   );
 }

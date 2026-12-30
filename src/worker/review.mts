@@ -81,7 +81,7 @@ export async function reviewRound(job: Run): Promise<Round> {
   return changesRequestedRound(job, findings, earlier);
 }
 
-function numberedFindings(byReviewer: Finding[][]): string {
+export function numberedFindings(byReviewer: Finding[][]): string {
   return byReviewer
     .map((findings, index) =>
       formatFindings(findings, byReviewer.length > 1 ? index + 1 : undefined),
@@ -165,6 +165,24 @@ async function runReviewers(
     qaRedOutput(job),
     ignored,
   );
+  const { verdicts, reviewers } = await askReviewers(job, before, prompt, fields);
+  return verdicts.every((verdict) => verdict !== undefined)
+    ? { head: before, verdicts, reviewers }
+    : undefined;
+}
+
+export async function askReviewers(
+  job: Run,
+  before: string,
+  prompt: string,
+  fields: Record<string, unknown>,
+  claim: string[] = [],
+): Promise<{
+  verdicts: Array<Verdict | undefined>;
+  reviewers: Array<Participant & { text: string }>;
+}> {
+  const { context, issue, log, state, worktree, comments } = job;
+  const { config, ports } = context;
   const models = roleModels(config, 'reviewer');
   const panel = models.map((model) => {
     try {
@@ -174,7 +192,7 @@ async function runReviewers(
     }
   });
   const inputs = createHash('sha256')
-    .update(JSON.stringify([before, issue.title, issue.body, comments, panel]))
+    .update(JSON.stringify([before, issue.title, issue.body, comments, panel, ...claim]))
     .digest('hex');
   const kept = state.keptReviews?.inputs === inputs ? state.keptReviews : { inputs, replies: {} };
   state.keptReviews = kept;
@@ -209,15 +227,10 @@ async function runReviewers(
     );
   }
   const reviewers = calls.map((call) => fresh.get(call.key) ?? kept.replies[call.key]!);
-  const verdicts = reviewers.flatMap((review) => (review && parseVerdict(review.text)) ?? []);
-  return verdicts.length === reviewers.length ? { head: before, verdicts, reviewers } : undefined;
+  return { verdicts: reviewers.map((review) => parseVerdict(review.text)), reviewers };
 }
 
-export async function undoingReview<T>(
-  job: Run,
-  before: string,
-  review: () => Promise<T>,
-): Promise<T> {
+async function undoingReview<T>(job: Run, before: string, review: () => Promise<T>): Promise<T> {
   let result: T;
   try {
     result = await review();

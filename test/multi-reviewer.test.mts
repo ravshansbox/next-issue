@@ -351,21 +351,73 @@ test('a user with two reviewers of whom one fails briefly sees only that reviewe
   expect(reviews.map((review) => review.model).sort()).toStrictEqual([ALPHA, ALPHA, BRAVO]);
 });
 
-test('a user with two reviewers whose implementer finds the issue already done gets it closed, with each review run on a configured model', async (t) => {
-  const { target, reviews } = await panel(t, [APPROVE], [APPROVE], {
-    commits: [false],
-    implementerText: ['done: src/flag.mts already reads the flag.'],
-  });
+const ALREADY_DONE: Plan = {
+  commits: [false],
+  implementerText: ['done: src/flag.mts already reads the flag.'],
+};
+
+test('a user with two reviewers whose implementer finds the issue already done gets it closed only after both check the claim', async (t) => {
+  const { target, reviews } = await panel(t, [APPROVE], [APPROVE], ALREADY_DONE);
 
   const report = await target.run();
 
   expect(report.outcome, report.reason).toBe('done');
   expect(target.closed).toStrictEqual([7]);
-  expect(reviews.length).toBeGreaterThan(0);
-  for (const review of reviews) {
-    expect([ALPHA, BRAVO]).toContain(review.model);
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA, BRAVO]);
+  for (const { prompt } of reviews) {
+    expect(prompt).toContain('src/flag.mts already reads the flag.');
   }
+  expect(reviews[1]!.prompt).toBe(reviews[0]!.prompt);
 });
+
+const DISPUTES: Array<[string, Reply[], Reply[], string]> = [
+  ['first', [changes('The flag is never read.')], [APPROVE], 'The flag is never read.'],
+  ['second', [APPROVE], [changes('The flag is never read.')], 'The flag is never read.'],
+];
+
+for (const [position, alpha, bravo, finding] of DISPUTES) {
+  test(`a user whose ${position} reviewer disputes an already-done claim gets a hand-over with the finding instead of a closed issue`, async (t) => {
+    const { target, reviews } = await panel(t, alpha, bravo, ALREADY_DONE);
+
+    const report = await target.run();
+
+    expect(report.outcome, report.reason).toBe('needs-human');
+    expect(target.closed).toStrictEqual([]);
+    expect(modelsOf(reviews)).toStrictEqual([ALPHA, BRAVO]);
+    expect(target.issueNotes.at(-1)?.body).toContain(finding);
+  });
+}
+
+test('a user whose second reviewer gives no verdict on an already-done claim gets a hand-over instead of a closed issue', async (t) => {
+  const { target, reviews } = await panel(t, [APPROVE], ['no verdict'], ALREADY_DONE);
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('needs-human');
+  expect(target.closed).toStrictEqual([]);
+  expect(modelsOf(reviews)).toStrictEqual([ALPHA, BRAVO]);
+});
+
+const RETRIED_CLAIMS: Array<[string, string, string[]]> = [
+  ['the same', 'src/flag.mts already reads the flag.', [BRAVO]],
+  ['changed', 'src/options.mts already reads the flag.', [ALPHA, BRAVO]],
+];
+
+for (const [evidence, retried, models] of RETRIED_CLAIMS) {
+  test(`a user who retries an already-done check with ${evidence} evidence after a usage limit sees ${models.length === 1 ? 'only the limited reviewer' : 'every reviewer'} run again`, async (t) => {
+    const { target, reviews } = await panel(t, [APPROVE], [usageLimit(), APPROVE], {
+      commits: [false, false],
+      implementerText: ['done: src/flag.mts already reads the flag.', `done: ${retried}`],
+    });
+    await limitedOnce(target);
+    reviews.length = 0;
+
+    const report = await target.run();
+
+    expect(report.outcome, report.reason).toBe('done');
+    expect(modelsOf(reviews)).toStrictEqual(models);
+  });
+}
 
 test('a user who sets a list of one reviewer model sees one reviewer run with that model', async (t) => {
   const { target, reviews } = await panel(t, [changes('Alpha finding.'), APPROVE], []);
