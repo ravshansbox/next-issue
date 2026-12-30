@@ -354,3 +354,50 @@ test('a user who restarts after the implementer hits a usage limit lands the rev
   const landed = await remoteMain(other);
   expect(await git(other, 'ls-tree', landed, 'vendor')).toBe(`160000 commit ${pin}\tvendor`);
 });
+
+test('a user who restarts after a usage limit lands a staged submodule removal that keeps the local checkout', async (t) => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'library.txt');
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await git(
+    repo.root,
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'add',
+    dependency,
+    'vendor',
+  );
+  await git(repo.root, 'commit', '-qm', 'add vendor');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  const setup = 'git -c protocol.file.allow=always submodule update --init';
+  const config = { commands: { ...CONFIG.commands, setup } };
+  const plan = { root: repo.root, config, qaText: 'no-tests: Remove an unused dependency.' };
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await git(request.cwd, 'rm', '--cached', 'vendor');
+      await git(request.cwd, 'config', '-f', '.gitmodules', '--remove-section', 'submodule.vendor');
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, { ...plan, implementerText: ['commit: build: remove vendor'] });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const report = await resumed.run();
+
+  const setupFailure = resumed.events.find((event) => event.kind === 'setup.fail');
+  expect(report.outcome, String(setupFailure?.stderr ?? report.reason)).toBe('done');
+  const landed = await remoteMain(other);
+  expect(await git(other, 'show', `${landed}:.gitmodules`)).not.toContain('path = vendor');
+  expect(await git(other, 'ls-tree', landed, 'vendor')).toBe('');
+});

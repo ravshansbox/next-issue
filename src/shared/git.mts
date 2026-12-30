@@ -486,7 +486,7 @@ async function restoreGitlinks(cwd: string, parent: string, snapshot: string): P
   const paths: string[] = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1];
-    if (path && /^:\d+ 160000 /.test(fields[index] ?? '')) {
+    if (path && /^:(160000 |\d+ 160000 )/.test(fields[index] ?? '')) {
       paths.push(path);
     }
   }
