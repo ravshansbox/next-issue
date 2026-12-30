@@ -19,6 +19,7 @@ import {
   revision,
   saveEdits,
   setAside,
+  uncommit,
 } from '../src/shared/git.mts';
 import { must } from '../src/shared/exec.mts';
 import { addWorktree } from '../src/shared/worktree.mts';
@@ -268,6 +269,19 @@ test('the worker keeps an ignored file when it discards changes and reports a cl
   await writeFile(join(path, 'deps', 'pkg.txt'), 'installed\n');
   expect(await discardChanges(path, await revision(path))).toBe(false);
   expect(existsSync(join(path, 'deps', 'pkg.txt'))).toBe(true);
+});
+
+test('a user whose change adds an empty file finds the worktree clean after testChanged', async () => {
+  const { repo } = await clones();
+  const { path } = await addWorktree(repo, 3, '3', 'main', 'origin', false);
+  await writeFile(join(path, '__init__.py'), '');
+  await git(path, 'add', '__init__.py');
+  await git(path, 'commit', '-q', '-m', 'add an empty file');
+  const head = await revision(path);
+  await uncommit(path, head);
+  await discardChanges(path, head, '3');
+  expect(await git(path, 'status', '--porcelain')).toBe('');
+  expect(await discardChanges(path, head, '3')).toBe(false);
 });
 
 test('a reviewer that leaves the worktree on a detached HEAD gets branch 3 put back, so a later fixer commit moves branch 3', async () => {

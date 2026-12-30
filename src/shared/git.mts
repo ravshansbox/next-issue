@@ -527,8 +527,24 @@ async function restorePaths(
 
 export async function resetHard(cwd: string, target: string): Promise<void> {
   await git(cwd, ['reset', '--hard', target]);
+  await dropIntentToAdd(cwd, target);
   await git(cwd, ['clean', '-fd']);
   await matchIndexCase(cwd);
+}
+
+async function dropIntentToAdd(cwd: string, target: string): Promise<void> {
+  const added = await gitRaw(cwd, [
+    'diff',
+    '--name-only',
+    '--diff-filter=A',
+    '--ignore-submodules=none',
+    '-z',
+  ]);
+  const paths = added.split('\0').filter(Boolean);
+  if (paths.length > 0) {
+    await git(cwd, ['update-index', '--force-remove', '--', ...paths]);
+    await git(cwd, ['reset', '--hard', target]);
+  }
 }
 
 export async function resetKeepingEdits(cwd: string, target: string): Promise<void> {
@@ -609,7 +625,7 @@ export async function uncommit(
   if (branch !== undefined) {
     await git(cwd, ['update-ref', `refs/heads/${branch}`, commit]);
   }
-  await git(cwd, ['reset', '--mixed', target]);
+  await git(cwd, ['reset', '--mixed', '-N', target]);
 }
 
 export async function setAside(
