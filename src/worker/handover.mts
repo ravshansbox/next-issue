@@ -5,6 +5,7 @@ import { message } from '../shared/errors.mts';
 import { commitLink } from '../shared/gh.mts';
 import type { Issue } from '../shared/github.mts';
 import { HAND_OVER, threadEnd } from './hand-over-comments.mts';
+import { hasLabel } from '../shared/labels.mts';
 import { type Context, type Finished, type Run, setStatus } from './job.mts';
 import { oneAtATime } from '../shared/lock.mts';
 import type { Recorder } from './observe.mts';
@@ -124,6 +125,20 @@ export async function finishClosing(
     resumed: false,
   };
   return (await finishDone(job)).report;
+}
+
+export async function withdrawnReport(job: Run): Promise<Finished | undefined> {
+  const { context, issue, log, state } = job;
+  const { repo, config, ports } = context;
+  const fresh = await ports.viewIssue(repo, issue.number);
+  if (!fresh.open) {
+    return { done: true, report: await dropClosed(context, log, issue, state) };
+  }
+  if (!hasLabel(fresh.labels, config.labels.skip)) {
+    return undefined;
+  }
+  log.event('issue.skip', { title: issue.title, reason: 'stop-label' });
+  return { done: true, report: jobReport(job, 'skipped') };
 }
 
 export async function dropClosed(
