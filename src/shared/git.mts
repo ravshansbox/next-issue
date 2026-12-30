@@ -294,6 +294,25 @@ export async function indexedSubmodules(cwd: string, runGit = git): Promise<stri
   });
 }
 
+export async function changedSubmodules(cwd: string, runGit = git): Promise<string[]> {
+  const changes = await runGit(cwd, [
+    'diff',
+    '--raw',
+    '-z',
+    '--no-renames',
+    '--ignore-submodules=dirty',
+  ]);
+  const fields = changes.split('\0');
+  const paths: string[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const path = fields[index + 1];
+    if (path && fields[index]?.startsWith(':160000 160000 ')) {
+      paths.push(path);
+    }
+  }
+  return paths;
+}
+
 async function resetCheckedOutSubmodules(cwd: string): Promise<void> {
   for (const path of await indexedSubmodules(cwd)) {
     const submodule = join(cwd, path);
@@ -369,7 +388,10 @@ export async function stageEverything(cwd: string): Promise<void> {
 
 const SNAPSHOT_IDENTITY = ['-c', 'user.name=next-issue', '-c', 'user.email=next-issue@localhost'];
 
-async function snapshotTree(cwd: string): Promise<string | undefined> {
+async function snapshotTree(
+  cwd: string,
+  { submoduleMoves = true } = {},
+): Promise<string | undefined> {
   if (!(await isDirty(cwd))) {
     return undefined;
   }
@@ -387,6 +409,7 @@ async function snapshotTree(cwd: string): Promise<string | undefined> {
     const excluded = [
       ...(await untrackedNestedRepositoryExclusions(cwd, runGit)),
       ...(await stagedSubmodules(cwd, runGit)).map(excludePath),
+      ...(submoduleMoves ? [] : (await changedSubmodules(cwd, runGit)).map(excludePath)),
     ];
     await stageAll(cwd, excluded, runGit);
     return await runGit(cwd, ['write-tree']);
@@ -396,7 +419,7 @@ async function snapshotTree(cwd: string): Promise<string | undefined> {
 }
 
 export async function saveEdits(cwd: string): Promise<string | undefined> {
-  const tree = await snapshotTree(cwd);
+  const tree = await snapshotTree(cwd, { submoduleMoves: false });
   if (tree === undefined || tree === (await git(cwd, ['rev-parse', 'HEAD^{tree}']))) {
     return undefined;
   }
@@ -445,6 +468,41 @@ export async function restoreEdits(cwd: string, snapshot: string): Promise<void>
     if (filter === 'd') {
       await matchCase(cwd, paths);
     }
+  }
+  await restoreGitlinks(cwd, parent, snapshot);
+}
+
+async function restoreGitlinks(cwd: string, parent: string, snapshot: string): Promise<void> {
+  const output = await gitRaw(cwd, [
+    'diff-tree',
+    '-r',
+    '--no-renames',
+    '--ignore-submodules=none',
+    '-z',
+    parent,
+    snapshot,
+  ]);
+  const fields = output.split('\0');
+  const paths: string[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const path = fields[index + 1];
+    if (path && /^:\d+ 160000 /.test(fields[index] ?? '')) {
+      paths.push(path);
+    }
+  }
+  if (paths.length > 0) {
+    await must(
+      'git',
+      [
+        'restore',
+        '--source',
+        snapshot,
+        '--staged',
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
+      { cwd, input: paths.map((path) => `:(literal,top)${path}\0`).join('') },
+    );
   }
 }
 

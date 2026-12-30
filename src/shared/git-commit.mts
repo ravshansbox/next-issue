@@ -6,6 +6,7 @@ import {
   excludePath,
   git,
   hasCaseRenames,
+  changedSubmodules,
   indexedSubmodules,
   revision,
   stageAll,
@@ -103,25 +104,6 @@ export async function stageParentFiles(cwd: string): Promise<void> {
     ...(await indexedSubmodules(cwd)).map(excludePath),
   ];
   await stageAll(cwd, excluded);
-}
-
-async function changedSubmodules(cwd: string): Promise<string[]> {
-  const changes = await git(cwd, [
-    'diff',
-    '--raw',
-    '-z',
-    '--no-renames',
-    '--ignore-submodules=dirty',
-  ]);
-  const fields = changes.split('\0');
-  const paths: string[] = [];
-  for (let index = 0; index + 1 < fields.length; index += 2) {
-    const path = fields[index + 1];
-    if (path && fields[index]?.startsWith(':160000 160000 ')) {
-      paths.push(path);
-    }
-  }
-  return paths;
 }
 
 async function unmovedCheckouts(cwd: string, staged: string[]): Promise<string[]> {

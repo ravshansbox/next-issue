@@ -1,9 +1,11 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { AccountError } from '../src/worker/agents.mts';
 import { PORTS } from '../src/worker/ports.mts';
-import { clones, git } from './clones.mts';
+import { clones, commit, git } from './clones.mts';
 import { harness, ISSUE } from './harness.mts';
-import { landedFiles, landedNames, useGit } from './real-git.mts';
+import { landedFiles, landedNames, remoteMain, useGit } from './real-git.mts';
+import { tempDir } from './temp-dir.mts';
 import { expect, test } from 'vitest';
 
 const CONFIG = {
@@ -198,4 +200,157 @@ test('a user who resumes an issue whose stopped implementer edited a glob path d
   const names = await landedNames(other);
   expect(names.includes('a*.txt'), `a*.txt was lost; landed: ${names.join(',')}`).toBe(true);
   expect(names.includes('ab.txt'), `ab.txt landed; landed: ${names.join(',')}`).toBe(false);
+});
+
+test('a user who restarts after the implementer hits a usage limit lands the submodule it staged before pausing', async (t) => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  const pin = await commit(dependency, 'library.txt');
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  const plan = { root: repo.root, config: CONFIG, qaText: 'no-tests: Add a vendor submodule.' };
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await git(
+        request.cwd,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'add',
+        dependency,
+        'vendor',
+      );
+      await writeFile(join(request.cwd, 'kept.txt'), 'kept\n');
+      const unrelated = join(request.cwd, 'unrelated');
+      await git(request.cwd, 'init', '-q', unrelated);
+      await commit(unrelated, 'scratch.txt');
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, { ...plan, implementerText: ['commit: build: add vendor'] });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const report = await resumed.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const landed = await remoteMain(other);
+  expect(await git(other, 'show', `${landed}:.gitmodules`)).toContain('path = vendor');
+  expect(await git(other, 'ls-tree', landed, 'vendor')).toBe(`160000 commit ${pin}\tvendor`);
+  const names = await landedNames(other);
+  expect(names).toContain('kept.txt');
+  expect(names).not.toContain('unrelated');
+});
+
+test('a user who resumes an issue stopped with an unstaged submodule move lands the revision the resumed implementer checks out', async (t) => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'library.txt');
+  const intermediate = await commit(dependency, 'first.txt');
+  const second = await commit(dependency, 'second.txt');
+  await git(dependency, 'checkout', '-q', 'HEAD~2');
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await git(
+    repo.root,
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'add',
+    dependency,
+    'vendor',
+  );
+  await git(repo.root, 'commit', '-qm', 'vendor');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  const setup = 'git -c protocol.file.allow=always submodule update --init';
+  const config = { commands: { ...CONFIG.commands, setup } };
+  const plan = { root: repo.root, config, qaText: 'no-tests: Update the vendor submodule.' };
+  const moveTo = async (cwd: string, target: string) => {
+    await git(join(cwd, 'vendor'), 'checkout', '-q', target);
+  };
+
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await moveTo(request.cwd, intermediate);
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, { ...plan, implementerText: ['commit: build: update vendor'] });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const resumedAgent = resumed.context.ports.runAgent;
+  resumed.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await moveTo(request.cwd, second);
+    }
+    return resumedAgent(recorder, request);
+  };
+  const report = await resumed.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const landed = await remoteMain(other);
+  expect(await git(other, 'ls-tree', landed, 'vendor')).toBe(`160000 commit ${second}\tvendor`);
+});
+
+test('a user who restarts after the implementer hits a usage limit lands the revision it staged for a submodule that git is told to ignore', async (t) => {
+  const dependency = await tempDir();
+  await git(dependency, 'init', '-q', '-b', 'main');
+  await commit(dependency, 'library.txt');
+  const pin = await commit(dependency, 'first.txt');
+  await git(dependency, 'checkout', '-q', 'HEAD~1');
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await git(
+    repo.root,
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'add',
+    dependency,
+    'vendor',
+  );
+  await git(repo.root, 'config', '-f', '.gitmodules', 'submodule.vendor.ignore', 'all');
+  await git(repo.root, 'add', '.gitmodules');
+  await git(repo.root, 'commit', '-qm', 'vendor');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  const setup = 'test -e vendor/.git || git -c protocol.file.allow=always submodule update --init';
+  const config = { commands: { ...CONFIG.commands, setup } };
+  const plan = { root: repo.root, config, qaText: 'no-tests: Update the vendor submodule.' };
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await git(request.cwd, 'update-index', '--cacheinfo', `160000,${pin},vendor`);
+      await writeFile(join(request.cwd, 'kept.txt'), 'kept\n');
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, { ...plan, implementerText: ['commit: build: update vendor'] });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const report = await resumed.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const landed = await remoteMain(other);
+  expect(await git(other, 'ls-tree', landed, 'vendor')).toBe(`160000 commit ${pin}\tvendor`);
 });

@@ -367,7 +367,14 @@ async function contentsOf(root: string, paths: string[]): Promise<(string | unde
 
 test('the worker restores every edit after discarding changes when the changed paths are longer than the argument limit', async () => {
   const { repo } = await clones();
-  const special = ['with space.txt', 'line\nbreak.txt', '*', ':colon.txt', ':(glob)**'];
+  const special = [
+    'with space.txt',
+    'line\nbreak.txt',
+    '*',
+    ':colon.txt',
+    ':(glob)**',
+    ':100644 160000 example',
+  ];
   const edited = [...(await pathsOverArgumentLimit(repo.root, 'e')), ...special];
   const deleted = [
     ...(await pathsOverArgumentLimit(repo.root, 'd')),
