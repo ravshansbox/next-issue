@@ -28,8 +28,9 @@ export async function escalateAndFinish(
   if (!preserveWorktree && !job.handedOver) {
     await putBackBeforeHandOver(job.context, job.log, job.issue, job.state, job.worktree);
   }
+  let labelSeen: boolean;
   try {
-    await handOver(
+    labelSeen = await handOver(
       job.context,
       job.log,
       job.issue.number,
@@ -55,7 +56,8 @@ export async function escalateAndFinish(
       report: { ...report, ...githubOutage(error) },
     };
   }
-  return { done: true, report: await finish(job, 'needs-human', reason, preserveWorktree) };
+  const report = await finish(job, 'needs-human', reason, preserveWorktree);
+  return { done: true, report: { ...report, ...(labelSeen ? { labelSeen } : {}) } };
 }
 
 function savedIn(aside: string | undefined): string {
@@ -372,7 +374,7 @@ async function handOver(
   reason: string,
   earlier?: PendingHandOver,
   preserveWorktree = false,
-): Promise<void> {
+): Promise<boolean> {
   const { repo, ports, config } = context;
   const first = preserveWorktree
     ? { reason, preserveWorktree }
@@ -388,6 +390,7 @@ async function handOver(
     ...taken
   } = state;
   let pending: PendingHandOver | undefined = first;
+  let labelSeen: boolean;
   try {
     const since =
       first?.since ??
@@ -401,11 +404,16 @@ async function handOver(
     await setStatus(context, issue, config.labels.needsHuman, [config.labels.ready]);
     pending = { ...pending, labelled: true };
     await writeState(repo, { ...taken, pendingHandOver: pending });
+    labelSeen = await ports.viewIssue(repo, issue).then(
+      ({ labels }) => hasLabel(labels, config.labels.needsHuman),
+      () => false,
+    );
     await ports.commentOnIssue(repo, issue, handOverComment(commentReason));
   } catch (error) {
     throw new HandOverFailed(keptReason, error, pending);
   }
   await writeState(repo, { ...taken, handedOver: true });
+  return labelSeen;
 }
 
 class HandOverFailed extends Error {
@@ -446,10 +454,11 @@ export async function claimedError(
   }
   const preserveWorktree = error instanceof BranchFastForwardError;
   let handedOver = false;
+  let labelSeen = false;
   let handOverFailure: unknown;
   try {
     const kept = error instanceof HandOverFailed ? error.pending : earlier;
-    await handOver(
+    labelSeen = await handOver(
       context,
       log,
       issue.number,
@@ -470,6 +479,7 @@ export async function claimedError(
   return {
     ...issueReport(issue.number, 'error', state, started, reason),
     ...(handedOver ? { handedOver } : {}),
+    ...(labelSeen ? { labelSeen } : {}),
     ...githubOutage(handOverFailure),
   };
 }

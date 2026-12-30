@@ -194,9 +194,43 @@ test('a person who answers the issue whose revert failed while the batch still r
     }
     return runAgent(recorder, request);
   };
+  holdUntilRevertOfFirst(target, 9);
   await runIssues(loopOf(target, 1));
   expect([...target.closed].sort()).toStrictEqual([7, 8, 9]);
 }, 10_000);
+
+for (const [name, act, closed] of [
+  [
+    'answers',
+    (target: Batch) => {
+      target.open[0]!.labels = [];
+    },
+    [7, 8, 9],
+  ],
+  [
+    'adds the skip label to',
+    (target: Batch) => {
+      target.open[0]!.labels = ['status:blocked'];
+    },
+    [8, 9],
+  ],
+] as const) {
+  test(`a person who ${name} the issue whose revert failed as soon as its hand-over is posted gets every held issue landed without a restart`, async (t) => {
+    const target = await batch(t, [7, 8, 9], { revertFails: true, baseMoved: true });
+    const { ports } = target.context;
+    const commentOnIssue = ports.commentOnIssue;
+    let acted = false;
+    ports.commentOnIssue = async (repo, number, body) => {
+      await commentOnIssue(repo, number, body);
+      if (!acted && number === 7 && body.includes('needs help')) {
+        acted = true;
+        act(target);
+      }
+    };
+    await runIssues(loopOf(target, 1));
+    expect([...target.closed].sort()).toStrictEqual(closed);
+  }, 10_000);
+}
 
 for (const [name, giveUp] of [
   [
@@ -229,6 +263,7 @@ for (const [name, giveUp] of [
       }
       return runAgent(recorder, request);
     };
+    holdUntilRevertOfFirst(target, 9);
     await runIssues(loopOf(target, 1));
     expect([...target.closed].sort()).toStrictEqual([8, 9]);
   }, 10_000);

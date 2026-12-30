@@ -11,6 +11,7 @@ export type IssueReport = {
   ms: number;
   halt?: boolean;
   handedOver?: boolean;
+  labelSeen?: boolean;
   unreachable?: boolean;
   blocked?: boolean;
 };

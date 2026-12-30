@@ -5,7 +5,7 @@ import type { IssueReport } from '../shared/summary.mts';
 
 export type IssueResult = IssueReport & { silent?: true };
 
-type Batch = { issues: Issue[]; hitLimit: boolean; unsettled?: number[] };
+type Batch = { issues: Issue[]; hitLimit: boolean; unsettled?: number[]; waiting?: number[] };
 
 export type Loop = {
   issues: (running?: ReadonlySet<number>) => Promise<Issue[] | Batch>;
@@ -30,6 +30,7 @@ type Tried = {
   labels: Map<number, string | undefined>;
   blocked: Set<number>;
   held: Set<number>;
+  labelSeen: Set<number>;
 };
 
 export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<LoopResult> {
@@ -52,6 +53,7 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
     labels: new Map(),
     blocked: new Set(),
     held: new Set(),
+    labelSeen: new Set(),
   };
   for (;;) {
     if (stopped && !loop.stop()) {
@@ -108,6 +110,9 @@ export async function runIssues(loop: Loop, seen = new Set<number>()): Promise<L
     reports.push(report);
     if (retryable(report)) {
       tried.ended.add(issue);
+    }
+    if (report.labelSeen === true) {
+      tried.labelSeen.add(issue);
     }
     if (report.blocked === true) {
       tried.blocked.add(issue);
@@ -171,13 +176,13 @@ async function claimIssues(
     return { claiming: false, unclaimed: false };
   }
   const batch = await loop.issues(new Set(pool.running.keys()));
-  const { issues, hitLimit, unsettled }: Batch = Array.isArray(batch)
+  const { issues, hitLimit, unsettled, waiting }: Batch = Array.isArray(batch)
     ? { issues: batch, hitLimit: false }
     : batch;
   if (loop.stop()) {
     return { claiming: false, unclaimed: false };
   }
-  readmitChanged(issues, seen, tried);
+  readmitChanged(issues, waiting, seen, tried);
   if (unsettled !== undefined) {
     readmitSettled(seen, tried, unsettled);
   }
@@ -211,8 +216,14 @@ function retryable(report: IssueReport): boolean {
   return report.outcome !== 'done' && (report.outcome !== 'error' || report.handedOver === true);
 }
 
-function readmitChanged(issues: Issue[], seen: Set<number>, tried: Tried): void {
+function readmitChanged(
+  issues: Issue[],
+  waiting: number[] | undefined,
+  seen: Set<number>,
+  tried: Tried,
+): void {
   const listed = new Map(issues.map((issue) => [issue.number, labelKey(issue)]));
+  const open = new Set(issues.filter((issue) => !issue.closed).map((issue) => issue.number));
   for (const [number, labels] of tried.labels) {
     if (listed.has(number) && listed.get(number) !== labels) {
       tried.labels.delete(number);
@@ -222,9 +233,19 @@ function readmitChanged(issues: Issue[], seen: Set<number>, tried: Tried): void 
     }
   }
   for (const number of tried.ended) {
-    tried.labels.set(number, listed.get(number));
+    const answered =
+      tried.labelSeen.has(number) &&
+      open.has(number) &&
+      waiting !== undefined &&
+      !waiting.includes(number);
+    if (answered) {
+      seen.delete(number);
+    } else {
+      tried.labels.set(number, listed.get(number));
+    }
   }
   tried.ended.clear();
+  tried.labelSeen.clear();
 }
 
 function readmit(seen: Set<number>, tried: Tried, waiting: Set<number>): void {

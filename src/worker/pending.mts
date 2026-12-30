@@ -19,7 +19,7 @@ export async function pendingIssues(context: Context): Promise<Issue[]> {
 export async function pendingIssueBatch(
   context: Context,
   running?: ReadonlySet<number>,
-): Promise<{ issues: Issue[]; hitLimit: boolean; unsettled: number[] }> {
+): Promise<{ issues: Issue[]; hitLimit: boolean; unsettled: number[]; waiting: number[] }> {
   const { repo, config, ports } = context;
   const found = await listedIssues(ports, repo, config.labels, config.issueLimit, running);
   const { issues, hitLimit } = found;
@@ -62,7 +62,7 @@ export async function pendingIssueBatch(
   const unsettled = [...states]
     .filter(([number, state]) => state === 'broken' || blocking.has(number))
     .map(([number]) => number);
-  return { issues, hitLimit, unsettled };
+  return { issues, hitLimit, unsettled, waiting };
 }
 
 function recordQueue(
