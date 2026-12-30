@@ -478,18 +478,19 @@ export async function worktreeTree(cwd: string): Promise<string> {
 
 export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {
   const parent = await git(cwd, ['rev-parse', `${snapshot}^`]);
-  for (const filter of ['D', 'd']) {
-    const paths = await changedPaths(cwd, parent, snapshot, filter);
-    if (paths.length > 0) {
-      await restorePaths(cwd, snapshot, '--worktree', paths);
+  for (const [source, target] of [
+    [snapshot, '--worktree'],
+    [`${snapshot}^2`, '--staged'],
+  ] as const) {
+    for (const filter of ['D', 'd']) {
+      const paths = await changedPaths(cwd, parent, source, filter);
+      if (paths.length > 0) {
+        await restorePaths(cwd, source, target, paths);
+      }
+      if (filter === 'd' && target === '--worktree') {
+        await matchCase(cwd, paths);
+      }
     }
-    if (filter === 'd') {
-      await matchCase(cwd, paths);
-    }
-  }
-  const staged = await changedPaths(cwd, parent, `${snapshot}^2`);
-  if (staged.length > 0) {
-    await restorePaths(cwd, `${snapshot}^2`, '--staged', staged);
   }
 }
 
@@ -497,14 +498,14 @@ async function changedPaths(
   cwd: string,
   from: string,
   to: string,
-  filter?: string,
+  filter: string,
 ): Promise<string[]> {
   const output = await gitRaw(cwd, [
     'diff',
     '--name-only',
     '--no-renames',
     '--ignore-submodules=none',
-    ...(filter === undefined ? [] : [`--diff-filter=${filter}`]),
+    `--diff-filter=${filter}`,
     '-z',
     from,
     to,

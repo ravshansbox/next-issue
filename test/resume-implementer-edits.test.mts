@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AccountError } from '../src/worker/agents.mts';
 import { PORTS } from '../src/worker/ports.mts';
@@ -440,4 +440,43 @@ test('a user who restarts after a usage limit lands the ignored file the impleme
   expect(files['usage.md']).toBe('See sample.log for an example.');
   expect(files['sample.log']).toBe('Sample input');
   expect(files['debug.log']).toBeUndefined();
+});
+
+test('a user who restarts after a usage limit lands the staged replacement of a directory with a file', async (t) => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await mkdir(join(repo.root, 'config.json'));
+  await writeFile(join(repo.root, 'config.json', 'defaults.json'), '{}\n');
+  await git(repo.root, 'add', 'config.json');
+  await git(repo.root, 'commit', '-qm', 'Track defaults in a directory');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  const plan = { root: repo.root, config: CONFIG, qaText: 'no-tests: Flatten a JSON fixture.' };
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await git(request.cwd, 'rm', '-r', 'config.json');
+      await writeFile(join(request.cwd, 'config.json'), '{"enabled": true}\n');
+      await git(request.cwd, 'add', 'config.json');
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, {
+    ...plan,
+    implementerText: ['commit: chore: flatten fixture'],
+  });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const report = await resumed.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const files = await landedFiles(other);
+  expect(files['config.json']).toBe('{"enabled": true}');
+  expect(files['config.json/defaults.json']).toBeUndefined();
 });
