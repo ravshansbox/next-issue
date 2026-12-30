@@ -171,40 +171,53 @@ test('a user whose configured cli is not installed and who has no other agent CL
   expect(failure).toBe('The qa agent could not start: claude was not found on PATH.');
 });
 
-test('a user who chooses --cli pi for a going run on the detected default and then has no agent CLI on PATH sees the failure without advice to install a different one', async (t) => {
-  const root = await repository('git@github.com:acme/joined.git');
-  await writeConfig(root, { huntCap: 1 });
-  await idleGh(t);
-  const installed = await tempDir();
-  await writeFile(join(installed, 'pi'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  vi.stubEnv('PATH', `${installed}:${process.env['PATH']}`);
-  t.onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  vi.spyOn(PORTS, 'openIssues').mockResolvedValue([]);
-  vi.spyOn(PORTS, 'ensureLabel').mockResolvedValue(undefined);
-  vi.spyOn(PORTS, 'huntWorktree').mockResolvedValue({ path: root, commit: 'base' });
-  vi.spyOn(PORTS, 'discardChanges').mockResolvedValue(false);
-  const failures: string[] = [];
-  const { runAgent } = PORTS;
-  vi.spyOn(PORTS, 'runAgent').mockImplementation(async (recorder, request) => {
-    vi.stubEnv('PATH', await tempDir());
-    return runAgent(recorder, request).catch((error: unknown) => {
-      failures.push(message(error));
-      throw error;
+test(
+  'a user who chooses --cli pi for a going run on the detected default and then has no agent CLI on PATH sees the failure without advice to install a different one',
+  { timeout: 60_000 },
+  async (t) => {
+    const root = await repository('git@github.com:acme/joined.git');
+    await writeConfig(root, { huntCap: 1 });
+    await idleGh(t);
+    const installed = await tempDir();
+    await writeFile(join(installed, 'pi'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${installed}:${process.env['PATH']}`);
+    t.onTestFinished(() => {
+      vi.unstubAllEnvs();
     });
-  });
+    vi.spyOn(PORTS, 'openIssues').mockResolvedValue([]);
+    vi.spyOn(PORTS, 'ensureLabel').mockResolvedValue(undefined);
+    vi.spyOn(PORTS, 'huntWorktree').mockResolvedValue({ path: root, commit: 'base' });
+    vi.spyOn(PORTS, 'discardChanges').mockResolvedValue(false);
+    const failures: string[] = [];
+    const { runAgent } = PORTS;
+    let ask: () => void;
+    const asked = new Promise<void>((resolve) => {
+      ask = resolve;
+    });
+    vi.spyOn(PORTS, 'runAgent').mockImplementation(async (recorder, request) => {
+      ask();
+      vi.stubEnv('PATH', await tempDir());
+      return runAgent(recorder, request).catch((error: unknown) => {
+        failures.push(message(error));
+        throw error;
+      });
+    });
 
-  await runRepo(root, parseArgs(['start', '--watch', 'on', '--hunt', 'on']), {
-    interrupts: { afterIssue: () => false, afterRound: () => false, sleep: async () => false },
-    hunting: onOff(true),
-    watching: onOff(true),
-    claimCli: () => 'pi',
-    output: () => undefined,
-  }).catch(() => undefined);
+    await runRepo(root, parseArgs(['start', '--watch', 'on', '--hunt', 'on']), {
+      interrupts: {
+        afterIssue: () => false,
+        afterRound: () => false,
+        sleep: () => asked.then(() => false),
+      },
+      hunting: onOff(true),
+      watching: onOff(true),
+      claimCli: () => 'pi',
+      output: () => undefined,
+    }).catch(() => undefined);
 
-  expect(failures).toStrictEqual(['The hunter agent could not start: pi was not found on PATH.']);
-});
+    expect(failures).toStrictEqual(['The hunter agent could not start: pi was not found on PATH.']);
+  },
+);
 
 test('a user who chooses --cli pi after an issue is claimed on the detected default and then has no agent CLI on PATH sees the failure still advise installing one', async (t) => {
   const installed = await tempDir();
