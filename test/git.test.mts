@@ -401,3 +401,46 @@ test('the worker restores every edit after discarding changes when the changed p
   );
   expect(deleted.filter((path) => existsSync(join(repo.root, path)))).toEqual([]);
 });
+
+test('the harness putting edits back after an agent left a merge conflict in the index keeps the conflicted and force-added files', async () => {
+  const { repo } = await clones();
+  await writeFile(join(repo.root, '.gitignore'), '*.log\n');
+  await git(repo.root, 'add', '.gitignore');
+  await git(repo.root, 'commit', '-qm', 'ignore logs');
+  await writeFile(join(repo.root, 'a.txt'), 'stashed\n');
+  await git(repo.root, 'stash', '-q');
+  await writeFile(join(repo.root, 'a.txt'), 'committed\n');
+  await git(repo.root, 'commit', '-qam', 'change a');
+  await expect(git(repo.root, 'stash', 'pop')).rejects.toThrow();
+  await writeFile(join(repo.root, 'sample.log'), 'sample\n');
+  await git(repo.root, 'add', '-f', 'sample.log');
+  const head = await revision(repo.root);
+  const conflicted = await readFile(join(repo.root, 'a.txt'), 'utf8');
+
+  const edits = await saveEdits(repo.root);
+  await discardChanges(repo.root, head);
+  await restoreEdits(repo.root, edits!);
+
+  expect(await readFile(join(repo.root, 'a.txt'), 'utf8')).toBe(conflicted);
+  expect(await git(repo.root, 'ls-files', 'sample.log')).toBe('sample.log');
+});
+
+test('the harness putting edits back over more conflicted paths than the argument limit keeps the edits', async () => {
+  const { repo } = await clones();
+  const conflicted = await pathsOverArgumentLimit(repo.root, 'c');
+  const head = await revision(repo.root);
+  const blob = await git(repo.root, 'rev-parse', 'HEAD:a.txt');
+  await must('git', ['update-index', '--index-info'], {
+    cwd: repo.root,
+    input: conflicted
+      .flatMap((path) => [2, 3].map((stage) => `100644 ${blob} ${stage}\t${path}\n`))
+      .join(''),
+  });
+  await writeFile(join(repo.root, 'a.txt'), 'edited\n');
+
+  const edits = await saveEdits(repo.root);
+  await discardChanges(repo.root, head);
+  await restoreEdits(repo.root, edits!);
+
+  expect(await readFile(join(repo.root, 'a.txt'), 'utf8')).toBe('edited\n');
+});

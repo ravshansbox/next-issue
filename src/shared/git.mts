@@ -323,6 +323,14 @@ async function resetCheckedOutSubmodules(cwd: string): Promise<void> {
   }
 }
 
+function literalPath(path: string): string {
+  return `:(literal,top)${path}`;
+}
+
+function pathspecInput(paths: string[]): string {
+  return paths.map((path) => `${literalPath(path)}\0`).join('');
+}
+
 export function excludePath(path: string): string {
   return `:(exclude,literal,top)${path}`;
 }
@@ -388,6 +396,26 @@ export async function stageEverything(cwd: string): Promise<void> {
 
 const SNAPSHOT_IDENTITY = ['-c', 'user.name=next-issue', '-c', 'user.email=next-issue@localhost'];
 
+type IndexGit = (cwd: string, args: string[], input?: string) => Promise<string>;
+
+async function withIndexCopy<T>(cwd: string, use: (runGit: IndexGit) => Promise<T>): Promise<T> {
+  const liveIndex = resolve(cwd, await git(cwd, ['rev-parse', '--git-path', 'index']));
+  const folder = await mkdtemp(join(tmpdir(), 'next-issue-index-'));
+  const index = join(folder, 'index');
+  const runGit: IndexGit = (cwd, args, input) =>
+    must('git', args, { cwd, input, env: { GIT_INDEX_FILE: index } });
+  try {
+    await copyFile(liveIndex, index).catch((error: unknown) => {
+      if (!hasCode(error, 'ENOENT')) {
+        throw error;
+      }
+    });
+    return await use(runGit);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
 async function snapshotTree(
   cwd: string,
   { submoduleMoves = true } = {},
@@ -395,43 +423,53 @@ async function snapshotTree(
   if (!(await isDirty(cwd))) {
     return undefined;
   }
-  const liveIndex = resolve(cwd, await git(cwd, ['rev-parse', '--git-path', 'index']));
-  const folder = await mkdtemp(join(tmpdir(), 'next-issue-index-'));
-  const index = join(folder, 'index');
-  const runGit = (cwd: string, args: string[]) =>
-    must('git', args, { cwd, env: { GIT_INDEX_FILE: index } });
-  try {
-    await copyFile(liveIndex, index).catch((error: unknown) => {
-      if (!hasCode(error, 'ENOENT')) {
-        throw error;
-      }
-    });
+  return withIndexCopy(cwd, async (runGit) => {
     const excluded = [
       ...(await untrackedNestedRepositoryExclusions(cwd, runGit)),
       ...(await stagedSubmodules(cwd, runGit)).map(excludePath),
       ...(submoduleMoves ? [] : (await changedSubmodules(cwd, runGit)).map(excludePath)),
     ];
     await stageAll(cwd, excluded, runGit);
-    return await runGit(cwd, ['write-tree']);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+    return runGit(cwd, ['write-tree']);
+  });
+}
+
+async function stagedTree(cwd: string): Promise<string> {
+  return withIndexCopy(cwd, async (runGit) => {
+    const conflicted = await runGit(cwd, ['diff', '--name-only', '--diff-filter=U', '-z']);
+    const paths = conflicted.split('\0').filter(Boolean);
+    if (paths.length > 0) {
+      await runGit(
+        cwd,
+        ['reset', '-q', '--pathspec-from-file=-', '--pathspec-file-nul', 'HEAD'],
+        pathspecInput(paths),
+      );
+    }
+    return runGit(cwd, ['write-tree']);
+  });
 }
 
 export async function saveEdits(cwd: string): Promise<string | undefined> {
   const tree = await snapshotTree(cwd, { submoduleMoves: false });
-  if (tree === undefined || tree === (await git(cwd, ['rev-parse', 'HEAD^{tree}']))) {
+  if (tree === undefined) {
     return undefined;
   }
-  return git(cwd, [
-    ...SNAPSHOT_IDENTITY,
-    'commit-tree',
-    tree,
-    '-p',
-    'HEAD',
-    '-m',
-    'next-issue: edits',
-  ]);
+  const staged = await stagedTree(cwd);
+  const head = await git(cwd, ['rev-parse', 'HEAD^{tree}']);
+  if (tree === head && staged === head) {
+    return undefined;
+  }
+  const record = (content: string, message: string, ...parents: string[]) =>
+    git(cwd, [
+      ...SNAPSHOT_IDENTITY,
+      'commit-tree',
+      content,
+      ...parents.flatMap((parent) => ['-p', parent]),
+      '-m',
+      message,
+    ]);
+  const index = await record(staged, 'next-issue: staged edits', 'HEAD');
+  return record(tree, 'next-issue: edits', 'HEAD', index);
 }
 
 export async function worktreeTree(cwd: string): Promise<string> {
@@ -441,69 +479,50 @@ export async function worktreeTree(cwd: string): Promise<string> {
 export async function restoreEdits(cwd: string, snapshot: string): Promise<void> {
   const parent = await git(cwd, ['rev-parse', `${snapshot}^`]);
   for (const filter of ['D', 'd']) {
-    const output = await gitRaw(cwd, [
-      'diff',
-      '--name-only',
-      '--no-renames',
-      `--diff-filter=${filter}`,
-      '-z',
-      parent,
-      snapshot,
-    ]);
-    const paths = output.split('\0').filter(Boolean);
+    const paths = await changedPaths(cwd, parent, snapshot, filter);
     if (paths.length > 0) {
-      await must(
-        'git',
-        [
-          'restore',
-          '--source',
-          snapshot,
-          '--worktree',
-          '--pathspec-from-file=-',
-          '--pathspec-file-nul',
-        ],
-        { cwd, input: paths.map((path) => `:(literal,top)${path}\0`).join('') },
-      );
+      await restorePaths(cwd, snapshot, '--worktree', paths);
     }
     if (filter === 'd') {
       await matchCase(cwd, paths);
     }
   }
-  await restoreGitlinks(cwd, parent, snapshot);
+  const staged = await changedPaths(cwd, parent, `${snapshot}^2`);
+  if (staged.length > 0) {
+    await restorePaths(cwd, `${snapshot}^2`, '--staged', staged);
+  }
 }
 
-async function restoreGitlinks(cwd: string, parent: string, snapshot: string): Promise<void> {
+async function changedPaths(
+  cwd: string,
+  from: string,
+  to: string,
+  filter?: string,
+): Promise<string[]> {
   const output = await gitRaw(cwd, [
-    'diff-tree',
-    '-r',
+    'diff',
+    '--name-only',
     '--no-renames',
     '--ignore-submodules=none',
+    ...(filter === undefined ? [] : [`--diff-filter=${filter}`]),
     '-z',
-    parent,
-    snapshot,
+    from,
+    to,
   ]);
-  const fields = output.split('\0');
-  const paths: string[] = [];
-  for (let index = 0; index + 1 < fields.length; index += 2) {
-    const path = fields[index + 1];
-    if (path && /^:(160000 |\d+ 160000 )/.test(fields[index] ?? '')) {
-      paths.push(path);
-    }
-  }
-  if (paths.length > 0) {
-    await must(
-      'git',
-      [
-        'restore',
-        '--source',
-        snapshot,
-        '--staged',
-        '--pathspec-from-file=-',
-        '--pathspec-file-nul',
-      ],
-      { cwd, input: paths.map((path) => `:(literal,top)${path}\0`).join('') },
-    );
-  }
+  return output.split('\0').filter(Boolean);
+}
+
+async function restorePaths(
+  cwd: string,
+  source: string,
+  target: '--worktree' | '--staged',
+  paths: string[],
+): Promise<void> {
+  await must(
+    'git',
+    ['restore', '--source', source, target, '--pathspec-from-file=-', '--pathspec-file-nul'],
+    { cwd, input: pathspecInput(paths) },
+  );
 }
 
 export async function resetHard(cwd: string, target: string): Promise<void> {

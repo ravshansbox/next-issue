@@ -401,3 +401,43 @@ test('a user who restarts after a usage limit lands a staged submodule removal t
   expect(await git(other, 'show', `${landed}:.gitmodules`)).not.toContain('path = vendor');
   expect(await git(other, 'ls-tree', landed, 'vendor')).toBe('');
 });
+
+test('a user who restarts after a usage limit lands the ignored file the implementer force-added and not the one it never staged', async (t) => {
+  const { repo, other } = await clones();
+  await git(repo.root, 'config', 'user.name', 't');
+  await git(repo.root, 'config', 'user.email', 't@t');
+  await writeFile(join(repo.root, '.gitignore'), '*.log\n');
+  await git(repo.root, 'add', '.gitignore');
+  await git(repo.root, 'commit', '-qm', 'Ignore runtime logs');
+  await git(repo.root, 'push', '-q', 'origin', 'main');
+  const plan = { root: repo.root, config: CONFIG, qaText: 'no-tests: Add a sample parser input.' };
+  const first = await harness(t, plan);
+  useGit(first, async () => undefined);
+  Object.assign(first.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const agent = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      await writeFile(join(request.cwd, 'sample.log'), 'Sample input\n');
+      await git(request.cwd, 'add', '-f', 'sample.log');
+      await writeFile(join(request.cwd, 'debug.log'), 'Debug output\n');
+      await writeFile(join(request.cwd, 'usage.md'), 'See sample.log for an example.\n');
+      throw new AccountError('implementer', 'rate_limit', 'You have hit your limit');
+    }
+    return agent(recorder, request);
+  };
+  await expect(first.run()).rejects.toThrow('rate_limit');
+
+  const resumed = await harness(t, {
+    ...plan,
+    implementerText: ['commit: docs: add parser example'],
+  });
+  useGit(resumed, async () => undefined);
+  Object.assign(resumed.context.ports, { runSetup: PORTS.runSetup, runCheck: PORTS.runCheck });
+  const report = await resumed.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  const files = await landedFiles(other);
+  expect(files['usage.md']).toBe('See sample.log for an example.');
+  expect(files['sample.log']).toBe('Sample input');
+  expect(files['debug.log']).toBeUndefined();
+});
