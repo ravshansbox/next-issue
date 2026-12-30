@@ -492,7 +492,7 @@ function installHint(): string {
   return detectCli() === undefined ? ` Install ${oneOf(CLIS)} and make it available on PATH.` : '';
 }
 
-function selectModel(
+export function selectModel(
   fallback: Cli,
   setting: string | undefined,
 ): { cli: Cli; model?: string; thinking?: string } {

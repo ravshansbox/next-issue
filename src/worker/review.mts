@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type AgentResult, passesWithTime } from './agents.mts';
+import { type AgentResult, passesWithTime, selectModel } from './agents.mts';
 import { evenWhenStopped, runStopped } from '../shared/children.mts';
 import { budgetUse, refundIfCut, spendBudget } from './budget.mts';
 import { remoteRef } from '../shared/git.mts';
@@ -166,10 +166,15 @@ async function runReviewers(
     ignored,
   );
   const models = roleModels(config, 'reviewer');
+  const panel = models.map((model) => {
+    try {
+      return selectModel(job.cli, model);
+    } catch {
+      return model;
+    }
+  });
   const inputs = createHash('sha256')
-    .update(
-      JSON.stringify([before, issue.title, issue.body, comments, config.models.reviewer ?? null]),
-    )
+    .update(JSON.stringify([before, issue.title, issue.body, comments, panel]))
     .digest('hex');
   const kept = state.keptReviews?.inputs === inputs ? state.keptReviews : { inputs, replies: {} };
   state.keptReviews = kept;

@@ -103,6 +103,19 @@ for (const { role, models, plan } of ROLES) {
   });
 }
 
+test('a user whose reviewer list holds a thinking level that the CLI does not support sees the run fail naming the model, with no issue handed over and the later issues left alone', async (t) => {
+  const models = { reviewer: ['opus:off'] as unknown as string };
+  const target = await withRejectedModel(t, { config: { cli: 'claude', models } }, 'reviewer');
+
+  const result = await run(target);
+
+  assertNoHandOver(target);
+  expect(message(result.crash?.failure)).toBe(
+    'The thinking level off of the model opus:off is not supported by claude. Use one of: low, medium, high, xhigh, max.',
+  );
+  expect([...new Set(target.machines)]).toStrictEqual([1]);
+});
+
 test('a user who watches while the CLI cannot use the configured model sees the run fail naming the model without a wait', async (t) => {
   const target = await withRejectedModel(t, {
     config: { cli: 'claude', models: { default: PI_MODEL } },

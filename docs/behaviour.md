@@ -166,7 +166,7 @@ A list with one entry works as a single setting. With more entries, every model 
 
 When a reviewer fails, times out or gives no verdict, the issue is handled as when a single reviewer does, and nothing is approved. The harness waits for the other reviewers to end before it cleans up.
 
-Finished reviews are kept in the state of the issue, also across a restart of the worker. The next try of the same review round, such as one after a quota limit, calls only the reviewers that have not given a verdict. The reviewers all run again when the head commit of the issue branch, the issue title or body, the comments given to the reviewer or the `models.reviewer` setting has changed. Kept reviews are not reused in a later review round, and are dropped when an agent changes HEAD.
+Finished reviews are kept in the state of the issue, also across a restart of the worker. The next try of the same review round, such as one after a quota limit, calls only the reviewers that have not given a verdict. The reviewers all run again when the head commit of the issue branch, the issue title or body, the comments given to the reviewer or the CLI, model or thinking level of a reviewer has changed. So a CLI switch runs the reviewers again, unless every reviewer setting names its own CLI. Kept reviews are not reused in a later review round, and are dropped when an agent changes HEAD.
 
 The review comment on GitHub heads each reviewer with its model and thinking level, such as `Reviewer · gpt-5 · high` for one reviewer, and `Reviewer 1 · gpt-5 · high` and so on, in list order, for several, each followed by the verdict and findings of that reviewer. The agents do not see these models and levels in one another's reviews.
 

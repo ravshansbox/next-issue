@@ -449,6 +449,61 @@ test('a user who restarts the worker after a usage limit sees only the limited r
   expect(modelsOf(reviews)).toStrictEqual([BRAVO]);
 });
 
+async function switchedFromPiToCodex(
+  t: TestContext,
+  list: [string, string],
+): Promise<{ target: Harness; reviews: string[] }> {
+  const [high, medium] = list;
+  const models = { reviewer: list as unknown as string };
+  const approval = result(`\`\`\`json\n${JSON.stringify(APPROVE)}\n\`\`\``);
+  const first = await harness(t, { config: { cli: 'pi', models } });
+  const scripted = first.context.ports.runAgent;
+  first.context.ports.runAgent = async (recorder, request) => {
+    if (request.name !== 'reviewer') {
+      return scripted(recorder, request);
+    }
+    expect(request.cli).toBe('pi');
+    expect([high, medium]).toContain(request.model);
+    if (request.model === medium) {
+      throw usageLimit();
+    }
+    return approval;
+  };
+  await limitedOnce(first);
+
+  const target = await harness(t, restarted(first, { config: { cli: 'codex', models } }));
+  const reviews: string[] = [];
+  const resumed = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.name !== 'reviewer') {
+      return resumed(recorder, request);
+    }
+    reviews.push(`${request.cli}:${request.model}`);
+    return approval;
+  };
+  return { target, reviews };
+}
+
+test('a user who switches from Pi to Codex after a reviewer hits a usage limit gets both configured reviews on Codex before landing', async (t) => {
+  const { target, reviews } = await switchedFromPiToCodex(t, ['gpt-5:high', 'gpt-5:medium']);
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(target.landed).toHaveLength(1);
+  expect(reviews.sort()).toStrictEqual(['codex:gpt-5:high', 'codex:gpt-5:medium']);
+});
+
+test('a user who switches from Pi to Codex with every reviewer pinned to Pi sees only the limited reviewer run again and the change landed', async (t) => {
+  const { target, reviews } = await switchedFromPiToCodex(t, ['pi:gpt-5:high', 'pi:gpt-5:medium']);
+
+  const report = await target.run();
+
+  expect(report.outcome, report.reason).toBe('done');
+  expect(target.landed).toHaveLength(1);
+  expect(reviews).toStrictEqual([expect.stringContaining('pi:gpt-5:medium')]);
+});
+
 const CHANGED_INPUTS: Array<[string, Plan, string[]?]> = [
   ['the issue title', { issue: { ...ISSUE, title: 'Add two flags' } }],
   ['the issue body', { issue: { ...ISSUE, body: 'Please add them.' } }],
