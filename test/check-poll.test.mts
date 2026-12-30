@@ -153,6 +153,22 @@ test('the worker reports a rate limit when GitHub refuses a checks read at the d
   expect(await pollChecks(target, OPTIONS, time)).toBe('limited');
 });
 
+test('a user whose checks pass while the worker waits out a rate limit at the end of the check timeout sees the checks pass', async () => {
+  const time = fakeClock();
+  const target: ChecksProbe = {
+    list: async () => 'some',
+    watch: async () => {
+      if (time.time < 30_000) {
+        throw new Error('HTTP 429');
+      }
+      return 'pass';
+    },
+  };
+  expect(await pollChecks(target, { ...OPTIONS, graceMs: 0, timeoutMs: 60_000 }, time)).toBe(
+    'pass',
+  );
+});
+
 test('a user whose checks read returns pass at the deadline sees the checks pass', async () => {
   const time = fakeClock();
   const target: ChecksProbe = {

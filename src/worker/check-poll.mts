@@ -76,7 +76,7 @@ export async function pollChecks(
     last = state;
     if (errorMatches(state, RATE_LIMIT)) {
       failures = 0;
-      await awake.sleep(Math.min(RATE_LIMIT_WAIT_MS, rest()));
+      await pause(awake, RATE_LIMIT_WAIT_MS, rest());
       continue;
     }
     if (state instanceof Error) {
@@ -91,7 +91,7 @@ export async function pollChecks(
         return outcome;
       }
     }
-    await pause(awake, options, rest());
+    await pause(awake, secondsToMs(options.intervalSeconds), rest());
   }
 }
 
