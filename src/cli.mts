@@ -126,13 +126,13 @@ async function main(): Promise<number> {
   }
   const config = await loadConfig(root);
   const { remote } = config;
-  await excludeStateDirectories(root, process.stderr);
-  if (args.command === 'start') {
-    await detectRepo(root, remote);
-  }
   if (args.command === 'clean') {
     const repo = await currentRepo(await detectRepo(root, remote));
     return clean(repo, config, args.yes === true, (note) => write(process.stdout, `${note}\n`));
+  }
+  await excludeStateDirectories(root, process.stderr);
+  if (args.command === 'start') {
+    await detectRepo(root, remote);
   }
   if (args.command === 'serve') {
     return serve(root, undefined, undefined, {

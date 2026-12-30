@@ -218,6 +218,45 @@ test('a user who answers anything but yes to clean keeps every listed leftover',
   }
 });
 
+async function commitIgnoreRules(root: string) {
+  const ignore = join(root, '.gitignore');
+  const exclude = join(root, '.git/info/exclude');
+  await writeFile(ignore, '.next-issue/\n');
+  await git(root, 'add', '.gitignore');
+  await git(root, 'commit', '-qm', 'ignore local next-issue files');
+  await writeFile(exclude, '# mine\n');
+  return async () => {
+    expect(await readFile(ignore, 'utf8')).toBe('.next-issue/\n');
+    expect(await readFile(exclude, 'utf8')).toBe('# mine\n');
+  };
+}
+
+test('a maintainer who declines clean keeps the tracked gitignore and the git exclude file unchanged', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const expectIgnoreRulesUntouched = await commitIgnoreRules(target.root);
+  await leftovers(target, 1007);
+
+  const run = clean(t, target.root, [], true);
+  await run.asked();
+  run.answer('n\n');
+
+  expect(await run.exited, run.output()).toBe(0);
+  expect(run.output()).toContain('nothing deleted');
+  await expectIgnoreRulesUntouched();
+});
+
+test('a maintainer who runs clean --yes gets the leftovers deleted and keeps the tracked gitignore and the git exclude file unchanged', async (t) => {
+  const target = await clone(t, { 1007: 'CLOSED' });
+  const expectIgnoreRulesUntouched = await commitIgnoreRules(target.root);
+  await leftovers(target, 1007);
+
+  const run = clean(t, target.root, ['--yes']);
+
+  expect(await run.exited, run.output()).toBe(0);
+  await expectRemoved(target, 1007);
+  await expectIgnoreRulesUntouched();
+});
+
 test('a user who runs clean --yes sees the list and gets it deleted without a question', async (t) => {
   const target = await clone(t, { 1007: 'CLOSED' });
   await leftovers(target, 1007);
