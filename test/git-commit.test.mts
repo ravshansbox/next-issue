@@ -206,11 +206,13 @@ test('the worker gets a hook error for a bad subject after a good commit when th
   await expect(commitAll(path, 'Bad subject')).rejects.toThrow(/bad subject/);
 });
 
-test('the worker passes the worktree COMMIT_EDITMSG to both message hooks and commits its own message when they rewrite that file', async () => {
+test('the worker passes the worktree COMMIT_EDITMSG to both message hooks and commits the message as they rewrite that file', async () => {
   const path = await worktreeWithMessageHooks({
     'prepare-commit-msg': REWRITES_WORKTREE_MESSAGE,
     'commit-msg': REWRITES_WORKTREE_MESSAGE,
   });
   expect(await commitAll(path, 'docs: add a guide')).toBe(true);
-  expect(await git(path, 'log', '-1', '--format=%B')).toBe('docs: add a guide');
+  expect(await git(path, 'log', '-1', '--format=%B')).toBe(
+    'docs: add a guide\nadded by prepare-commit-msg\nadded by commit-msg',
+  );
 });

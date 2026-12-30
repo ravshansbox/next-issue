@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { message } from './errors.mts';
@@ -15,7 +15,7 @@ import {
   succeeds,
   untrackedNestedRepositoryExclusions,
 } from './git.mts';
-import { outputBlock } from './text.mts';
+import { outputBlock, withoutClosingOrSkipping } from './text.mts';
 
 export class HookError extends Error {
   readonly hook: string | undefined;
@@ -178,11 +178,20 @@ export async function commitStaged(
     await writeFile(file, `${commitMessage}\n`);
     await runHook(cwd, 'pre-commit');
     await runHook(cwd, 'prepare-commit-msg', file, 'message');
+    await cleanMessage(file, commitMessage);
     await runHook(cwd, 'commit-msg', file);
-    await commit(['-m', commitMessage]);
+    await cleanMessage(file, commitMessage);
+    await commit(['-F', file]);
     await git(cwd, ['hook', 'run', '--ignore-missing', 'post-commit']).catch(() => undefined);
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+}
+
+async function cleanMessage(file: string, commitMessage: string): Promise<void> {
+  const edited = await readFile(file, 'utf8');
+  if (edited !== `${commitMessage}\n`) {
+    await writeFile(file, `${withoutClosingOrSkipping(edited, commitMessage)}\n`);
   }
 }
 

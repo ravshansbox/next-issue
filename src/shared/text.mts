@@ -130,3 +130,38 @@ export function withoutClosingReferences(subject: string, fallback: string): str
   const unusable = closes && (BARE_TYPE.test(cleaned) || /^[^\p{L}\p{N}-]/u.test(cleaned));
   return cleaned && !unusable ? cleaned : fallback;
 }
+
+const SKIP_TRAILER = /^skip-checks[ \t]*:[ \t]*true[ \t]*$\n?/gim;
+
+function tidied(line: string): string {
+  return line
+    .replace(EMPTIED_BRACKETS, '')
+    .replace(/(?<=\S)[ \t]+/g, ' ')
+    .replace(/[\s,;:]+$/, '')
+    .replace(/^(?:[\s,;:\u2013\u2014]|-(?!\d))+/, '');
+}
+
+function cleanedMessage(message: string): string {
+  const cleaned = withoutSkipInstructions(message)
+    .replace(SKIP_TRAILER, '')
+    .replace(CLOSING_REFERENCE, (_match, lead: string) => `${/^\s*/.exec(lead)![0]}${DROPPED}`)
+    .split('\n')
+    .flatMap((line, index) => {
+      if (!line.includes(DROPPED)) {
+        return [line];
+      }
+      const kept = tidied(line);
+      if (/[\p{L}\p{N}]/u.test(kept)) {
+        return [kept];
+      }
+      return index === 0 ? [''] : [];
+    })
+    .join('\n');
+  return cleaned === message ? message : cleanedMessage(cleaned);
+}
+
+export function withoutClosingOrSkipping(edited: string, original: string): string {
+  const [subject = '', ...body] = cleanedMessage(edited.trim()).split('\n');
+  const usable = subject !== '' && !BARE_TYPE.test(subject);
+  return [usable ? subject : original, ...body].join('\n');
+}

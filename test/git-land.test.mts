@@ -322,7 +322,7 @@ test('the worker rolls back a landed change and reapplies it when a commit hook 
   });
   await git(path, 'config', 'core.hooksPath', hooks);
   expect(await squashOnto(path, 'origin/main', 'feat: add b and c')).toBe(true);
-  expect(await git(path, 'log', '-1', '--format=%B')).toBe('feat: add b and c');
+  expect(await git(path, 'log', '-1', '--format=%B')).toBe('feat: add b and c\n\nBranch: 3');
   expect(await pushToBase(path, 'origin', 'main', 'HEAD')).toStrictEqual({ pushed: true });
   const sha = await git(path, 'rev-parse', 'HEAD');
 
