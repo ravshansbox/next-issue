@@ -3,7 +3,7 @@ import { evenWhenStopped, refuseWhenStopped } from '../shared/children.mts';
 import { message } from '../shared/errors.mts';
 import { type ChangeNote, commentChange, commitWork } from './fix.mts';
 import { editBody } from './editors.mts';
-import { escalateAndFinish, finishDone, withdrawnReport } from './handover.mts';
+import { escalateAndFinish, finishDone } from './handover.mts';
 import { numbered, withOpenQuestions } from './issue-format.mts';
 import {
   fallbackTitle,
@@ -178,12 +178,6 @@ async function closeIfDone(job: Run, evidence: string): Promise<Finished> {
       `The implementer produced no change and said the issue is already done: ${evidence}\n\n${findings}`,
       'already done disputed',
     );
-  }
-  if ((state.landed ?? []).length === 0) {
-    const withdrawn = await withdrawnReport(job);
-    if (withdrawn !== undefined) {
-      return withdrawn;
-    }
   }
   return finishDone(
     job,
