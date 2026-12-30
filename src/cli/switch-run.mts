@@ -310,6 +310,7 @@ export function runLines(progress: Progress): string[] {
   if (progress.waiting !== undefined && progress.waiting.length > 0) {
     lines.push(`waiting for a person: ${progress.waiting.map((issue) => `#${issue}`).join(', ')}`);
   }
+  lines.push(...queueLine('ready to resume', progress.ready));
   lines.push(...queueLine('pending', progress.pending));
   lines.push(...queueLine('blocked', progress.blocked));
   if (progress.issues.length === 0) {

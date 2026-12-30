@@ -35,5 +35,7 @@ export function answerQueue(target: Harness, queue: Queue): void {
 export function queueLines(target: Harness): string[] {
   return statusText('1.0.0', '1.0.0', target.events.reduce(applyEvent, startProgress()))
     .split('\n')
-    .filter((line) => /^(waiting for a person|pending|blocked|issues)\b/.test(line));
+    .filter((line) =>
+      /^(waiting for a person|ready to resume|pending|blocked|issues)\b/.test(line),
+    );
 }

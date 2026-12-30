@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 import { daemonPaths } from '../src/shared/worker-paths.mts';
 import { startWorker } from '../src/worker/serve.mts';
 import { pendingIssues } from '../src/worker/pending.mts';
-import { harness } from './harness.mts';
+import { harness, SAVED } from './harness.mts';
+import { writeState } from '../src/shared/state.mts';
 import { sleep } from './helpers.mts';
 import { answerQueue, queued, queueLines } from './queue.mts';
 import { tempDir } from './temp-dir.mts';
@@ -120,15 +121,22 @@ test('a user who runs workers outside a repository sees the workers of two repos
   await listedAs(home, listed);
 });
 
-test('a user who runs workers during a run with pending and blocked issues sees both lines for that run', async (t) => {
+test('a user who runs workers during a run with saved, pending and blocked issues sees all three lines for that run', async (t) => {
   const home = await userHome(t);
   const root = await tempDir();
-  const target = await harness(t, { blockers: ['#3'] });
-  answerQueue(target, { pending: [queued(3)], blocked: [queued(9)] });
+  const target = await harness(t);
+  await writeState(target.context.repo, { ...SAVED, issue: 5, handedOver: true });
+  answerQueue(target, { pending: [queued(3), queued(5)], blocked: [queued(9)] });
+  target.context.ports.openBlockers = async (_repo, issue) => (issue === 5 ? [] : ['#3']);
   await pendingIssues(target.context);
   await expect
     .poll(() => queueLines(target))
-    .toStrictEqual(['pending: #3', 'blocked: #9 (by #3)', 'issues: none, looking for one']);
+    .toStrictEqual([
+      'ready to resume: #5',
+      'pending: #3',
+      'blocked: #9 (by #3)',
+      'issues: none, looking for one',
+    ]);
   const busy = await reportingWorker(root);
   const client = await connect(t, busy.socketPath);
   client.send({ type: 'start', root, args: [] });
@@ -145,6 +153,7 @@ test('a user who runs workers during a run with pending and blocked issues sees 
       'state: running',
       'watching: on',
       'hunting: off',
+      'ready to resume: #5',
       'pending: #3',
       'blocked: #9 (by #3)',
       'issues:',

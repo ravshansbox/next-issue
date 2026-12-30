@@ -5,7 +5,7 @@ import { type Queue, QUEUE_SHOWN, type QueuedIssue } from '../shared/protocol.mt
 import type { Context } from './job.mts';
 import { recordCommands } from './command-records.mts';
 import { hasForeignMachineLabel, hasLabel } from '../shared/labels.mts';
-import { listedIssues, waitingIssues } from './skip.mts';
+import { listedIssues, savedSkipReason, waitingIssues } from './skip.mts';
 import { type IssueState, readState, savedIssues, writeState } from '../shared/state.mts';
 import { blocksLanding, heldOnBase } from './unsettled.mts';
 
@@ -48,11 +48,12 @@ export async function pendingIssueBatch(
     issues.push(issue);
   }
   const waiting = waitingForPerson(openIssues, config);
+  const resumable = resumableIssues(context, found, openIssues, states, running);
   context.recorder.event('issues', {
     open: openIssues.length,
     ...(waiting.length === 0 ? {} : { waiting }),
   });
-  recordQueue(context, found, new Set([...states.keys(), ...(running ?? [])]));
+  recordQueue(context, found, resumable, new Set([...states.keys(), ...(running ?? [])]));
   const blocking = blockingIssues(context, states);
   issues.sort(
     (left, right) =>
@@ -68,25 +69,83 @@ export async function pendingIssueBatch(
 function recordQueue(
   context: Context,
   found: Awaited<ReturnType<typeof listedIssues>>,
+  resumable: ReturnType<typeof resumableIssues>,
   hidden: ReadonlySet<number>,
 ): void {
   const unblocked = new Set(found.unblocked.map((issue) => issue.number));
   const queue = (issues: Issue[], hitLimit: boolean): Queue => ({
     issues: issues
-      .filter((issue) => !hidden.has(issue.number))
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
       .map((issue) => ({ issue: issue.number })),
     hitLimit,
   });
+  const unsaved = (issues: Issue[]) => issues.filter((issue) => !hidden.has(issue.number));
   const blocked = queue(
-    found.blocked.filter((issue) => !unblocked.has(issue.number)),
+    unsaved(found.blocked.filter((issue) => !unblocked.has(issue.number))),
     found.blockedHitLimit,
   );
   context.recorder.record('queue', {
-    pending: queue(found.unblocked, found.unblockedHitLimit),
+    ready: queue(resumable.issues, false),
+    unchecked: resumable.unchecked,
+    pending: queue(unsaved(found.unblocked), found.unblockedHitLimit),
     blocked,
   });
   void recordBlockers(context, blocked.issues.slice(0, QUEUE_SHOWN));
+  void recordResumable(context, resumable.unchecked);
+}
+
+function resumableIssues(
+  context: Context,
+  found: Awaited<ReturnType<typeof listedIssues>>,
+  openIssues: Issue[],
+  states: Map<number, SavedState>,
+  running?: ReadonlySet<number>,
+): { issues: Issue[]; unchecked: number[] } {
+  const unblocked = new Set(found.unblocked.map((issue) => issue.number));
+  const blocked = new Set(found.blocked.map((issue) => issue.number));
+  const issues = openIssues.filter((issue) => {
+    const { number } = issue;
+    const state = states.get(number);
+    return (
+      state !== undefined &&
+      state !== 'broken' &&
+      running?.has(number) !== true &&
+      !hasForeignMachineLabel(issue.labels, state.machineLabel) &&
+      savedSkipReason(issue, context.config, state, false) === undefined &&
+      (unblocked.has(number) || !blocked.has(number))
+    );
+  });
+  const unchecked = issues.map((issue) => issue.number).filter((number) => !unblocked.has(number));
+  return { issues, unchecked };
+}
+
+async function recordResumable(context: Context, unchecked: number[]): Promise<void> {
+  const read = Symbol();
+  context.resumableRead = read;
+  if (unchecked.length === 0) {
+    return;
+  }
+  const blocked: number[] = [];
+  for (const issue of unchecked) {
+    if (!(await hasNoBlocker(context, issue))) {
+      blocked.push(issue);
+    }
+  }
+  if (context.resumableRead === read) {
+    context.recorder.record('queue.resumable', { blocked });
+  }
+}
+
+async function hasNoBlocker(context: Context, issue: number): Promise<boolean> {
+  const log = context.recorder.scope({ issue });
+  return recordCommands(log, async () => {
+    try {
+      return (await context.ports.openBlockers(context.repo, issue)).length === 0;
+    } catch (error) {
+      log.event('blockers.unreadable', { error: message(error) });
+      return false;
+    }
+  });
 }
 
 async function recordBlockers(context: Context, shown: QueuedIssue[]): Promise<void> {

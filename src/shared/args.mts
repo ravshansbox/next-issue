@@ -110,7 +110,7 @@ export const USAGE = `npx -y next-issue@latest <command> [options]
     --yes           delete without asking
   stop              stop the going run after its current issues
     --force         wait up to 60 seconds for running tool calls, then stop the agents; give it again to skip the wait; uncommitted agent edits can be lost
-  status            show the going run, its worker, its waiting, pending, blocked and running issues
+  status            show the going run, its worker, its waiting, ready to resume, pending, blocked and running issues
     --watch         keep the status on screen, redrawn every second, also between runs; Ctrl+C exits
   logs              show the latest run log and follow it
   workers           show the workers of all your repositories, with their runs and running issues; works outside a repository

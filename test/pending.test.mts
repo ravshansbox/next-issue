@@ -311,7 +311,7 @@ test('a user whose run starts a blocked issue while its blockers are read does n
   await showsQueue(target, ['blocked: #11 (by #1)']);
 });
 
-test('a user sees neither a saved issue, an issue with a stop or status label, nor an issue of another machine on the two lines', async (t) => {
+test('a user sees a saved issue on the ready to resume line only, and no issue with a stop or status label or of another machine on any line', async (t) => {
   const target = await harness(t, { saved: SAVED, blockers: ['#1'] });
   const { needsHuman, skip, done, inProgress, inReview } = target.context.config.labels;
   const hidden = [needsHuman, skip, done, inProgress, inReview, 'machine:elsewhere'].map(
@@ -322,7 +322,7 @@ test('a user sees neither a saved issue, an issue with a stop or status label, n
     blocked: [queued(9), ...hidden.map((issue) => ({ ...issue, number: issue.number + 20 }))],
   });
   await pendingIssues(target.context);
-  await showsQueue(target, ['pending: #3', 'blocked: #9 (by #1)']);
+  await showsQueue(target, ['ready to resume: #7', 'pending: #3', 'blocked: #9 (by #1)']);
 });
 
 test('a user with an empty ready label sees open issues without a ready label on the two lines', async (t) => {
@@ -458,4 +458,157 @@ test('a user with a running issue sees the blockers of all five blocked issues s
   stopped = true;
   implementing.release();
   await watch;
+});
+
+async function saveIssues(target: Harness, numbers: number[], saved = {}): Promise<void> {
+  for (const issue of numbers) {
+    await writeState(target.context.repo, { ...SAVED, issue, handedOver: true, ...saved });
+  }
+}
+
+test('a user with one running issue and two saved issues sees the saved ones, oldest first, on the ready to resume line between the waiting and pending lines', async (t) => {
+  const target = await harness(t);
+  await saveIssues(target, [67, 59, 63]);
+  answerQueue(target, {
+    waiting: [queued(2, WAITING)],
+    pending: [queued(67), queued(70), queued(63), queued(59)],
+    blocked: [queued(80)],
+  });
+  blockedBy(target, { 59: [], 63: [], 67: [] });
+  target.context.recorder.event('issue.start', { issue: 59 });
+  await pendingIssueBatch(target.context, new Set([59]));
+  await expect
+    .poll(() => queueLines(target))
+    .toStrictEqual([
+      'waiting for a person: #2',
+      'ready to resume: #63, #67',
+      'pending: #70',
+      'blocked: #80 (by #1)',
+      'issues:',
+    ]);
+});
+
+test('a user sees a saved issue without a ready label, in progress or of this machine on the ready to resume line, and no saved issue that is stopped, blocked, closed, corrupt or of another machine', async (t) => {
+  const unready = queued(4, []);
+  const inProgress = queued(5, ['status:in-progress']);
+  const own = queued(6, [...ISSUE.labels, 'machine:here']);
+  const needsHuman = queued(20, WAITING);
+  const skipped = queued(21, [...ISSUE.labels, 'status:blocked']);
+  const done = queued(22, [...ISSUE.labels, 'status:done']);
+  const foreign = queued(23, [...ISSUE.labels, 'machine:elsewhere']);
+  const unreadyBlocked = queued(24, []);
+  const listedBlocked = queued(25);
+  const closed = queued(26);
+  const corrupt = queued(8);
+  const target = await harness(t, {
+    unlisted: [unready, inProgress, own, needsHuman, skipped, done, foreign, unreadyBlocked],
+    closed: [closed],
+  });
+  const { labels } = target.context.config;
+  labels.skip = 'status:blocked';
+  labels.done = 'status:done';
+  await saveIssues(target, [3, 4, 5, 20, 21, 22, 23, 24, 25, 26]);
+  await saveIssues(target, [6], { machineLabel: 'machine:here' });
+  await writeFile(join(stateDir(target.context.repo.root), '8.json'), '{ "issue": 8');
+  answerQueue(target, {
+    waiting: [needsHuman],
+    pending: [queued(3), own, corrupt],
+    blocked: [listedBlocked],
+  });
+  blockedBy(target, { 3: [], 4: [], 5: [], 6: [] });
+  await pendingIssues(target.context);
+  await showsQueue(target, ['waiting for a person: #20', 'ready to resume: #3, #4, #5, #6']);
+});
+
+test.for([
+  { count: 5, line: 'ready to resume: #1, #2, #3, #4, #5' },
+  { count: 7, line: 'ready to resume: #1, #2, #3, #4, 3 more' },
+])(
+  'a user with $count saved issues ready to resume sees at most five names, oldest first, and the number left out',
+  async ({ count, line }, t) => {
+    const target = await harness(t);
+    const issues = queuedRange(1, count);
+    await saveIssues(
+      target,
+      issues.map((issue) => issue.number),
+    );
+    answerQueue(target, { pending: issues.toReversed() });
+    await pendingIssues(target.context);
+    await showsQueue(target, [line]);
+  },
+);
+
+test('a user sees no ready to resume line before the first successful read, keeps it when a later read fails, and loses it once no saved issue is left to resume', async (t) => {
+  const target = await harness(t);
+  await saveIssues(target, [3]);
+  const fail = (): void => {
+    target.context.ports.openIssues = async () => {
+      throw new Error('gh: HTTP 500');
+    };
+  };
+  fail();
+  await expect(pendingIssues(target.context)).rejects.toThrow('HTTP 500');
+  await showsQueue(target, []);
+  const queue = { pending: [queued(3)], waiting: [] as Issue[] };
+  answerQueue(target, queue);
+  await pendingIssues(target.context);
+  await showsQueue(target, ['ready to resume: #3']);
+  fail();
+  await expect(pendingIssues(target.context)).rejects.toThrow('HTTP 500');
+  await showsQueue(target, ['ready to resume: #3']);
+  queue.pending = [];
+  queue.waiting = [queued(3, WAITING)];
+  answerQueue(target, queue);
+  await pendingIssues(target.context);
+  await showsQueue(target, ['waiting for a person: #3']);
+});
+
+test('a user whose run starts a saved issue no longer sees it on the ready to resume line, also after it ends', async (t) => {
+  const target = await harness(t);
+  await saveIssues(target, [3, 4]);
+  answerQueue(target, { pending: [queued(3), queued(4)] });
+  await pendingIssues(target.context);
+  await showsQueue(target, ['ready to resume: #3, #4']);
+  target.context.recorder.event('issue.start', { issue: 3 });
+  await expect.poll(() => queueLines(target)).toStrictEqual(['ready to resume: #4', 'issues:']);
+  target.context.recorder.event('issue.end', { issue: 3 });
+  await showsQueue(target, ['ready to resume: #4']);
+});
+
+test('a user whose blocker read of a saved issue has not finished sees the run claim the unblocked issue', async (t) => {
+  const target = await harness(t, { unlisted: [queued(9999)] });
+  await saveIssues(target, [9999]);
+  answerQueue(target, { pending: [ISSUE] });
+  const read = held();
+  target.context.ports.openBlockers = async (_repo, issue) => {
+    if (issue === 9999) {
+      await read.promise;
+      return ['#1'];
+    }
+    return [];
+  };
+  const run = runLoop(target, 1);
+  await expect.poll(() => roles(target)).toContain('implementer');
+  read.release();
+  await run;
+});
+
+test('a user whose run starts a saved issue while its blockers are read does not see it come back, and keeps the line during the next read', async (t) => {
+  const target = await harness(t, { unlisted: [queued(3, []), queued(4, [])] });
+  await saveIssues(target, [3, 4]);
+  answerQueue(target, {});
+  const read = held();
+  target.context.ports.openBlockers = async () => {
+    await read.promise;
+    return [];
+  };
+  await pendingIssues(target.context);
+  await showsQueue(target, []);
+  target.context.recorder.event('issue.start', { issue: 3 });
+  target.context.recorder.event('issue.end', { issue: 3 });
+  read.release();
+  await showsQueue(target, ['ready to resume: #4']);
+  target.context.ports.openBlockers = () => new Promise(() => undefined);
+  await pendingIssues(target.context);
+  await showsQueue(target, ['ready to resume: #4']);
 });

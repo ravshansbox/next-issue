@@ -29,6 +29,8 @@ export type Progress = {
   model?: string;
   huntSeverity?: HuntSeverity;
   waiting?: number[];
+  ready?: Queue;
+  resumable?: number[];
   pending?: Queue;
   blocked?: Queue;
   upgrade?: Upgrade;
@@ -133,6 +135,7 @@ function isProgress(value: unknown): boolean {
     (value['waiting'] === undefined ||
       (Array.isArray(value['waiting']) &&
         value['waiting'].every((issue) => typeof issue === 'number'))) &&
+    isQueue(value['ready']) &&
     isQueue(value['pending']) &&
     isQueue(value['blocked']) &&
     (value['upgrade'] === undefined ||

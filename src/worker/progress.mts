@@ -42,14 +42,31 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     const running = new Set(progress.issues.map((entry) => entry.issue));
     const known = new Map(progress.blocked?.issues.map((entry) => [entry.issue, entry]));
     const blocked = without(record['blocked'] as Queue, running);
+    const ready = without(record['ready'] as Queue, running);
+    const unchecked = new Set(record['unchecked'] as number[]);
+    const shown = new Set(progress.ready?.issues.map((entry) => entry.issue));
     return {
       ...progress,
+      resumable: ready.issues.map((entry) => entry.issue),
+      ready: {
+        ...ready,
+        issues: ready.issues.filter(
+          (entry) => !unchecked.has(entry.issue) || shown.has(entry.issue),
+        ),
+      },
       pending: without(record['pending'] as Queue, running),
       blocked: {
         ...blocked,
         issues: blocked.issues.map((entry) => known.get(entry.issue) ?? entry),
       },
     };
+  }
+  if (kind === 'queue.resumable' && progress.ready !== undefined) {
+    const blocked = new Set(record['blocked'] as number[]);
+    const issues = (progress.resumable ?? [])
+      .filter((issue) => !blocked.has(issue))
+      .map((issue) => ({ issue }));
+    return { ...progress, ready: { ...progress.ready, issues } };
   }
   if (kind === 'queue.blockers' && progress.blocked !== undefined) {
     const blockers = record['blockers'] as Record<number, string[]>;
@@ -84,6 +101,10 @@ export function applyEvent(progress: Progress, record: Fields): Progress {
     return {
       ...progress,
       issues: [...withoutIssue(progress, issue), { issue }],
+      ...(progress.ready && { ready: without(progress.ready, started) }),
+      ...(progress.resumable && {
+        resumable: progress.resumable.filter((waiting) => waiting !== issue),
+      }),
       ...(progress.pending && { pending: without(progress.pending, started) }),
       ...(progress.blocked && { blocked: without(progress.blocked, started) }),
     };
