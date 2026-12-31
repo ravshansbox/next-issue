@@ -768,6 +768,9 @@ const PATH_FIELDS: Record<string, string> = {
   Grep: 'path',
   Glob: 'path',
   NotebookEdit: 'notebook_path',
+  read: 'path',
+  write: 'path',
+  edit: 'path',
 };
 
 export function toolFields(name: string, input: unknown, cwd: string): Fields {

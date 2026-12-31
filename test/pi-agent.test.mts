@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
 import { runChildren, stopRunChildren, withRunChildren } from '../src/shared/children.mts';
 import { passesWithTime, runAgent } from '../src/worker/agents.mts';
+import { render } from '../src/shared/render.mts';
 import { fakeClaudeForPi, PI_DEFAULT_MODEL, type Step, text, toolUse } from './fake-claude.mts';
 import { until } from './helpers.mts';
 import { logRecords } from './log-records.mts';
@@ -132,6 +133,34 @@ test('a user who runs a pi agent sees a tool event for each tool it starts and a
   expect(
     records.filter((record) => record.kind === 'tool.error').map(({ tool }) => tool),
   ).toStrictEqual(['read']);
+});
+
+test('a user who reads the log of a pi agent sees the path of each read, write and edit call', async (t) => {
+  const steps: Step[] = [];
+  const { recorder, request } = await pi(t, steps);
+  const note = join(request.cwd, 'src', 'note.txt');
+  const outside = join(request.cwd, '..', 'missing.txt');
+  steps.push(
+    toolUse('write', { path: note, content: 'one' }),
+    toolUse('read', { path: 'src/note.txt' }),
+    toolUse('edit', { path: note, edits: [{ oldText: 'one', newText: 'two' }] }),
+    toolUse('read', { path: outside }),
+    text('done'),
+  );
+  await runAgent(recorder, request);
+  const lines = (await logRecords(recorder))
+    .filter((record) => record.kind === 'tool')
+    .map((record) =>
+      render(record)
+        .trimEnd()
+        .replace(/^.*? coder\.tool /, ''),
+    );
+  expect(lines).toStrictEqual([
+    'name=write path=src/note.txt',
+    'name=read path=src/note.txt',
+    'name=edit path=src/note.txt',
+    `name=read path=${outside}`,
+  ]);
 });
 
 test('a user whose pi agent gets an error from its model gets the agent failed with the error message and no wait-and-retry', async (t) => {

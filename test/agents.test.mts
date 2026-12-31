@@ -75,6 +75,22 @@ test('an agent tool call without a path text logs only the tool name', () => {
   });
 });
 
+test('a pi agent that calls read, write or edit has the path logged relative to its folder', () => {
+  for (const name of ['read', 'write', 'edit']) {
+    expect(toolFields(name, { path: '/work/src/a.mts' }, '/work')).toStrictEqual({
+      tool: name,
+      path: 'src/a.mts',
+    });
+  }
+});
+
+test('a pi agent that calls read, write or edit without a path text has only the tool name logged', () => {
+  for (const name of ['read', 'write', 'edit']) {
+    expect(toolFields(name, {}, '/work')).toStrictEqual({ tool: name });
+    expect(toolFields(name, { path: 12 }, '/work')).toStrictEqual({ tool: name });
+  }
+});
+
 test('a Bash call without command text records only its name', () => {
   expect(toolFields('Bash', {}, '/work')).toStrictEqual({ tool: 'Bash' });
   expect(toolFields('Bash', { command: 12 }, '/work')).toStrictEqual({ tool: 'Bash' });
