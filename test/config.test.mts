@@ -295,10 +295,8 @@ test('a user whose config file holds an unknown field gets the run stopped', asy
   await expect(parse({ labels: { blocked: 'x' } })).rejects.toThrow(/unknown label name: blocked/);
 });
 
-test('a user who gives labels.needsHuman and labels.skip the same name gets an error that names both', async () => {
-  await expect(parse({ labels: { needsHuman: 'status:blocked' } })).rejects.toThrow(
-    /labels\.needsHuman and labels\.skip must be different labels, but both are status:blocked/,
-  );
+test('a user whose repository config still sets labels.skip gets an error that names labels.skip', async () => {
+  await expect(parse({ labels: { skip: 'status:blocked' } })).rejects.toThrow(/labels\.skip/);
 });
 
 test('a user who gives labels.inProgress the ready name in another case gets an error', async () => {
@@ -316,12 +314,6 @@ test('a user who gives labels.hunt the name of the done label gets an error that
 test('a user who gives labels.ready a name with a comma gets an error that names the field', async () => {
   await expect(parse({ labels: { ready: 'todo,urgent' } })).rejects.toThrow(
     /labels\.ready must not contain a comma or a double quote/,
-  );
-});
-
-test('a user who gives labels.skip a name with a double quote gets an error that names the field', async () => {
-  await expect(parse({ labels: { skip: 'say "no"' } })).rejects.toThrow(
-    /labels\.skip must not contain a comma or a double quote/,
   );
 });
 

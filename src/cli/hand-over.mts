@@ -26,7 +26,8 @@ type Expected = { handover: ExpectedComment | null; replies: ExpectedComment[] }
 type Input =
   | { action: 'list' }
   | { action: 'read'; issue: number }
-  | { action: 'retry' | 'give-up'; issue: number; expected: Expected }
+  | { action: 'retry'; issue: number; expected: Expected }
+  | { action: 'give-up'; issue: number; blocker: string; expected: Expected }
   | { action: 'guidance'; issue: number; guidance: string; expected: Expected };
 
 function issueNumber(value: unknown, what: string): number {
@@ -75,6 +76,16 @@ function expectedValue(value: unknown): Expected {
   };
 }
 
+function blockerReference(value: unknown): string {
+  if (typeof value === 'string' && /^https:\/\/[^\s,]+\/issues\/[1-9]\d*$/.test(value)) {
+    return value;
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new Error('hand-over input blocker must be an issue number or URL');
+  }
+  return String(value);
+}
+
 function parseInput(raw: string): Input {
   if (raw.trim() === '') {
     throw new Error('hand-over takes one JSON object on standard input, such as {"action":"list"}');
@@ -106,12 +117,13 @@ function parseInput(raw: string): Input {
     }
     return { action, issue, guidance: input.guidance, expected: expectedValue(input.expected) };
   }
+  if (action === 'give-up') {
+    onlyFields(input, ['action', 'issue', 'blocker', 'expected'], 'hand-over input');
+    const blocker = blockerReference(input.blocker);
+    return { action, issue, blocker, expected: expectedValue(input.expected) };
+  }
   onlyFields(input, ['action', 'issue', 'expected'], 'hand-over input');
-  return {
-    action: action as 'retry' | 'give-up',
-    issue,
-    expected: expectedValue(input.expected),
-  };
+  return { action: 'retry', issue, expected: expectedValue(input.expected) };
 }
 
 function quoted(label: string): string {
@@ -122,14 +134,14 @@ type ListedIssue = { number: number; title: string; url: string; createdAt: stri
 
 const SEARCH_CAP = 1_000;
 
-async function listWaiting(repo: Repo, needsHuman: string, skip: string) {
+async function listWaiting(repo: Repo, needsHuman: string) {
   const issues = new Map<number, ListedIssue>();
   let created: { at: string; exclusive: boolean } | undefined;
   let limit = SEARCH_CAP;
   for (;;) {
     const comparison = created?.exclusive ? '>' : '>=';
     const dateFilter = created === undefined ? '' : ` created:${comparison}${created.at}`;
-    const search = `sort:created-asc label:${quoted(needsHuman)} -label:${quoted(skip)}${dateFilter}`;
+    const search = `sort:created-asc label:${quoted(needsHuman)}${dateFilter}`;
     const found = await ghJson<ListedIssue[]>(repo, [
       'issue',
       'list',
@@ -305,7 +317,7 @@ async function verifyHandOver(
     );
   }
   const labels = names(issue.labels ?? []);
-  if (!hasLabel(labels, config.labels.needsHuman) || hasLabel(labels, config.labels.skip)) {
+  if (!hasLabel(labels, config.labels.needsHuman)) {
     throw new Error(
       `issue #${issueNumberValue} is not waiting for a hand-over; review it and its latest hand-over and replies before answering`,
     );
@@ -332,33 +344,12 @@ async function verifyHandOver(
   return trusted;
 }
 
-async function skipLabelName(repo: Repo, wanted: string): Promise<string> {
-  const labels = await ghJson<Named[]>(repo, [
-    'label',
-    'list',
-    '--limit',
-    '1000',
-    '--json',
-    'name',
-  ]);
-  const existing = labels.find((label) => label.name.toLowerCase() === wanted.toLowerCase());
-  if (existing !== undefined) {
-    return existing.name;
-  }
-  try {
-    await ghOnce(repo, ['label', 'create', wanted]);
-  } catch (error) {
-    throw new Error(`could not create the skip label "${wanted}": ${message(error)}`);
-  }
-  return wanted;
-}
-
 export async function handOverText(root: string): Promise<string> {
   const input = parseInput(await readStdin());
   const config = await loadContextConfig(root);
   const repo = await currentRepo(await detectRepo(root, config.remote));
   if (input.action === 'list') {
-    const issues = await listWaiting(repo, config.labels.needsHuman, config.labels.skip);
+    const issues = await listWaiting(repo, config.labels.needsHuman);
     return prettyJson(sortKeys({ issues }));
   }
   if (input.action === 'read') {
@@ -406,8 +397,21 @@ export async function handOverText(root: string): Promise<string> {
     );
   }
   await verifyHandOver(repo, input.issue, config, input.expected);
-  const skipName = await skipLabelName(repo, config.labels.skip);
-  await verifyHandOver(repo, input.issue, config, input.expected);
-  await editLabels(repo, input.issue, config.labels.needsHuman, skipName);
-  return prettyJson(sortKeys({ action: input.action, issue: input.issue, skipLabel: skipName }));
+  const blocker = await ghJson<{ state: string }>(repo, [
+    'issue',
+    'view',
+    input.blocker,
+    '--json',
+    'state',
+  ]);
+  if (blocker.state !== 'OPEN') {
+    throw new Error(`blocker ${input.blocker} is not open; name an open issue`);
+  }
+  try {
+    await gh(repo, ['issue', 'edit', String(input.issue), '--add-blocked-by', input.blocker]);
+  } catch (error) {
+    throw new Error(`failed to link the blocker: ${message(error)}`);
+  }
+  await editLabels(repo, input.issue, config.labels.needsHuman, '');
+  return prettyJson(sortKeys({ action: input.action, issue: input.issue, blocker: input.blocker }));
 }

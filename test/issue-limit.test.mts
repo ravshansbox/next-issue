@@ -19,7 +19,7 @@ const GIVEN_UP: Issue = {
   ...ISSUE,
   number: 3,
   createdAt: '2025-12-01T00:00:00Z',
-  labels: ['status:todo', 'status:blocked'],
+  labels: ['status:todo', 'status:done'],
 };
 const WAITING: Issue = {
   ...ISSUE,
@@ -162,7 +162,7 @@ for (const answered of [false, true]) {
 }
 
 test('the worker claims a newer unlabelled issue when the ready requirement is off and a given-up issue fills the limit', async (t) => {
-  const givenUp = { ...GIVEN_UP, labels: ['status:blocked'] };
+  const givenUp = { ...GIVEN_UP, labels: ['status:done'] };
   const unlabelled = { ...ISSUE, labels: [] };
   const target = await limited(t, [givenUp, unlabelled], { config: { issueLimit: 1 } });
   target.context.config.labels.ready = '';

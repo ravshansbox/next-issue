@@ -16,10 +16,11 @@ function changeIssue(target: Harness, change: Change): () => void {
     if (!changed) {
       return issue;
     }
-    return change === 'closes'
-      ? { ...issue, open: false }
-      : { ...issue, labels: [...issue.labels, target.context.config.labels.skip] };
+    return change === 'closes' ? { ...issue, open: false } : issue;
   };
+  const openBlockers = target.context.ports.openBlockers;
+  target.context.ports.openBlockers = async (repo, number) =>
+    changed && change === 'blocks' ? ['#99'] : openBlockers(repo, number);
   return () => {
     changed = true;
   };
@@ -79,7 +80,7 @@ test('a person who blocks an issue during its local checks gets nothing pushed, 
   expect(target.deleted).toStrictEqual([]);
 });
 
-test('a person who blocks an issue midway keeps its uncommitted edits and, after removing the label, gets the next run to land the change from the saved state', async (t) => {
+test('a person who blocks an issue midway keeps its uncommitted edits and, after the blocker closes, gets a later run to land the change from the saved state', async (t) => {
   const { repo, other } = await clones();
   await git(repo.root, 'config', 'user.name', 't');
   await git(repo.root, 'config', 'user.email', 't@t');
@@ -104,6 +105,17 @@ test('a person who blocks an issue midway keeps its uncommitted edits and, after
   };
   expect((await first.run()).outcome).toBe('skipped');
   expect(await remoteMain(other)).toBe(before);
+  expect(existsSync(edit)).toBe(true);
+  const waiting = await harness(t, {
+    root: repo.root,
+    issue: { ...ISSUE, labels: ['status:in-review'] },
+    blockers: ['#99'],
+  });
+  useGit(waiting, async () => undefined);
+  expect((await waiting.run()).outcome).toBe('skipped');
+  expect(roles(waiting)).toStrictEqual([]);
+  expect(await remoteMain(other)).toBe(before);
+  expect(await waiting.state()).not.toBe(undefined);
   expect(existsSync(edit)).toBe(true);
   const next = await harness(t, {
     root: repo.root,
@@ -145,6 +157,21 @@ for (const change of ['closes', 'blocks'] as const) {
     expect(target.closed).toStrictEqual([]);
   });
 }
+
+test('a person who blocks an issue while its implementer works gets no issue branch pushed', async (t) => {
+  const target = await harness(t);
+  const block = changeIssue(target, 'blocks');
+  const runAgent = target.context.ports.runAgent;
+  target.context.ports.runAgent = async (recorder, request) => {
+    if (request.name === 'implementer') {
+      block();
+    }
+    return runAgent(recorder, request);
+  };
+  expect((await target.run()).outcome).toBe('skipped');
+  expect(target.pushed).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
+});
 
 const AFTER_LANDING: Array<[string, Plan, string, number, number]> = [
   ['repaired', { baseChecks: ['fail', 'pass'] }, 'done', 2, 0],

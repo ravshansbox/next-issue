@@ -311,3 +311,9 @@ test('a user who runs --help sees both global flags and --show-origin described'
   expect(output).toContain('--global');
   expect(output).toContain('--show-origin');
 });
+
+test('a user whose global file sets labels.skip gets an error that names labels.skip', async () => {
+  const home = await userHome({ labels: { skip: 'status:blocked' } });
+  const root = await repositoryWith({});
+  await expect(run(home, root, 'get')).rejects.toThrow(/labels\.skip/);
+});

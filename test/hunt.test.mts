@@ -8,7 +8,7 @@ import { ISSUE_SECTIONS } from '../src/worker/issue-format.mts';
 import { ensureLabel } from '../src/shared/labels.mts';
 import { clones, commit, git } from './clones.mts';
 import { installGh } from './fake-gh.mts';
-import { type Harness, harness, ISSUE, type Plan, roles, runLoop } from './harness.mts';
+import { type Harness, harness, ISSUE, type Plan, roles, runLoop, SAVED } from './harness.mts';
 import { tempDir } from './temp-dir.mts';
 
 function assertToldToReproduce(prompt: string): void {
@@ -232,6 +232,12 @@ test('a user who hunts sees the hunter count only ready issues towards huntCap, 
   expect(
     (await hunter(target.context).ready(new Set(), new Set())).map((issue) => issue.number),
   ).toStrictEqual([7, 10]);
+});
+
+test('a user who hunts sees the hunter leave a saved issue with an open blocker out of the ready issues', async (t) => {
+  const issue = { ...ISSUE, labels: ['status:in-progress'] };
+  const target = await harness(t, { issue, open: [issue], saved: SAVED, blockers: ['#99'] });
+  expect(await hunter(target.context).ready(new Set(), new Set())).toStrictEqual([]);
 });
 
 test('a user whose labels.hunt holds a double quote and a dollar sees the hunter told to pass them to gh unchanged', async (t) => {
@@ -651,14 +657,12 @@ test('a user who hunts sees the hunter count an issue blocked only by running or
     labelled(14, ['status:todo']),
     labelled(20, ['status:todo', 'status:in-progress']),
     labelled(21, ['status:todo', 'status:needs-human']),
-    labelled(22, ['status:todo', 'status:blocked']),
     labelled(23, ['status:todo', 'status:done']),
   ];
   const blockers: Record<number, string[]> = {
     7: ['#20'],
     8: ['#9', '#20'],
     10: ['#21'],
-    11: ['#22'],
     12: ['#23'],
     13: ['#30'],
     14: ['acme/other#9'],

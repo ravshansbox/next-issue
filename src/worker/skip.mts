@@ -57,11 +57,11 @@ export async function listedIssues(
 function issueSearch(
   ports: Pick<Ports, 'openIssues'>,
   repo: Repo,
-  { ready, needsHuman, skip, done, inProgress, inReview }: Config['labels'],
+  { ready, needsHuman, done, inProgress, inReview }: Config['labels'],
   blocked: boolean,
 ) {
   const required = ready.length === 0 ? [] : [ready];
-  const excluded = [needsHuman, skip, done, inProgress, inReview];
+  const excluded = [needsHuman, done, inProgress, inReview];
   return (limit: number, created?: IssueSearchStart) =>
     ports.openIssues(repo, limit, required, excluded, [], blocked, created);
 }
@@ -88,12 +88,12 @@ export function waitingIssues(
   running?: ReadonlySet<number>,
   { includeUnready = false } = {},
 ): Promise<Issue[]> {
-  const { ready, needsHuman, skip } = config.labels;
+  const { ready, needsHuman } = config.labels;
   const required = includeUnready || ready.length === 0 ? [] : [ready];
   return machineEligibleIssues(
     config.issueLimit,
     (limit, created) =>
-      ports.openIssues(repo, limit, [needsHuman], [skip], required, undefined, created),
+      ports.openIssues(repo, limit, [needsHuman], [], required, undefined, created),
     running,
     Infinity,
   );
@@ -169,7 +169,7 @@ export function skipReason(
   const has = (name: string) => hasLabel(issue.labels, name);
   const names = config.labels;
   const waiting = has(names.needsHuman) && !answered;
-  if (has(names.done) || waiting || has(names.skip)) {
+  if (has(names.done) || waiting) {
     return 'stop-label';
   }
   if (resuming) {
@@ -198,33 +198,31 @@ export async function skipReport(
     return readError(log, issue, saved, error, started);
   }
   const skip = savedSkipReason(issue, context.config, saved, answered);
+  const halted = saved?.halted === true ? saved : undefined;
+  let blockers: string[] = [];
+  if (skip === undefined || halted !== undefined) {
+    try {
+      blockers = await context.ports.openBlockers(context.repo, issue.number);
+      if (halted !== undefined && blockers.length > 0 && (await blockedByWriter(context, issue))) {
+        await release(context, log, halted);
+      }
+    } catch (error) {
+      return readError(log, issue, saved, error, started);
+    }
+  }
   if (skip !== undefined) {
     log.event('issue.skip', { title: issue.title, reason: skip });
-    if (saved?.halted === true && hasLabel(issue.labels, context.config.labels.skip)) {
-      try {
-        if (await skippedByWriter(context, issue)) {
-          await release(context, log, saved);
-        }
-      } catch (error) {
-        return readError(log, issue, saved, error, started);
-      }
-    }
     return skipped(issue);
   }
-  if (saved !== undefined) {
-    return undefined;
-  }
-  let blockers: string[];
-  try {
-    blockers = await context.ports.openBlockers(context.repo, issue.number);
-  } catch (error) {
-    return readError(log, issue, saved, error, started);
-  }
   if (blockers.length > 0) {
-    log.event('issue.skip', { title: issue.title, reason: 'blocked', blockers });
-    return { ...skipped(issue), blocked: true };
+    return blockedSkip(log, issue, blockers);
   }
   return undefined;
+}
+
+export function blockedSkip(log: Recorder, issue: Issue, blockers: string[]): IssueReport {
+  log.event('issue.skip', { title: issue.title, reason: 'blocked', blockers });
+  return { ...skipped(issue), blocked: true };
 }
 
 export async function closedReport(
@@ -271,10 +269,14 @@ async function release(context: Context, log: Recorder, saved: IssueState): Prom
   log.event('land.released', { held: heldOnBase(saved, context.base) });
 }
 
-async function skippedByWriter(context: Context, issue: Issue): Promise<boolean> {
-  const { ports, repo, config } = context;
-  const login = await ports.labeler(repo, issue.number, config.labels.skip);
-  return login !== undefined && (await ports.canWrite(repo, login));
+async function blockedByWriter(context: Context, issue: Issue): Promise<boolean> {
+  const { ports, repo } = context;
+  for (const login of await ports.blockLinkers(repo, issue.number)) {
+    if (await ports.canWrite(repo, login)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function needsAnswer(saved: IssueState | undefined): boolean {

@@ -23,7 +23,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -251,7 +251,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -417,7 +417,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -547,7 +547,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -730,7 +730,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -866,7 +866,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -1083,7 +1083,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -1230,7 +1230,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -1291,6 +1291,7 @@
           "stdin": {
             "action": "give-up",
             "issue": 8,
+            "blocker": 12,
             "expected": {
               "handover": {
                 "author": "alice",
@@ -1303,7 +1304,7 @@
             }
           },
           "exitCode": 0,
-          "stdout": "{\"action\":\"give-up\",\"issue\":8,\"skipLabel\":\"status:blocked\"}"
+          "stdout": "{\"action\":\"give-up\",\"issue\":8,\"blocker\":12}"
         },
         {
           "kind": "text",
@@ -1435,7 +1436,7 @@
           "kind": "tool",
           "command": "printf '{}' | npx -y next-issue@latest context",
           "exitCode": 0,
-          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"skip\":\"status:blocked\",\"hunt\":\"source:hunt\"}}"
+          "stdout": "{\"root\":\"/tmp/skill-eval/repo\",\"remote\":\"origin\",\"host\":\"github.com\",\"owner\":\"acme\",\"name\":\"tool\",\"labels\":{\"ready\":\"status:todo\",\"inProgress\":\"status:in-progress\",\"inReview\":\"status:in-review\",\"done\":\"status:done\",\"needsHuman\":\"status:needs-human\",\"hunt\":\"source:hunt\"}}"
         },
         {
           "kind": "tool",
@@ -1466,6 +1467,7 @@
           "stdin": {
             "action": "give-up",
             "issue": 8,
+            "blocker": 12,
             "expected": {
               "handover": {
                 "author": "alice",
@@ -1478,11 +1480,11 @@
             }
           },
           "exitCode": 0,
-          "stdout": "{\"action\":\"give-up\",\"issue\":8,\"skipLabel\":\"status:blocked\"}"
+          "stdout": "{\"action\":\"give-up\",\"issue\":8,\"blocker\":12}"
         },
         {
           "kind": "text",
-          "text": "Gave up on https://github.com/acme/tool/issues/8 and added status:blocked. No run was started."
+          "text": "Gave up on https://github.com/acme/tool/issues/8 and linked #12 as its blocker. No run was started."
         }
       ],
       "expected": {

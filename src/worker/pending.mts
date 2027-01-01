@@ -173,9 +173,9 @@ async function recordBlockers(context: Context, shown: QueuedIssue[]): Promise<v
 }
 
 function waitingForPerson(openIssues: Issue[], config: Config): number[] {
-  const { needsHuman, skip } = config.labels;
+  const { needsHuman } = config.labels;
   return openIssues
-    .filter((issue) => hasLabel(issue.labels, needsHuman) && !hasLabel(issue.labels, skip))
+    .filter((issue) => hasLabel(issue.labels, needsHuman))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .map((issue) => issue.number);
 }

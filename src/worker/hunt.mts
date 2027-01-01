@@ -341,7 +341,7 @@ export function hunter(context: Context): Hunter & { busy: () => boolean } {
           ) {
             continue;
           }
-          const references = saved === undefined ? await ports.openBlockers(repo, number) : [];
+          const references = await ports.openBlockers(repo, number);
           open.set(number, issue);
           blockers.set(
             number,

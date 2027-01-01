@@ -84,7 +84,6 @@ export type Config = {
     inReview: string;
     done: string;
     needsHuman: string;
-    skip: string;
     hunt: string;
   };
 };
@@ -122,7 +121,6 @@ const DEFAULTS: Defaults = {
     inReview: 'status:in-review',
     done: 'status:done',
     needsHuman: 'status:needs-human',
-    skip: 'status:blocked',
     hunt: 'source:hunt',
   },
 };
@@ -167,15 +165,7 @@ const WHOLE_FIELDS: Array<[keyof Defaults, number, number?]> = [
 
 const MODEL_ROLES = ['default', 'qa', 'implementer', 'reviewer', 'fixer', 'hunter'] as const;
 
-const LABEL_NAMES = [
-  'ready',
-  'inProgress',
-  'inReview',
-  'done',
-  'needsHuman',
-  'skip',
-  'hunt',
-] as const;
+const LABEL_NAMES = ['ready', 'inProgress', 'inReview', 'done', 'needsHuman', 'hunt'] as const;
 
 const FILE_DEFAULTS = {
   ...defaults(),
@@ -236,6 +226,7 @@ function inGlobalFile<T>(read: () => T): T {
 
 function checkGlobal(file: Record<string, unknown>): Record<string, unknown> {
   return inGlobalFile(() => {
+    rejectSkipLabel(file.labels);
     const field = REPOSITORY_FIELDS.find((name) => Object.hasOwn(file, name));
     if (field !== undefined) {
       throw new Error(`${CONFIG_FILE}: ${field} can be set only in a repository.`);
@@ -429,8 +420,17 @@ function modelList(models: unknown[], field: string): string[] {
   return models.map((model) => text(model, `${field} entry`, false));
 }
 
+function rejectSkipLabel(labels: unknown): void {
+  if (typeof labels === 'object' && labels !== null && Object.hasOwn(labels, 'skip')) {
+    throw new Error(
+      `${CONFIG_FILE}: labels.skip was removed. Remove it, and mark an issue as blocked by another issue to hold it back.`,
+    );
+  }
+}
+
 function parseLabels(value: unknown, defaultLabels: Config['labels']): Config['labels'] {
   const labels = record(value, 'labels');
+  rejectSkipLabel(labels);
   rejectUnknown(labels, LABEL_NAMES, 'label name');
   const parsed = { ...defaultLabels };
   for (const name of LABEL_NAMES) {
@@ -468,9 +468,7 @@ function rejectSameLabels(labels: Config['labels']): void {
 }
 
 export function managedLabels(config: Config): string[] {
-  return LABEL_NAMES.filter((name) => name !== 'skip' && name !== 'hunt').map(
-    (name) => config.labels[name],
-  );
+  return LABEL_NAMES.filter((name) => name !== 'hunt').map((name) => config.labels[name]);
 }
 
 export function leftoverLabels(config: Config): string[] {

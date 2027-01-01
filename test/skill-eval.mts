@@ -277,13 +277,10 @@ const SKILL_ANCHORS: Record<string, Array<[string, RegExp]>> = {
       'report partial failures and recover without duplicate guidance',
       /When the label update fails after the comment is on the issue, the command reports both and exits with code 1; run the same command again to recover, and it posts no duplicate comment\./,
     ],
+    ['give up by linking an existing blocker issue', /existing blocker issue/i],
     [
-      'give up through the CLI with skip label lookup and creation',
-      /find the skip label in the repository, comparing names without case, create it when it is missing, then remove the needs-human label and add the skip label\./,
-    ],
-    [
-      'leave labels as they are when the skip label cannot be created',
-      /When it cannot create the label, it exits with code 1 and leaves the issue labels as they are\./,
+      'leave labels as they are when the blocker cannot be linked',
+      /leaves the issue labels (?:as they are|unchanged)/i,
     ],
     [
       'leave retried issues ready without calling start before the user consents',

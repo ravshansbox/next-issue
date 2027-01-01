@@ -41,7 +41,7 @@ Set up the repository with `init`, which asks for the commands (see [Configurati
 npx -y next-issue@latest start
 ```
 
-Give an issue the `status:todo` label to have it picked up. `start` exits once the run has started in the background. Follow the run with `npx -y next-issue@latest logs` and stop it with `npx -y next-issue@latest stop`.
+Give an issue the `status:todo` label to have it picked up. To hold it back, mark it as blocked by another issue on GitHub; it is picked up once all its blockers close. `start` exits once the run has started in the background. Follow the run with `npx -y next-issue@latest logs` and stop it with `npx -y next-issue@latest stop`.
 
 `init` also installs the `create-issue` skill, which writes an issue that the harness can claim, and the `answer-hand-over` skill, which helps you answer a hand-over. It also installs the `set-up-repository` skill: ask your agent to use it when the repository lacks a formatter, typechecker, linter, test runner or CI, or a command for one.
 

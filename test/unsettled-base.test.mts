@@ -118,17 +118,15 @@ test('a user whose issue was handed over on a checks error gets no other issue l
   expect(third.landed.length).toBe(1);
 });
 
-test('a person with write access who gives up on an issue halted on a checks error with the skip label gets the next run to release its block and land another issue', async (t) => {
+test('a person with write access who links an open blocker to an issue halted on a checks error gets the next run to release its block and land another issue', async (t) => {
   const first = await harness(t, { verdicts: [APPROVE, APPROVE] });
   first.context.ports.waitForCiChecks = async () => {
     throw new Error('gh: API rate limit exceeded');
   };
   expect((await first.run()).reason).toBe('checks error');
-  expect(first.comments.at(-1) ?? '').toMatch(
-    /or a person with write access gives it up with the skip label/,
-  );
+  expect(first.comments.at(-1) ?? '').toMatch(/person with write access[^.]*block/i);
   const root = first.context.repo.root;
-  const given = await harness(t, { root, issue: { ...ISSUE, labels: ['status:blocked'] } });
+  const given = await harness(t, { root, issue: { ...ISSUE, labels: [] }, blockers: ['#99'] });
   expect((await given.run()).outcome).toBe('skipped');
   expect(given.events.some((record) => record['kind'] === 'land.released')).toBeTruthy();
   const state = await given.state();
@@ -139,12 +137,13 @@ test('a person with write access who gives up on an issue halted on a checks err
   expect(other.landed.length).toBe(1);
 });
 
-test('a person without write access who adds the skip label to a halted issue gets the issue skipped with the block kept and no other issue landed', async (t) => {
+test('a person without write access who links an open blocker to a halted issue gets the issue skipped with the block kept and no other issue landed', async (t) => {
   const root = await haltOnChecksError(t);
   const given = await harness(t, {
     root,
-    issue: { ...ISSUE, labels: ['status:blocked'] },
-    skipLabeler: 'triager',
+    issue: { ...ISSUE, labels: [] },
+    blockers: ['#99'],
+    blockLinkers: ['triager'],
   });
   expect((await given.run()).outcome).toBe('skipped');
   expect(!given.events.some((record) => record['kind'] === 'land.released')).toBeTruthy();
@@ -152,6 +151,20 @@ test('a person without write access who adds the skip label to a halted issue ge
   const other = await harness(t, { root, issue: OTHER });
   expect((await other.run()).reason).toBe('base unchecked');
   expect(other.landed).toStrictEqual([]);
+});
+
+test('a writer who links an open blocker to a halted issue before a person without write access links another sees the block released and another issue land', async (t) => {
+  const root = await haltOnChecksError(t);
+  const given = await harness(t, {
+    root,
+    issue: { ...ISSUE, labels: [] },
+    blockers: ['#98', '#99'],
+    blockLinkers: ['maintainer', 'triager'],
+  });
+  expect((await given.run()).outcome).toBe('skipped');
+  expect((await given.state())?.halted).toBe(undefined);
+  const other = await harness(t, { root, issue: OTHER });
+  expect((await other.run()).outcome).toBe('done');
 });
 
 async function haltOnChecksError(t: Parameters<typeof harness>[0]): Promise<string> {

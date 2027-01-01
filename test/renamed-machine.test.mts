@@ -128,11 +128,17 @@ test('a user whose machine is renamed sees a halted landing resume, check the ba
   expect(other.landed.length).toBe(1);
 });
 
-test('a writer who adds the skip label after the machine is renamed sees the halted issue released and another issue land', async (t) => {
+test('a writer who links an open blocker after the machine is renamed sees the halted issue released and another issue land', async (t) => {
   const { root, saved } = await haltOnChecksError(t);
   hosts.name = 'new-host';
-  const issue = { ...ISSUE, labels: ['status:blocked', OLD_LABEL] };
-  const target = await harness(t, { root, issue, open: [issue], skipLabeler: 'maintainer' });
+  const issue = { ...ISSUE, labels: [OLD_LABEL] };
+  const target = await harness(t, {
+    root,
+    issue,
+    open: [issue],
+    blockers: ['#99'],
+    blockLinkers: ['maintainer'],
+  });
   const reports = await runLoop(target);
   expect(reports.map((report) => report.outcome)).toStrictEqual(['skipped']);
   expect(target.events.some((record) => record.kind === 'land.released')).toBe(true);

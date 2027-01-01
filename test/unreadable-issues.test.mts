@@ -23,7 +23,7 @@ const listed = JSON.stringify([
     title: 'Blocked',
     body: '',
     createdAt: '2026-01-01T00:00:00Z',
-    labels: [{ name: 'status:todo' }, { name: 'status:blocked' }],
+    labels: [{ name: 'status:todo' }, { name: 'status:done' }],
   },
 ]);
 

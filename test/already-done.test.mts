@@ -248,14 +248,14 @@ test('a user whose worker stops after it marks the already done issue as closing
   expect(resumed.issueNotes).toStrictEqual([{ number: 7, body: DONE_NOTE }]);
 });
 
-test('a maintainer who blocks an issue during its already done review sees it stay open without a done label, and gets it closed by a later run once the block is removed', async (t) => {
+test('a maintainer who blocks an issue during its already done review sees it stay open without a done label, and gets it closed by a later run once the blocker closes', async (t) => {
   const plan: Plan = { commits: [false], implementerText: [DONE], verdicts: [APPROVE] };
   const first = await harness(t, plan);
   const { ports } = first.context;
   const runAgent = ports.runAgent;
   ports.runAgent = async (recorder, request) => {
     if (request.name === 'reviewer') {
-      plan.viewedLabels = ['status:in-progress', 'status:blocked'];
+      plan.blockers = ['#99'];
     }
     return runAgent(recorder, request);
   };

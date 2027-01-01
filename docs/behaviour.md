@@ -22,13 +22,13 @@ When a budget runs out or the work cannot go on, the harness pushes a revert of 
 
 When a later edit on the base branch conflicts with such a revert, the fixer is called to resolve the conflict, once for each commit that conflicts: it removes the failed change and keeps the later edits. This does not count towards `maxCiFixes`. The harness then pushes the revert as it pushes a clean one, with no local checks and no review. A clean revert calls no fixer. A conflicting file can hold no conflict marker, such as a deleted, renamed or binary file. The fixer resolves it by changing or deleting it. The revert fails, nothing is pushed and the hand-over comment says so when the fixer fails, leaves a conflict marker, leaves such a file as it is or keeps the whole change. The landed commits then stay on the base branch, which is unsettled.
 
-The base branch is unsettled when such a hand-over leaves a change, a push or a revert on it that the harness could not check or confirm, such as a revert that failed. The run goes on with other issues: it implements and reviews them, but lands none of them, also after a restart. Such an issue stops with the reason `base unchecked`. Landing can resume when the handed-over issue resumes and checks the base branch, or a person with write access gives it up with the skip label. The run tries a stopped issue again as soon as no other issue leaves the base branch unsettled, and each later watch pass tries it again. A run that is still going also takes up your answer or skip label when you give it right after the hand-over, provided the run could read `status:needs-human` back from the issue. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
+The base branch is unsettled when such a hand-over leaves a change, a push or a revert on it that the harness could not check or confirm, such as a revert that failed. The run goes on with other issues: it implements and reviews them, but lands none of them, also after a restart. Such an issue stops with the reason `base unchecked`. Landing can resume when the handed-over issue resumes and checks the base branch, or a person with write access marks it as blocked by an open issue. The run tries a stopped issue again as soon as no other issue leaves the base branch unsettled, and each later watch pass tries it again. A run that is still going also takes up your answer or blocked-by link when you give it right after the hand-over, provided the run could read `status:needs-human` back from the issue. See [Retry an issue that waits for a person](#retry-an-issue-that-waits-for-a-person).
 
 When the harness cannot post the comment of a commit, a review or a disputed or settled finding, it logs `comment.fail`, does not post it again and carries on. This also covers the change of the implementer comment to `Implementer: committed`.
 
 When an agent commits or otherwise moves HEAD, the harness pushes nothing, keeps the worktree as it is and hands the issue over. It does the same when the agent then fails, and the hand-over also gives that failure. An account error still ends or pauses the run instead.
 
-When you close an issue or add the `status:blocked` label while the harness works on it, the harness reads this after the local checks and before each push, and pushes nothing. It also reads this when the reviewer agrees that an issue with nothing pushed is already done, and then neither marks it `status:done` nor closes it. A closed issue is cleaned up like any closed issue. A blocked issue keeps its branch, saved state and uncommitted edits, and a run resumes it once you remove the label. That resume can delete the uncommitted edits, so save any you need first. An agent that is already running is not stopped, and a change made between the read and the push can still land. When the harness cannot read the issue, it does not push. Once a commit of the issue is on the base branch, neither action stops the checks, repair or revert of that commit in the current run. If that run stops first, a later run leaves them undone.
+When you close an issue or mark it as blocked by an open issue while the harness works on it, the harness reads this after the local checks and before each push, and pushes nothing. A blocked issue also gets no push of its issue branch, and its run goes on until the harness would push to the base branch. It also reads this when the reviewer agrees that an issue with nothing pushed is already done, and then neither marks it `status:done` nor closes it. A closed issue is cleaned up like any closed issue. A blocked issue keeps its branch, saved state and uncommitted edits, and a run resumes it once all its blockers close. That resume can delete the uncommitted edits, so save any you need first. An agent that is already running is not stopped, and a change made between the read and the push can still land. When the harness cannot read the issue, it does not push. Once a commit of the issue is on the base branch, neither action stops the checks, repair or revert of that commit in the current run. If that run stops first, a later run leaves them undone.
 
 When the `setup` command fails or times out at the start of two different issues in a row, the harness hands both over, claims no further issue and ends the run, also when it watches. A setup that passes starts the count again. Issues that are already being worked on carry on.
 
@@ -39,7 +39,7 @@ The harness runs the git and `gh` commands for the change itself. It works in it
 An issue is ready when it:
 
 - is open and has the `status:todo` label;
-- has no `status:in-progress`, `status:in-review`, `status:done`, `status:needs-human` or `status:blocked` label;
+- has no `status:in-progress`, `status:in-review`, `status:done` or `status:needs-human` label;
 - is not blocked by an open issue;
 - has no `machine:<hostname>` label of another machine.
 
@@ -187,7 +187,6 @@ The `labels` field renames these labels. An empty `labels.ready` makes the harne
 | `inReview`   | `status:in-review`   | In review            |
 | `done`       | `status:done`        | Done                 |
 | `needsHuman` | `status:needs-human` | Waiting for a person |
-| `skip`       | `status:blocked`     | Never claim          |
 | `hunt`       | `source:hunt`        | Filed by the hunter  |
 
 ## Run it
@@ -204,7 +203,7 @@ While a run is going, `status` and `workers` show `model:` with `models.default`
 
 While a run is going, `status` and `workers` list the ready issues that no run has claimed: `pending` names the unblocked ones and `blocked` names the blocked ones with their open blockers. Both are as of the last read of the open issues, and an issue leaves them when the run starts work on it. Each line lists issues oldest first. It names all of them when there are at most 5, and otherwise the oldest 4 and the number left out, shown as a minimum such as `96+ more` when the search reached `issueLimit`. Issues with saved state on this machine are not on the `pending` or `blocked` lines. A blocker is left out when it cannot be read.
 
-A `ready to resume` line names the open issues with saved state on this machine that the run can resume: they are unblocked, not running, not waiting for a person, without the `needsHuman`, `skip` or `done` label and not claimed by another machine. It needs neither the `ready` label nor the absence of an in-progress or in-review label. It comes after the `waiting for a person` line and before the `pending` line, and it lists, limits and updates issues like the `pending` line. The run does not wait for blocker reads, so an issue whose blockers must be read can join the line later. An issue with a corrupt state file, or whose blockers cannot be read, is left out.
+A `ready to resume` line names the open issues with saved state on this machine that the run can resume: they are unblocked, not running, not waiting for a person, without the `needsHuman` or `done` label and not claimed by another machine. It needs neither the `ready` label nor the absence of an in-progress or in-review label. It comes after the `waiting for a person` line and before the `pending` line, and it lists, limits and updates issues like the `pending` line. The run does not wait for blocker reads, so an issue whose blockers must be read can join the line later. An issue with a corrupt state file, or whose blockers cannot be read, is left out.
 
 When npm has a newer version, the worker moves the run to it between issues. While the newer version rejects the repository or global config, the worker stays on its version and writes the reason to `.next-issue/worker.log`. A run that ends because setup failed for two issues in a row does not move, and the new version does not start it again.
 
@@ -290,11 +289,11 @@ Uncommitted changes in the kept worktree, yours included, carry on with the issu
 
 A comment that answers a hand-over made before the harness saw the QA tests fail, such as when they passed or timed out, runs the QA agent again with that answer. When that agent changes nothing and the saved tests are already committed, the harness runs them again. Taking the label off without a comment only runs the tests again.
 
-To give an issue up, add `status:blocked` or close it.
+To give an issue up, mark it as blocked by an open issue and remove `status:needs-human`, or close it. A blocked-by link is the only way to block an issue: the harness leaves the issue alone while any blocker is open and takes it up again once all of them close.
 
 > **Warning:** closing an issue deletes unpushed commits and uncommitted edits in the worker's worktree and branches.
 
-Some failures leave a commit on the base branch whose checks nobody has seen pass, or a push whose result is unknown. The comment says so. Check the base branch. No run lands another change until you retry or close that issue, or a person with write access adds `status:blocked` to it.
+Some failures leave a commit on the base branch whose checks nobody has seen pass, or a push whose result is unknown. The comment says so. Check the base branch. No run lands another change until you retry or close that issue, or a person with write access marks it as blocked by an open issue.
 
 ## Clean up
 

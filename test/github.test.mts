@@ -10,7 +10,7 @@ import {
   canWrite,
   editComment,
   issueEditors,
-  labeler,
+  blockLinkers,
   openBlockers,
   repositorySlug,
   openIssues,
@@ -446,45 +446,53 @@ test('the worker fails the editors check with a reason that names the issue when
   );
 });
 
-test('the worker names the person who last added a label, ghost for a deleted account and nobody when it was never added', async (t) => {
-  const dir = await tempDir();
-  const events = [
-    { event: 'labeled', label: { name: 'status:blocked' }, actor: { login: 'maintainer' } },
-    { event: 'unlabeled', label: { name: 'status:blocked' }, actor: { login: 'maintainer' } },
-    { event: 'labeled', label: { name: 'status:blocked' }, actor: { login: 'triager' } },
-    { event: 'labeled', label: { name: 'bug' }, actor: { login: 'maintainer' } },
-    { event: 'labeled', label: { name: 'gone' }, actor: null },
-  ];
-  await writeFile(join(dir, 'events.json'), JSON.stringify(events));
-  const script = `#!/bin/sh
-case "$*" in
-  "api --hostname github.com --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
-  *) echo "unexpected: $*" >&2; exit 1 ;;
-esac
-`;
-  await installGh(t, dir, script);
-  const repo = { owner: 'acme', name: 'tool', root: dir };
-  expect(await labeler(repo, 7, 'status:blocked')).toBe('triager');
-  expect(await labeler(repo, 7, 'gone')).toBe('ghost');
-  expect(await labeler(repo, 7, 'status:todo')).toBe(undefined);
+const linked = (login: string | null, number: number, state = 'OPEN') => ({
+  __typename: 'BlockedByAddedEvent',
+  actor: login === null ? null : { login },
+  blockingIssue: { id: `I_${number}`, state },
 });
 
-test('the worker names the person who added a label whose repository name differs in case from the config', async (t) => {
-  const dir = await tempDir();
-  const events = [
-    { event: 'labeled', label: { name: 'Status:Blocked' }, actor: { login: 'triager' } },
-  ];
-  await writeFile(join(dir, 'events.json'), JSON.stringify(events));
-  const script = `#!/bin/sh
+const unlinked = (number: number) => ({
+  __typename: 'BlockedByRemovedEvent',
+  actor: { login: 'maintainer' },
+  blockingIssue: { id: `I_${number}`, state: 'OPEN' },
+});
+
+for (const [situation, nodes, expected] of [
+  [
+    'links of two open blockers',
+    [linked('maintainer', 1), linked('triager', 2)],
+    ['maintainer', 'triager'],
+  ],
+  [
+    'a link of an open blocker before a closed one',
+    [linked('maintainer', 1), linked('triager', 2, 'CLOSED')],
+    ['maintainer'],
+  ],
+  [
+    'a link of an open blocker before a removed one',
+    [linked('maintainer', 1), linked('triager', 2), unlinked(2)],
+    ['maintainer'],
+  ],
+  ['a link by a deleted account', [linked(null, 1)], ['ghost']],
+  ['no link that still holds', [linked('maintainer', 1), unlinked(1)], []],
+] as const) {
+  test(`the worker reading ${situation} names ${expected.join(' and ') || 'nobody'} as having blocked the issue`, async (t) => {
+    const dir = await tempDir();
+    const response = { data: { repository: { issue: { timelineItems: { nodes } } } } };
+    await writeFile(join(dir, 'response.json'), JSON.stringify(response));
+    const script = `#!/bin/sh
 case "$*" in
-  "api --hostname github.com --paginate repos/acme/tool/issues/7/events "*) cat "${join(dir, 'events.json')}" ;;
+  "api graphql --hostname github.com "*BLOCKED_BY_ADDED_EVENT*) cat "${join(dir, 'response.json')}" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
-  await installGh(t, dir, script);
-  const repo = { owner: 'acme', name: 'tool', root: dir };
-  expect(await labeler(repo, 7, 'status:blocked')).toBe('triager');
-});
+    await installGh(t, dir, script);
+    expect(await blockLinkers({ owner: 'acme', name: 'tool', root: dir }, 7)).toStrictEqual(
+      expected,
+    );
+  });
+}
 
 test('the worker edits an issue comment on GitHub with the new text', async (t) => {
   const dir = await tempDir();

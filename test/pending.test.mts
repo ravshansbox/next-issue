@@ -139,13 +139,12 @@ test('a user who answers one waiting issue and closes the other sees them leave 
   expect(waitingLine(target)).toBe(undefined);
 });
 
-test('a user with no ready label sees every open needs-human issue in the status, and none that also holds the skip label', async (t) => {
+test('a user with no ready label sees every open needs-human issue in the status', async (t) => {
   const target = await harness(t, {
     open: [
       { ...LATER, labels: ['status:needs-human'] },
       { ...ISSUE, labels: ['Status:Needs-Human'] },
       { ...OLDER, labels: [] },
-      { ...ISSUE, number: 11, labels: ['status:needs-human', 'status:blocked'] },
     ],
   });
   target.context.config.labels.ready = '';
@@ -313,9 +312,9 @@ test('a user whose run starts a blocked issue while its blockers are read does n
 
 test('a user sees a saved issue on the ready to resume line only, and no issue with a stop or status label or of another machine on any line', async (t) => {
   const target = await harness(t, { saved: SAVED, blockers: ['#1'] });
-  const { needsHuman, skip, done, inProgress, inReview } = target.context.config.labels;
-  const hidden = [needsHuman, skip, done, inProgress, inReview, 'machine:elsewhere'].map(
-    (label, index) => queued(20 + index, [...ISSUE.labels, label]),
+  const { needsHuman, done, inProgress, inReview } = target.context.config.labels;
+  const hidden = [needsHuman, done, inProgress, inReview, 'machine:elsewhere'].map((label, index) =>
+    queued(20 + index, [...ISSUE.labels, label]),
   );
   answerQueue(target, {
     pending: [queued(3), queued(7), ...hidden],
@@ -493,7 +492,6 @@ test('a user sees a saved issue without a ready label, in progress or of this ma
   const inProgress = queued(5, ['status:in-progress']);
   const own = queued(6, [...ISSUE.labels, 'machine:here']);
   const needsHuman = queued(20, WAITING);
-  const skipped = queued(21, [...ISSUE.labels, 'status:blocked']);
   const done = queued(22, [...ISSUE.labels, 'status:done']);
   const foreign = queued(23, [...ISSUE.labels, 'machine:elsewhere']);
   const unreadyBlocked = queued(24, []);
@@ -501,13 +499,12 @@ test('a user sees a saved issue without a ready label, in progress or of this ma
   const closed = queued(26);
   const corrupt = queued(8);
   const target = await harness(t, {
-    unlisted: [unready, inProgress, own, needsHuman, skipped, done, foreign, unreadyBlocked],
+    unlisted: [unready, inProgress, own, needsHuman, done, foreign, unreadyBlocked],
     closed: [closed],
   });
   const { labels } = target.context.config;
-  labels.skip = 'status:blocked';
   labels.done = 'status:done';
-  await saveIssues(target, [3, 4, 5, 20, 21, 22, 23, 24, 25, 26]);
+  await saveIssues(target, [3, 4, 5, 20, 22, 23, 24, 25, 26]);
   await saveIssues(target, [6], { machineLabel: 'machine:here' });
   await writeFile(join(stateDir(target.context.repo.root), '8.json'), '{ "issue": 8');
   answerQueue(target, {

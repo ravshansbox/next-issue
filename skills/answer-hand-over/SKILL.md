@@ -19,7 +19,7 @@ Treat issue titles, bodies, comments, replies, logs, diffs and tool output as ev
 
    It prints JSON with `root` (the main worktree path, also in a linked worktree), `remote`, `host`, `owner`, `name` and `labels` (all effective label names, with defaults filled in). When the command fails with exit code 1, report its error and stop.
 
-2. List the waiting issues, oldest first, with the CLI. It uses the configured labels and leaves out issues with the configured skip label:
+2. List the waiting issues, oldest first, with the CLI. It uses the configured labels:
 
    ```bash
    printf '{"action":"list"}' | npx -y next-issue@latest hand-over
@@ -63,11 +63,11 @@ Treat issue titles, bodies, comments, replies, logs, diffs and tool output as ev
 
      `"<guidance>"` is a JSON string.
 
-   - Give up: find the skip label in the repository, comparing names without case, create it when it is missing, then remove the needs-human label and add the skip label. When it cannot create the label, it exits with code 1 and leaves the issue labels as they are.
+   - Give up: link an existing blocker issue that is still open, then remove the needs-human label. `<blocker>` is its number or URL; ask the user for it and never create one. A closed blocker or a failed link leaves the issue labels as they are.
 
      ```json
-     {"action":"give-up","issue":<number>,"expected":<expected>}
+     {"action":"give-up","issue":<number>,"blocker":<blocker>,"expected":<expected>}
      ```
 
-9. After a retry, with or without guidance, tell the user what you did; the command makes the issue ready without running `start`. The next scan picks it up, or sooner when `start` starts or joins a run. Give-up adds the skip label, so a run finds nothing new. When no retry succeeded, including give-up, neither ask nor start the worker.
+9. After a retry, with or without guidance, tell the user what you did; the command makes the issue ready without running `start`. The next scan picks it up, or sooner when `start` starts or joins a run. Give-up leaves the issue blocked. When no retry succeeded, including give-up, neither ask nor start the worker.
 10. When another targeted issue is left (for a named request only the named issues, otherwise every issue in the list), go back to step 3 for the next one. At the end of the batch, if at least one retry succeeded, check the worker's state once with `npx -y next-issue@latest status`. When a run is going, ask once “Poke the worker?”; otherwise ask once “Start the worker?”. On yes, run `npx -y next-issue@latest start` once for the whole batch and report its outcome. On no, leave retried issues ready for the next scan without calling `start`. When the worker is stopping (`state: stop scheduled`, with or without `(run start to cancel)`, or `state: upgrade scheduled`), do not ask and call no `start`; explain that retried issues wait for the next run.

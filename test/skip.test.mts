@@ -9,7 +9,7 @@ test('a user whose issue is not ready sees the worker leave it untouched', async
   expect(roles(target)).toStrictEqual([]);
 });
 
-for (const label of ['status:blocked', 'status:done', 'status:needs-human']) {
+for (const label of ['status:done', 'status:needs-human']) {
   test(`the worker leaves a listed issue untouched when the fresh read shows ${label}`, async (t) => {
     const target = await harness(t, { viewedLabels: ['status:todo', label] });
     const report = await target.run();
@@ -59,15 +59,18 @@ test('the worker leaves an issue with an open blocker waiting without a claim', 
   expect(target.context.recorder.summary().counts['issue.skip']).toBe(1);
 });
 
-test('the worker carries on with a saved issue although a blocker is open', async (t) => {
+test('the worker leaves a saved issue with an open blocker untouched and keeps its saved state', async (t) => {
   const target = await harness(t, {
     issue: { ...ISSUE, labels: ['status:in-progress'] },
     saved: SAVED,
     blockers: ['#3'],
   });
   const report = await target.run();
-  expect(report.outcome).toBe('done');
-  expect(roles(target)).toStrictEqual(['reviewer']);
+  expect(report.outcome).toBe('skipped');
+  expect(roles(target)).toStrictEqual([]);
+  expect(target.labels).toStrictEqual([]);
+  expect(target.landed).toStrictEqual([]);
+  expect(await target.state()).toBeDefined();
 });
 
 test('the worker reports an error without a claim when the blocker read fails', async (t) => {
@@ -100,7 +103,6 @@ test('a user whose issue holds the ready label in another case sees it claimed a
 test('a user whose issue holds a stop or in-flight label in another case sees it skipped', async (t) => {
   for (const label of [
     'Status:Done',
-    'Status:Blocked',
     'Status:Needs-Human',
     'Status:In-Progress',
     'Status:In-Review',

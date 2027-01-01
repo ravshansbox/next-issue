@@ -22,7 +22,7 @@ function holdsOnBase(state: IssueState): boolean {
 export const BASE_UNCHECKED = 'base unchecked';
 
 export const UNSETTLED_NOTE =
-  'The base branch is unsettled, so no run lands another change until this issue resumes (after an answer or once the label is off) and checks the base, or a person with write access gives it up with the skip label.';
+  'The base branch is unsettled, so no run lands another change until this issue resumes (after an answer or once the label is off) and checks the base, or a person with write access gives it up by linking an open blocker issue.';
 
 export function blocksLanding(state: IssueState, base: string): boolean {
   return state.halted === true && state.closing !== true && heldOnBase(state, base) !== '';

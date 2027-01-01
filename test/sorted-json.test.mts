@@ -53,7 +53,7 @@ test('a user who starts a run with an unsorted config file finds its keys sorted
   const written = {
     remote: 'origin',
     commands: COMMANDS,
-    labels: { skip: 'blocked', ready: 'todo' },
+    labels: { done: 'blocked', ready: 'todo' },
     ignoredChecks: ['release', 'deploy'],
     models: { reviewer: 'r', fixer: null },
   };
@@ -76,7 +76,7 @@ test('a user who starts a run with an unsorted config file finds its keys sorted
 });
 
 test('a user who starts a run with a sorted config file finds the file untouched', async (t) => {
-  const text = `{"commands": ${SORTED_COMMANDS}, "ignoredChecks": ["deploy", "release"],   "labels": {"ready": "todo", "skip": "blocked"}}`;
+  const text = `{"commands": ${SORTED_COMMANDS}, "ignoredChecks": ["deploy", "release"],   "labels": {"done": "blocked", "ready": "todo"}}`;
   const root = await repoWithConfig(t, text);
   expect(await start(root)).toBe(0);
   expect(await readFile(join(root, CONFIG_FILE), 'utf8')).toBe(text);

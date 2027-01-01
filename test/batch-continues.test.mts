@@ -47,9 +47,7 @@ async function batch(t: TestContext, numbers: number[], plan: Plan = {}): Promis
     open
       .filter(
         (issue) =>
-          !target.closed.includes(issue.number) &&
-          !issue.labels.includes('status:needs-human') &&
-          !issue.labels.includes('status:blocked'),
+          !target.closed.includes(issue.number) && !issue.labels.includes('status:needs-human'),
       )
       .map((issue) => ({ ...issue }));
   const setLabel = ports.setLabel;
@@ -199,6 +197,13 @@ test('a person who answers the issue whose revert failed while the batch still r
   expect([...target.closed].sort()).toStrictEqual([7, 8, 9]);
 }, 10_000);
 
+function linkBlocker(target: Batch): void {
+  target.open[0]!.labels = [];
+  const { openBlockers } = target.context.ports;
+  target.context.ports.openBlockers = async (repo, number) =>
+    number === 7 ? ['#99'] : openBlockers(repo, number);
+}
+
 for (const [name, act, closed] of [
   [
     'answers',
@@ -208,9 +213,9 @@ for (const [name, act, closed] of [
     [7, 8, 9],
   ],
   [
-    'adds the skip label to',
+    'links an open blocker to',
     (target: Batch) => {
-      target.open[0]!.labels = ['status:blocked'];
+      linkBlocker(target);
     },
     [8, 9],
   ],
@@ -234,9 +239,9 @@ for (const [name, act, closed] of [
 
 for (const [name, giveUp] of [
   [
-    'adds the skip label to the issue whose revert failed',
+    'links an open blocker to the issue whose revert failed',
     (target: Batch) => {
-      target.open[0]!.labels = ['status:blocked'];
+      linkBlocker(target);
     },
   ],
   [

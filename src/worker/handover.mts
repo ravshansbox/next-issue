@@ -11,7 +11,7 @@ import { oneAtATime } from '../shared/lock.mts';
 import type { Recorder } from './observe.mts';
 import type { Fields } from '../shared/render.mts';
 import { revertFailedFix } from './revert.mts';
-import { githubOutage, logIssueError } from './skip.mts';
+import { blockedSkip, githubOutage, logIssueError } from './skip.mts';
 import { dropState, type IssueState, type PendingHandOver, writeState } from '../shared/state.mts';
 import type { IssueReport, Outcome } from '../shared/summary.mts';
 import { agentHeading, COMMENT_CUT, fitComment } from '../shared/text.mts';
@@ -131,16 +131,19 @@ export async function finishClosing(
 
 export async function withdrawnReport(job: Run): Promise<Finished | undefined> {
   const { context, issue, log, state } = job;
-  const { repo, config, ports } = context;
+  const { repo, ports } = context;
   const fresh = await ports.viewIssue(repo, issue.number);
   if (!fresh.open) {
     return { done: true, report: await dropClosed(context, log, issue, state) };
   }
-  if (!hasLabel(fresh.labels, config.labels.skip)) {
+  const blockers = await ports.openBlockers(repo, issue.number);
+  if (blockers.length === 0) {
     return undefined;
   }
-  log.event('issue.skip', { title: issue.title, reason: 'stop-label' });
-  return { done: true, report: jobReport(job, 'skipped') };
+  return {
+    done: true,
+    report: { ...jobReport(job, 'skipped'), ...blockedSkip(log, issue, blockers) },
+  };
 }
 
 export async function dropClosed(

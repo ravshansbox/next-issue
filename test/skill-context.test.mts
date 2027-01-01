@@ -15,7 +15,6 @@ const DEFAULT_LABELS = {
   inReview: 'status:in-review',
   done: 'status:done',
   needsHuman: 'status:needs-human',
-  skip: 'status:blocked',
   hunt: 'source:hunt',
 };
 

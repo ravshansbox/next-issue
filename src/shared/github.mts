@@ -14,7 +14,6 @@ import {
   viewJson,
 } from './gh.mts';
 import type { Repo } from './git.mts';
-import { hasLabel, labelEvents } from './labels.mts';
 import { lines } from './text.mts';
 
 export type Issue = {
@@ -191,23 +190,27 @@ export const NO_ISSUE = /Could not resolve to an issue or pull request/;
 
 type Login = { login: string } | null;
 
+function issueQuery(repo: Repo, issue: number, query: string, path = ''): Promise<string> {
+  return repeatable(repo, [
+    'api',
+    'graphql',
+    ...hostname(repo),
+    '-f',
+    `query=${query}`,
+    '-f',
+    `owner=${repo.owner}`,
+    '-f',
+    `name=${repo.name}`,
+    '-F',
+    `number=${issue}`,
+    '--jq',
+    `.data.repository.issue${path}`,
+  ]);
+}
+
 async function editorsJson(repo: Repo, issue: number): Promise<string> {
   try {
-    return await repeatable(repo, [
-      'api',
-      'graphql',
-      ...hostname(repo),
-      '-f',
-      `query=${EDITORS_QUERY}`,
-      '-f',
-      `owner=${repo.owner}`,
-      '-f',
-      `name=${repo.name}`,
-      '-F',
-      `number=${issue}`,
-      '--jq',
-      '.data.repository.issue',
-    ]);
+    return await issueQuery(repo, issue, EDITORS_QUERY);
   } catch (error) {
     if (errorMatches(error, ISSUE_GONE)) {
       throw new Error(
@@ -243,16 +246,6 @@ export async function issueEditors(repo: Repo, issue: number): Promise<IssueText
   };
 }
 
-export async function labeler(
-  repo: Repo,
-  issue: number,
-  label: string,
-): Promise<string | undefined> {
-  const added = (await labelEvents(repo, issue)).filter(([name]) => hasLabel([name], label));
-  const last = added.at(-1);
-  return last === undefined ? undefined : (last[1] ?? GHOST);
-}
-
 const REPOSITORY_SLUG = '(.repository_url | split("/") | .[-2:] | join("/"))';
 
 export async function openBlockers(repo: Repo, issue: number): Promise<string[]> {
@@ -266,6 +259,45 @@ export async function openBlockers(repo: Repo, issue: number): Promise<string[]>
   return lines(raw).map((ref) =>
     ref.toLowerCase().startsWith(prefix) ? ref.slice(prefix.length - 1) : ref,
   );
+}
+
+const BLOCKERS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(itemTypes: [BLOCKED_BY_ADDED_EVENT, BLOCKED_BY_REMOVED_EVENT], last: 100) {
+        nodes {
+          __typename
+          ... on BlockedByAddedEvent { actor { login } blockingIssue { id state } }
+          ... on BlockedByRemovedEvent { blockingIssue { id } }
+        }
+      }
+    }
+  }
+}`;
+
+type BlockEvent = {
+  __typename: string;
+  actor?: Login;
+  blockingIssue: { id: string; state?: string } | null;
+};
+
+export async function blockLinkers(repo: Repo, issue: number): Promise<string[]> {
+  const raw = await issueQuery(repo, issue, BLOCKERS_QUERY, '.timelineItems.nodes');
+  const events = parseJson(
+    raw,
+    () => `gh gave blockers of #${issue} that are not valid JSON: ${raw}`,
+  ) as BlockEvent[];
+  const linked = new Map<string, string>();
+  for (const { __typename, actor, blockingIssue } of events) {
+    if (blockingIssue === null) {
+      continue;
+    }
+    linked.delete(blockingIssue.id);
+    if (__typename === 'BlockedByAddedEvent' && blockingIssue.state === 'OPEN') {
+      linked.set(blockingIssue.id, actor?.login ?? GHOST);
+    }
+  }
+  return [...new Set(linked.values())];
 }
 
 export async function repositorySlug(repo: Repo): Promise<string> {

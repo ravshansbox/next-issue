@@ -45,8 +45,7 @@ else if (call.startsWith('issue view')) {
     number: 7, title: 'Add a flag', body: 'Please add it.', state: 'OPEN',
     url: 'https://github.com/acme/tool/issues/7', labels: [{ name: 'status:needs-human' }],
   });
-} else if (call.startsWith('label list')) print([{ name: 'status:blocked' }]);
-else if (call.startsWith('issue comment')) appendFileSync(posted, readFileSync(0, 'utf8'));
+} else if (call.startsWith('issue comment')) appendFileSync(posted, readFileSync(0, 'utf8'));
 else if (call.startsWith('issue edit')) appendFileSync(join(__dirname, 'edits'), call + '\\n');
 else process.exit(1);
 `;
@@ -56,7 +55,7 @@ const FAKE_NPX = `#!/bin/sh\nshift 2\nexec "${process.execPath}" "${CLI}" "$@"\n
 test.each([
   ['retry', '--add-label status:todo'],
   ['guidance', '--add-label status:todo'],
-  ['give-up', '--add-label status:blocked'],
+  ['give-up', '--add-blocked-by 12'],
 ])(
   'a user whose agent answers a hand-over with the %s command of the answer-hand-over skill gets the issue relabelled',
   async (action, relabelled) => {
@@ -76,6 +75,7 @@ test.each([
     const answer = template
       .replace('<number>', '7')
       .replace('"<guidance>"', () => JSON.stringify(GUIDANCE))
+      .replace(/"?<blocker>"?/, '12')
       .replace('<expected>', () => JSON.stringify({ handover, replies }));
     const file = join(bin, 'answer.json');
     await writeFile(file, answer);

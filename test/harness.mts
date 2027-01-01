@@ -144,7 +144,7 @@ export type Plan = {
   earlier?: string;
   thread?: Array<{ author: string; body: string; url?: string; createdAt?: string }>;
   writers?: string[];
-  skipLabeler?: string;
+  blockLinkers?: string[];
   editors?: { body: string; title: string };
   current?: { title: string; body: string };
   accessFails?: boolean;
@@ -618,7 +618,7 @@ export async function harness(t: TestContext, plan: Plan = {}): Promise<Harness>
       refuseWhenStopped();
       state.statuses.push({ number, status });
     },
-    labeler: async () => plan.skipLabeler ?? MAINTAINER,
+    blockLinkers: async () => plan.blockLinkers ?? [MAINTAINER],
     issueEditors: async () => {
       editorReads += 1;
       const checked = plan.current ?? { title: issue.title, body: issue.body };

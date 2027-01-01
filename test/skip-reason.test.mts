@@ -16,7 +16,7 @@ test('the worker claims a fresh issue only with the ready label', () => {
 });
 
 test('the worker skips an issue with the stop label whatever else it has', () => {
-  for (const label of ['status:done', 'status:needs-human', 'status:blocked']) {
+  for (const label of ['status:done', 'status:needs-human']) {
     expect(skipReason(issue(['status:todo', label]), config, false)).toBe('stop-label');
     expect(skipReason(issue([label]), config, true)).toBe('stop-label');
   }

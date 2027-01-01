@@ -25,6 +25,7 @@ type FakeIssue = {
   state: string;
   createdAt: string;
   comments: FakeComment[];
+  blockedBy?: string[];
 };
 
 type FakeState = {
@@ -39,7 +40,7 @@ type Control = {
   failCommentAfterIssue?: number;
   appendReplyOnCommentIssue?: number;
   failPermission?: string;
-  failLabelCreate?: boolean;
+  failBlockedBy?: boolean;
 };
 
 const FAKE_GH = `#!/usr/bin/env node
@@ -82,7 +83,7 @@ const print = (text) => {
 const network = 'Post "https://api.github.com/graphql": unexpected EOF';
 const TAKES_VALUE = new Set([
   '--repo', '--add-label', '--remove-label', '--body-file', '--json', '--jq',
-  '--title', '--body', '--label', '--search', '--limit', '--state', '--hostname',
+  '--add-blocked-by', '--title', '--body', '--label', '--search', '--limit', '--state', '--hostname',
   '-X', '-f', '-F', '--permission', '--resource', '--method', '--input',
 ]);
 const issueNumber = (command) => {
@@ -94,7 +95,7 @@ const issueNumber = (command) => {
       continue;
     }
     if (arg.startsWith('-')) continue;
-    return Number(arg);
+    return Number(arg.split('/').at(-1));
   }
   return undefined;
 };
@@ -170,6 +171,9 @@ if (args[0] === 'issue' && args[1] === 'edit') {
   const number = issueNumber('edit');
   const issue = findIssue(number);
   if (control.failLabelIssue === number) fail(network);
+  const blockers = values('--add-blocked-by');
+  if (control.failBlockedBy && blockers.length > 0) fail(network);
+  if (blockers.length > 0) issue.blockedBy = [...(issue.blockedBy || []), ...blockers];
   for (const raw of values('--remove-label')) {
     for (const label of raw.split(',')) {
       issue.labels = issue.labels.filter((name) => name.toLowerCase() !== label.toLowerCase());
@@ -219,7 +223,6 @@ if (args[0] === 'label' && args[1] === 'create') {
       break;
     }
   }
-  if (control.failLabelCreate) fail(network);
   if (state.labels.some((label) => label.toLowerCase() === (name || '').toLowerCase())) {
     fail('HTTP 422: Validation Failed');
   }
@@ -357,13 +360,12 @@ const HAND_OVER = '### next-issue · Hand-over: needs help';
 
 const NO_EXPECTED = { handover: null, replies: [] };
 
-test('a skill that lists waiting hand-overs gets every waiting issue oldest first even when issueLimit is lower, with configured labels and without skipped issues', async (t) => {
+test('a skill that lists waiting hand-overs gets every waiting issue oldest first even when issueLimit is lower, with configured labels', async (t) => {
   const root = await githubRepository();
-  await writeConfig(root, { issueLimit: 1, labels: { needsHuman: 'wait', skip: 'drop' } });
+  await writeConfig(root, { issueLimit: 1, labels: { needsHuman: 'wait' } });
   const gh = await fakeGh(t, {
     issues: [
       issue(11, { labels: ['wait'], createdAt: '2026-03-01T00:00:00Z' }),
-      issue(12, { labels: ['wait', 'drop'], createdAt: '2026-02-01T00:00:00Z' }),
       issue(13, { labels: ['wait'], createdAt: '2026-01-01T00:00:00Z' }),
       issue(14, { labels: ['status:todo'], createdAt: '2025-01-01T00:00:00Z' }),
     ],
@@ -652,41 +654,31 @@ test('a user whose guidance post response fails after GitHub saved the comment r
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
 });
 
-test('a user who gives up on a hand-over when the skip label is missing gets the label created and the labels swapped', async (t) => {
-  const root = await githubRepository();
-  const gh = await fakeGh(t, { issues: [issue(30)], labels: ['status:needs-human'] });
-  const result = await handOverCommand(root, {
-    action: 'give-up',
-    issue: 30,
-    expected: NO_EXPECTED,
+for (const [form, blocker] of [
+  ['number', 12],
+  ['URL', 'https://github.com/acme/tool/issues/12'],
+] as const) {
+  test(`a user who gives up on a hand-over by naming a blocker by ${form} sees it linked, the needs-human label removed and no label added or created`, async (t) => {
+    const root = await githubRepository();
+    const gh = await fakeGh(t, {
+      issues: [issue(30), issue(12, { labels: [] })],
+      labels: ['status:needs-human'],
+    });
+    const result = await handOverCommand(root, {
+      action: 'give-up',
+      issue: 30,
+      blocker,
+      expected: NO_EXPECTED,
+    });
+    expect(result.code, result.stderr).toBe(0);
+    const state = await gh.readState();
+    expect(state.issues[0]?.blockedBy).toStrictEqual([String(blocker)]);
+    expect(state.issues[0]?.labels).toStrictEqual([]);
+    expect(state.labels).toStrictEqual(['status:needs-human']);
+    const calls = await gh.calls();
+    expect(calls.filter((call) => call[0] === 'label')).toStrictEqual([]);
   });
-  expect(result.code, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toBeTypeOf('object');
-  const state = await gh.readState();
-  expect(state.labels).toContain('status:blocked');
-  expect(state.issues[0]?.labels).toStrictEqual(['status:blocked']);
-  const calls = await gh.calls();
-  const createIndex = calls.findIndex((call) => call[0] === 'label' && call[1] === 'create');
-  const editIndex = calls.findIndex((call) => call[0] === 'issue' && call[1] === 'edit');
-  expect(createIndex).toBeGreaterThanOrEqual(0);
-  expect(editIndex).toBeGreaterThan(createIndex);
-});
-
-test('a user who gives up on a hand-over when the skip label exists in another case reuses it', async (t) => {
-  const root = await githubRepository();
-  const gh = await fakeGh(t, { issues: [issue(31)], labels: ['Status:Blocked'] });
-  const result = await handOverCommand(root, {
-    action: 'give-up',
-    issue: 31,
-    expected: NO_EXPECTED,
-  });
-  expect(result.code, result.stderr).toBe(0);
-  const state = await gh.readState();
-  expect(state.labels).toStrictEqual(['Status:Blocked']);
-  expect(state.issues[0]?.labels).toStrictEqual(['Status:Blocked']);
-  const calls = await gh.calls();
-  expect(calls.some((call) => call[0] === 'label' && call[1] === 'create')).toBe(false);
-});
+}
 
 test('a user who sends an unknown hand-over action gets an error and the command changes nothing', async (t) => {
   const root = await githubRepository();
@@ -840,22 +832,41 @@ test('a user who has already posted guidance after the latest trusted hand-over 
   expect(state.issues[0]?.labels).toStrictEqual(['status:todo']);
 });
 
-test('a user who gives up when the skip label cannot be created gets an error and keeps the issue labels', async (t) => {
+test('a user who gives up when the blocker link cannot be added gets exit code 1 and keeps the issue labels', async (t) => {
   const root = await githubRepository();
-  const gh = await fakeGh(t, { issues: [issue(45)], labels: ['status:needs-human'] });
-  await gh.setControl({ failLabelCreate: true });
+  const gh = await fakeGh(t, {
+    issues: [issue(45), issue(12, { labels: [] })],
+    labels: ['status:needs-human'],
+  });
+  await gh.setControl({ failBlockedBy: true });
   const result = await handOverCommand(root, {
     action: 'give-up',
     issue: 45,
+    blocker: 12,
     expected: NO_EXPECTED,
   });
   expect(result.code).toBe(1);
-  expect(result.stderr).toMatch(/skip label/i);
+  expect(result.stderr).toMatch(/unexpected EOF/);
   const state = await gh.readState();
-  expect(state.labels).toStrictEqual(['status:needs-human']);
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
-  const calls = await gh.calls();
-  expect(calls.some((call) => call[0] === 'issue' && call[1] === 'edit')).toBe(false);
+});
+
+test('a user who gives up by naming a closed blocker gets exit code 1 and keeps the issue unlinked and waiting', async (t) => {
+  const root = await githubRepository();
+  const gh = await fakeGh(t, {
+    issues: [issue(46), issue(12, { labels: [], state: 'CLOSED' })],
+  });
+  const result = await handOverCommand(root, {
+    action: 'give-up',
+    issue: 46,
+    blocker: 12,
+    expected: NO_EXPECTED,
+  });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/blocker 12 is not open/);
+  const state = await gh.readState();
+  expect(state.issues[0]?.blockedBy).toBeUndefined();
+  expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
 });
 
 test('a user who retries a hand-over with the expected hand-over and replies gets the labels swapped', async (t) => {
@@ -1027,7 +1038,7 @@ test('a user who gives guidance after a new reply appeared gets a stale error an
   expect(state.issues[0]?.labels).toStrictEqual(['status:needs-human']);
 });
 
-test('a user who gives up on a hand-over that changed after reading gets a stale error and no label creation or label change', async (t) => {
+test('a user who gives up on a hand-over that changed after reading gets a stale error and no blocker link or label change', async (t) => {
   const root = await githubRepository();
   const gh = await fakeGh(t, {
     issues: [
@@ -1044,6 +1055,7 @@ test('a user who gives up on a hand-over that changed after reading gets a stale
   const result = await handOverCommand(root, {
     action: 'give-up',
     issue: 56,
+    blocker: 12,
     expected: {
       handover: expectedComment(56, 0, 'alice', `${HAND_OVER}\nold reason`, '2026-01-01T01:00:00Z'),
       replies: [],
